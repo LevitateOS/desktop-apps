@@ -17,7 +17,8 @@ void InstallPage::follow(Run *run, const InstallWords &words)
     run_ = run;
     run_->setParent(this);
     run_->setEventsOnStdout(true);
-    finished_ = done_ = restartNeeded_ = false;
+    finished_ = done_ = restartNeeded_ = upToDate_ = false;
+    buttons_ = nullptr;
     reason_.clear();
     version_.clear();
     marks_.clear();
@@ -79,7 +80,10 @@ void InstallPage::onEvent(const QJsonObject &e)
     } else if (kind == QLatin1String("done")) {
         done_ = true;
         restartNeeded_ = e["restart_needed"].toBool();
+        upToDate_ = e["up_to_date"].toBool();
         version_ = e["version"].toString();
+    } else if (kind == QLatin1String("note")) {
+        addLine(e["text"].toString());
     } else if (kind == QLatin1String("failed")) {
         reason_ = e["error"].toString();
     }
@@ -109,6 +113,24 @@ void InstallPage::addStep(int n, int of, const QString &words)
     }
 }
 
+void InstallPage::addLine(const QString &line)
+{
+    if (!steps_ || line.isEmpty())
+        return;
+    stepWords_ << line;
+    steps_->addWidget(dim(text(line, true)));
+}
+
+QPushButton *InstallPage::addAction(const QString &words)
+{
+    if (!buttons_)
+        return nullptr;
+    auto *button = new QPushButton(words);
+    // Just before "Back" (or "Later"), the last in the row.
+    buttons_->insertWidget(buttons_->count() - 1, button);
+    return button;
+}
+
 void InstallPage::finish(bool ok, const QString &reason, const QString &version, bool restartNeeded)
 {
     finished_ = true;
@@ -120,8 +142,11 @@ void InstallPage::finish(bool ok, const QString &reason, const QString &version,
     QWidget *verdict = nullptr;
     if (ok) {
         auto *v = new Panel;
-        v->column()->addWidget(strong(words_.doneTitle));
-        v->column()->addWidget(text(words_.doneText.contains(QLatin1String("%1")) ? words_.doneText.arg(version) : words_.doneText, true));
+        const bool same = upToDate_ && !words_.upToDateTitle.isEmpty();
+        const QString title = same ? words_.upToDateTitle : words_.doneTitle;
+        const QString said = same ? words_.upToDateText : words_.doneText;
+        v->column()->addWidget(strong(title.contains(QLatin1String("%1")) ? title.arg(version) : title));
+        v->column()->addWidget(text(said.contains(QLatin1String("%1")) ? said.arg(version) : said, true));
         verdict = v;
     } else {
         auto *v = new Verdict;
@@ -134,6 +159,7 @@ void InstallPage::finish(bool ok, const QString &reason, const QString &version,
     }
     column_->insertWidget(column_->indexOf(bar_), verdict);
     auto *buttons = new QHBoxLayout;
+    buttons_ = buttons;
     if (!ok)
         buttons->addWidget(copyForAgentButton([this] { return outputText(); }));
     buttons->addStretch();

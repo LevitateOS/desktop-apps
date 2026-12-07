@@ -450,7 +450,7 @@ as the person and says: checking, up to date (with the installed release), a new
 date, download size, a link to what is new), or the failure with "Copy for agent". What the daily
 check wrote (`/var/lib/recupdate/available.json`) is read at start, so a release it found shows
 without the network. It installs nothing: when a release is available it says where it is installed
-from and has a button that starts that app, "Open Recab" on an A/B system (`/usr/bin/recab` exists)
+from and has a button that starts that app, "Open Recab" on an A/B system (recab's marker `/usr/lib/recab/immutable` or record `/var/lib/recab/installation.json` exists)
 and "Open Updater" on a mutable one. F5 and coming back to the window read the file again.
 
 | Setting | What | Default |
@@ -458,7 +458,7 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
 | `RECUPDATE_BIN` | the program that is `recupdate` | `recupdate` |
 | `RECUPDATE_STATE_DIR` | where `available.json` is | `/var/lib/recupdate` |
 | `RECUPDATE_RELEASE_FILE` | the release the system runs | `/usr/lib/levitate/release.json` |
-| `LEVITATE_AB` | `1`: an A/B system, `0`: a mutable one; unset: whether `/usr/bin/recab` exists | unset |
+| `LEVITATE_AB` | `1`: an A/B system, `0`: a mutable one; unset: whether recab's marker `/usr/lib/recab/immutable` or record `/var/lib/recab/installation.json` exists (every base carries `/usr/bin/recab`) | unset |
 | `LEVITATE_APP_SYSTEM`, `LEVITATE_APP_UPDATER` | the programs "Open Recab" and "Open Updater" start | `recab-gui`, `updater-gui` |
 
 ## Not done

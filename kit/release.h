@@ -7,7 +7,9 @@
 //    `recupdate check --json` (no privileges) and replaces it.
 //  - `ReleaseCard` shows the answer: checking, up to date, a newer release
 //    (version, date, download size, link to the notes), or the failure with
-//    "Copy for agent". The app that can install adds one button to it.
+//    "Copy for agent". The app that can install adds one button to it. A stale
+//    channel (not re-signed before its expiry, or older than one seen before)
+//    adds a warning with the link that explains it.
 //
 // Nothing here installs anything. Nothing here is read on the window's thread
 // but the answer to a finished command: the file is read in a thread of its own.
@@ -39,6 +41,11 @@ struct ReleaseState {
     QString interruptedVersion;
     qint64 interruptedSerial = 0;
     QString error;              // Failed: what the check said
+    // The update channel looks out of date (`channel.stale.message` in the
+    // answer): a warning shown with the release, never a failure. Empty when
+    // the channel is fresh. A channel that downloaded and was refused
+    // (`channel.error`) is a Failed answer instead.
+    QString staleMessage;
 
     // "LevitateOS 1.0"; "release 1.0" when the system is not named.
     QString installedWords() const;
@@ -85,7 +92,10 @@ private:
 };
 
 // The program that installs a release on this system: the Recab app on an A/B
-// system (`/usr/bin/recab` exists), the Updater on a mutable one.
+// system, the Updater on a mutable one. A/B is decided by recab's marker in the
+// root (`/usr/lib/recab/immutable`) or its installation record
+// (`/var/lib/recab/installation.json`), never by whether `/usr/bin/recab`
+// exists: every system's base carries recab.
 // LEVITATE_AB overrides the look: "1" is an A/B system, "0" a mutable one.
 enum class ReleaseInstaller { Recab, Updater };
 ReleaseInstaller releaseInstaller();

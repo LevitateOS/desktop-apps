@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPushButton>
@@ -342,6 +343,127 @@ int takeShots(Window &window, const QString &folder)
     idle();
     expect(QStringLiteral("F5 reads again: the pick made elsewhere shows"),
            window.status().nextOnce == "B" && buttonNamed(window.rootsPage(), stopWords) != nullptr);
+
+    // ---- Settings in /etc: shared, and what the start-up set aside.
+    scene("normal");
+    said = words();
+    expect(QStringLiteral("normal: the settings are shared, and the other root holds a copy (%1)").arg(said.right(200)),
+           said.contains(QStringLiteral("Settings in /etc")) && said.contains(QStringLiteral("Shared by both roots."))
+               && said.contains(QStringLiteral("Holds a copy of the booted root.")) && !said.contains(QStringLiteral("fstab")));
+    scene("fstab");
+    said = words();
+    expect(QStringLiteral("a set-aside fstab: the notice names both files and says what to do"),
+           said.contains(QStringLiteral("Your change to /etc/fstab was set aside at this boot"))
+               && said.contains(QStringLiteral("/var/lib/recab/etc/set-aside/")) && said.contains(QStringLiteral("/run/recab/other/etc/fstab"))
+               && said.contains(QStringLiteral("mounts are part of the root")));
+    expect(QStringLiteral("the other things set aside are named with their folder"),
+           said.contains(QStringLiteral("/etc/ld.so.cache")));
+    save("r17-fstab-set-aside");
+    scene("temporary");
+    expect(QStringLiteral("temporary settings say changes are lost at restart"),
+           words().contains(QStringLiteral("Temporary: this boot started with the settings the root ships.")));
+    scene("locked");
+    expect(QStringLiteral("locked settings say why"), words().contains(QStringLiteral("Locked: the settings folder")));
+    scene("older");
+    said = words();
+    expect(QStringLiteral("an older start-up: the page says it did not say, and nothing about what the other root holds"),
+           said.contains(QStringLiteral("This boot did not say how they are kept.")) && !said.contains(QStringLiteral("Holds ")));
+
+    // ---- The other root holds the previous system: the copy question says it.
+    scene("previous");
+    expect(QStringLiteral("the other root says it holds the previous system"),
+           words().contains(QStringLiteral("Holds the previous system")));
+    window.rootsPage()->copyButton()->click();
+    settle(300);
+    expect(QStringLiteral("the copy question says there is no previous system to start after it"),
+           window.showingBefore() && words().contains(QStringLiteral("After this there is no previous system to start.")));
+    save("r18-before-copy-previous");
+    buttonNamed(window.beforePage(), QStringLiteral("Cancel"))->click();
+    settle(200);
+
+    // ---- Changed by hand: the copy refuses, and discarding is its own choice.
+    scene("changed");
+    expect(QStringLiteral("the other root says it was changed by hand"),
+           words().contains(QStringLiteral("Changed by hand since recab or Recipe last wrote it.")));
+    window.rootsPage()->copyButton()->click();
+    settle(300);
+    expect(QStringLiteral("the copy question says recab stops before it overwrites those changes"),
+           window.showingBefore() && words().contains(QStringLiteral("was changed by hand after recab or Recipe last wrote it")));
+    buttonNamed(window.beforePage(), QStringLiteral("Cancel"))->click();
+    settle(200);
+    window.copyOther(false);
+    idle();
+    said = words();
+    QPushButton *discard = buttonNamed(window.outputPage(), QStringLiteral("Discard the changes"));
+    expect(QStringLiteral("the refused copy says why and offers \"Discard the changes\" (%1)").arg(said.left(200)),
+           window.showingOutput() && said.contains(QStringLiteral("The copy stopped")) && discard != nullptr
+               && standIn()["other_changed"].toBool());
+    save("r19-copy-refused-changed");
+    if (discard)
+        discard->click();
+    settle(300);
+    said = words();
+    expect(QStringLiteral("discarding asks first, with the command and what is lost"),
+           window.showingBefore() && said.contains(QStringLiteral("Discard the changes made to root B by hand?"))
+               && said.contains(QStringLiteral("recab copy --discard-changes")) && said.contains(QStringLiteral("Those changes are lost.")));
+    save("r20-before-discard");
+    if (QPushButton *yes = buttonNamed(window.beforePage(), QStringLiteral("Discard the changes and overwrite root B")))
+        yes->click();
+    idle();
+    expect(QStringLiteral("then the copy ran with --discard-changes: done, and the flag is gone"),
+           window.showingOutput() && words().contains(QStringLiteral("It is done")) && !standIn()["other_changed"].toBool());
+    buttonNamed(window.outputPage(), QStringLiteral("Back"))->click();
+    idle();
+
+    // ---- Saved settings: restore asks first and says what is given up.
+    scene("saved");
+    said = words();
+    QPushButton *restore = nullptr;
+    for (QPushButton *button : window.rootsPage()->findChildren<QPushButton *>())
+        if (button->text().startsWith(QStringLiteral("Restore settings saved before ")) && button->isVisibleTo(window.rootsPage()))
+            restore = button;
+    expect(QStringLiteral("saved settings are listed with \"Restore settings saved before ...\" (%1)").arg(said.right(240)),
+           restore != nullptr && said.contains(QStringLiteral("/var/lib/recab/etc/before-3"))
+               && said.contains(QStringLiteral("Holds an update (release serial 3)")));
+    save("r21-saved-settings");
+    if (restore)
+        restore->click();
+    settle(300);
+    said = words();
+    expect(QStringLiteral("restore asks first: changes since the update are given up, a password too, at the next restart"),
+           window.showingBefore() && said.contains(QStringLiteral("A password changed after it is the old one again."))
+               && said.contains(QStringLiteral("recab settings restore before-3 --yes"))
+               && said.contains(QStringLiteral("It takes effect at the next restart")));
+    save("r22-before-restore");
+    if (QPushButton *yes = buttonNamed(window.beforePage(), QStringLiteral("Restore at the next restart")))
+        yes->click();
+    idle();
+    expect(QStringLiteral("the restore request is written and the page says it takes effect at the next restart"),
+           window.showingOutput() && words().contains(QStringLiteral("It takes effect at the next restart."))
+               && standIn()["settings_requests"].toArray().contains(QStringLiteral("restore before-3")));
+    buttonNamed(window.outputPage(), QStringLiteral("Back"))->click();
+    idle();
+    said = words();
+    expect(QStringLiteral("back on the roots, the request is listed and not offered again"),
+           said.contains(QStringLiteral("At the next restart: the settings saved before")) && !said.contains(QStringLiteral("Restore settings saved before")));
+
+    // ---- Reset a setting: asks first, then writes the request.
+    window.resetSetting(QStringLiteral("/etc/fstab"));
+    settle(300);
+    said = words();
+    expect(QStringLiteral("reset asks first and says it takes effect at the next restart"),
+           window.showingBefore() && said.contains(QStringLiteral("Reset /etc/fstab?")) && said.contains(QStringLiteral("recab settings reset /etc/fstab"))
+               && said.contains(QStringLiteral("It takes effect at the next restart")));
+    if (QPushButton *yes = buttonNamed(window.beforePage(), QStringLiteral("Reset at the next restart")))
+        yes->click();
+    idle();
+    expect(QStringLiteral("the reset request is written"),
+           window.showingOutput() && standIn()["settings_requests"].toArray().contains(QStringLiteral("reset fstab")));
+    buttonNamed(window.outputPage(), QStringLiteral("Back"))->click();
+    idle();
+    expect(QStringLiteral("the roots page lists the reset for the next restart"),
+           words().contains(QStringLiteral("At the next restart: your change to /etc/fstab is taken away.")));
+    save("r23-requests");
 
     // ---- Words that are not part of this window's concepts, anywhere it said anything.
     static const QRegularExpression never(QStringLiteral("trial|seal|candidate|commit|rollback|generation|adoption|prepar|finali[sz]e|next system|known-good"),

@@ -6,6 +6,8 @@
 //   {"event":"step","n":2,"of":5,"text":"Copying the booted root"}
 //   {"event":"progress","done":123,"total":456}
 //   {"event":"done","restart_needed":true,"version":"1.1","serial":4}
+//   {"event":"done","restart_needed":false,"up_to_date":true,"version":"1.1"}  (nothing was changed)
+//   {"event":"note","text":"<one fact>"}       (shown as a line under the steps)
 //   {"event":"failed","error":"<one line>"}   (and a non-zero exit)
 #pragma once
 
@@ -14,7 +16,9 @@
 #include <QJsonObject>
 
 class QLabel;
+class QHBoxLayout;
 class QProgressBar;
+class QPushButton;
 class QVBoxLayout;
 class Run;
 class StepMark;
@@ -25,6 +29,8 @@ struct InstallWords {
     QString doneTitle, doneText;
     QString restartButton;   // "Restart now", shown when the run said a restart is needed
     QString failedTitle, failedNote; // the note says what state things are in
+    // Said in place of `doneTitle`/`doneText` when `done` says `up_to_date`; `%1` is the version.
+    QString upToDateTitle, upToDateText;
 };
 
 class InstallPage : public Page {
@@ -37,6 +43,12 @@ public:
     void follow(Run *run, const InstallWords &words);
     bool running() const { return run_ != nullptr; }
     bool finished() const { return finished_; }
+    // The run ended with `done` saying `up_to_date`: nothing was changed.
+    bool upToDate() const { return upToDate_; }
+    // A line of the app's own under the steps (kept in what "Copy for agent" copies).
+    void addLine(const QString &line);
+    // Once it has ended: one more button in the row of the result, before "Back".
+    QPushButton *addAction(const QString &words);
     // What "Copy for agent" copies: the reason, the steps, then every line the command wrote.
     QString outputText() const;
     // For a check: every label and button of the page.
@@ -56,11 +68,12 @@ private:
     InstallWords words_;
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr, *steps_ = nullptr;
+    QHBoxLayout *buttons_ = nullptr;
     QProgressBar *bar_ = nullptr;
     QLabel *where_ = nullptr, *amount_ = nullptr;
     QList<StepMark *> marks_;
     QStringList stepWords_, lines_;
     QString reason_;
-    bool finished_ = false, done_ = false, restartNeeded_ = false;
+    bool finished_ = false, done_ = false, restartNeeded_ = false, upToDate_ = false;
     QString version_;
 };

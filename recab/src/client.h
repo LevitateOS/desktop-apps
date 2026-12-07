@@ -21,14 +21,28 @@ public:
     bool understand(Run *finished, bool ok, Status *into, QString *error, bool *permission = nullptr);
 
     // `recab copy`: make the other root a copy of the booted root. Its own
-    // words on standard error are the progress.
-    Run *copy();
+    // words on standard error are the progress. `discardChanges`: `--discard-changes`,
+    // which overwrites an other root that was changed by hand.
+    Run *copy(bool discardChanges = false);
     // `recab boot-other`, or with `cancel` `recab boot-other --cancel`.
     Run *bootOther(bool cancel);
     // `recab update --json`: fetch the release, copy the booted root into the
     // other, install the release there, start the other root once. Through the
     // root helper; its JSON lines are on standard output (the page follows them).
-    Run *update();
+    // `reinstall`: `--reinstall`, the same release again; `discardChanges`: `--discard-changes`.
+    Run *update(bool reinstall = false, bool discardChanges = false);
+    // The arguments of those two, for the Before page's command line.
+    static QStringList copyArguments(bool discardChanges);
+    static QStringList updateArguments(bool reinstall, bool discardChanges);
+    // `recab settings reset PATH`: at the next boot the stored change to PATH is
+    // taken away. `recab settings restore before-<serial> --yes`: at the next boot
+    // the settings saved before that update are put back. Both through the root helper.
+    Run *settingsReset(const QString &path);
+    Run *settingsRestore(const QString &name);
+
+    // The refusal of copy and update when the other root was changed by hand
+    // (exit 21 and recab's words for it).
+    static bool changedByHand(int exitCode, const QString &said);
     Run *reboot();
 
     // Whether changes go through a root helper (pkexec), which asks for the

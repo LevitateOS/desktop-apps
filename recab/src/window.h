@@ -2,6 +2,7 @@
 #pragma once
 
 #include "before.h"
+#include "pages.h"
 #include "client.h"
 #include "install.h"
 #include "release.h"
@@ -23,11 +24,19 @@ public:
 
     // Each of these shows the Before page first, which says what will happen;
     // `askFirst = false` does it at once (the checks' direct calls).
-    void copyOther(bool askFirst = true);
+    // `discardChanges`: the choice "Discard the changes", after recab refused to
+    // overwrite an other root that was changed by hand (`--discard-changes`).
+    void copyOther(bool askFirst = true, bool discardChanges = false);
     void restart(bool askFirst = true);
     // "Install <version> into the other root": `recab update`, with its steps and
     // progress shown as they come; it asks first (the Before page).
     void installUpdate(bool askFirst = true);
+    // "Reinstall <version>": `recab update --reinstall`, the release that is up to date again.
+    void reinstallUpdate(bool askFirst = true);
+    // "Reset setting": `recab settings reset PATH`, at the next restart.
+    void resetSetting(const QString &path, bool askFirst = true);
+    // "Restore settings saved before <version>": `recab settings restore NAME --yes`, at the next restart.
+    void restoreSettings(const QString &name, bool askFirst = true);
     // Starts the other root at the next boot, once; and takes that back.
     void startOther();
     void doNotStartOther();
@@ -58,6 +67,12 @@ private:
     // Runs a command: its words are the output page's, and `then` runs when it has ended.
     void work(Run *run, const QString &title, const QString &subtitle, std::function<void(bool, const QString &)> then);
     void askBefore(const BeforePage::Content &content, std::function<void()> go);
+    // `recab update`, as asked: `version` is the release, `reinstall` and `discardChanges` its flags.
+    void runUpdate(bool askFirst, const QString &version, bool reinstall, bool discardChanges);
+    // The lines of the Before page that are true of the other root whatever is put into it.
+    QStringList otherRootFacts() const;
+    // "Reset setting" and "Restore settings": a request recab writes for the next boot.
+    void request(Run *run, const QString &title, const QString &note);
 
     RecabClient client_;
     Status status_;
@@ -69,6 +84,13 @@ private:
     ReleaseCheck *updates_;
     bool installing_ = false;
     QString installedVersion_, installedNote_; // a release put into the other root, not running yet
+    QList<HiddenSetting> hidden_;  // what the last update said hides files its release ships
+    int lastExit_ = -1;            // the exit code of the last command run by `work`
+    // The update that runs or ran last: its release and flags, and what it said (for the refusal).
+    QString updateVersion_;
+    bool updateReinstall_ = false;
+    QString updateSaid_;
+    int updateExit_ = -1;
 
     QStackedWidget *stack_;
     RootsPage *roots_;

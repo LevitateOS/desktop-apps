@@ -2,8 +2,11 @@
 
 #include "parts.h"
 
+#include <QDateTime>
 #include <QFontDatabase>
 #include <QHBoxLayout>
+#include <QLocale>
+#include <QScrollArea>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -35,10 +38,80 @@ QPushButton *action(const QString &words)
 
 } // namespace
 
+QString savedBefore(const Status::Saved &saved, const ReleaseState &release)
+{
+    if (saved.serial > 0 && saved.serial == release.installedSerial && !release.installedVersion.isEmpty())
+        return release.installedVersion;
+    return QObject::tr("release serial %1").arg(saved.serial);
+}
+
+QString etcRelative(const QString &path)
+{
+    QString relative = path;
+    if (relative.startsWith(QLatin1String("/etc/")))
+        relative = relative.mid(5);
+    while (relative.startsWith(QLatin1Char('/')))
+        relative = relative.mid(1);
+    return relative;
+}
+
+namespace {
+
+// When recab recorded something, in the person's words.
+QString when(const QString &rfc3339)
+{
+    const QDateTime at = QDateTime::fromString(rfc3339, Qt::ISODate);
+    return at.isValid() ? QLocale().toString(at.toLocalTime(), QLocale::ShortFormat) : rfc3339;
+}
+
+// A line with a button at its end.
+QPushButton *row(QVBoxLayout *column, const QString &words, const QString &button)
+{
+    auto *line = new QHBoxLayout;
+    line->addWidget(text(words, true), 1);
+    QPushButton *b = nullptr;
+    if (!button.isEmpty()) {
+        b = new QPushButton(button);
+        line->addWidget(b, 0, Qt::AlignTop);
+    }
+    column->addLayout(line);
+    return b;
+}
+
+} // namespace
+
 void RootsPage::show(const Status &s)
 {
-    QVBoxLayout *column = fresh();
+    // The page can be longer than the window: it scrolls.
+    QVBoxLayout *outer = fresh();
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto *scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *inside = new QWidget;
+    auto *column = new QVBoxLayout(inside);
+    column->setContentsMargins(28, 20, 28, 16);
+    column->setSpacing(14);
+    scroll->setWidget(inside);
+    outer->addWidget(scroll);
+
     column->addWidget(heading(tr("The two roots")));
+
+    // A change to /etc/fstab cannot be a shared setting: it is said first.
+    if (!s.setAside.fstab.isEmpty()) {
+        auto *notice = new Card(Card::Open);
+        notice->column()->setSpacing(6);
+        notice->column()->addWidget(strong(tr("Your change to /etc/fstab was set aside")));
+        notice->column()->addWidget(
+            text(tr("Your change to /etc/fstab was set aside %1: %2. On an A/B system, mounts are part of the root. "
+                    "Put the line into /run/recab/other/etc/fstab and start that root ('recab boot-other').")
+                     .arg(s.setAside.thisBoot ? tr("at this boot") : tr("at an earlier boot"), s.setAside.fstab),
+                 true));
+        notice->column()->addWidget(text(tr("The set-aside file: %1").arg(s.setAside.fstab), true));
+        notice->column()->addWidget(text(tr("Where the line goes: /run/recab/other/etc/fstab"), true));
+        column->addWidget(notice);
+    }
 
     QStringList booted, other;
     if (s.startsNext() == s.booted)
@@ -48,6 +121,17 @@ void RootsPage::show(const Status &s)
     other << (s.otherMount.isEmpty() ? tr("Not mounted.") : tr("Mounted at %1.").arg(s.otherMount));
     if (!s.otherBootable)
         other << tr("It cannot be started: a copy into it did not finish.");
+    if (s.otherHolds == QLatin1String("copy"))
+        other << tr("Holds a copy of the booted root.");
+    else if (s.otherHolds == QLatin1String("update"))
+        other << (s.otherSerial > 0 ? tr("Holds an update (release serial %1) that has not run yet.").arg(s.otherSerial)
+                                    : tr("Holds an update that has not run yet."));
+    else if (s.otherHolds == QLatin1String("previous"))
+        other << tr("Holds the previous system: the one that ran before this one.");
+    if (!s.otherHolds.isEmpty() && !s.otherRecorded.isEmpty())
+        other << tr("Recorded %1.").arg(when(s.otherRecorded));
+    if (s.otherChanged)
+        other << tr("Changed by hand since recab or Recipe last wrote it.");
 
     auto *roots = new QHBoxLayout;
     roots->setSpacing(14);
@@ -78,6 +162,8 @@ void RootsPage::show(const Status &s)
     connect(restart_, &QPushButton::clicked, this, &RootsPage::restartNow);
     column->addWidget(restart_);
 
+    settingsSection(column, s);
+
     card_ = nullptr;
     if (updates_) {
         column->addSpacing(6);
@@ -87,11 +173,93 @@ void RootsPage::show(const Status &s)
         card_->setInstalledNotRunning(doneVersion_, doneNote_);
         connect(card_, &ReleaseCard::actionClicked, this, &RootsPage::installUpdate);
         column->addWidget(card_);
+        const ReleaseState &release = updates_->state();
+        if (release.kind == ReleaseState::UpToDate && !release.installedVersion.isEmpty()) {
+            // Up to date: the same release can still be put into the other root, on purpose.
+            QPushButton *again = action(tr("Reinstall %1").arg(release.installedVersion));
+            again->setMaximumWidth(460);
+            connect(again, &QPushButton::clicked, this, &RootsPage::reinstallUpdate);
+            column->addWidget(again);
+        }
     }
     column->addStretch();
     // Buttons that read like one column are not stretched across the window.
     for (QPushButton *button : {copy_, start_, restart_})
         button->setMaximumWidth(460);
+}
+
+void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
+{
+    column->addSpacing(6);
+    column->addWidget(strong(tr("Settings in /etc")));
+    if (s.settings == QLatin1String("shared"))
+        column->addWidget(text(tr("Shared by both roots. They are stored in /var/lib/recab/etc/upper."), true));
+    else if (s.settings == QLatin1String("temporary"))
+        column->addWidget(text(tr("Temporary: this boot started with the settings the root ships. Changes are lost at restart.")
+                                   + (s.settingsReason.isEmpty() ? QString() : QLatin1Char(' ') + s.settingsReason),
+                               true));
+    else if (s.settings == QLatin1String("locked"))
+        column->addWidget(text(s.settingsReason.isEmpty() ? tr("Locked: they cannot be changed at this boot.")
+                                                          : tr("Locked: %1").arg(s.settingsReason),
+                               true));
+    else
+        column->addWidget(text(tr("This boot did not say how they are kept."), true));
+
+    // What the start-up moved out of the stored settings, besides fstab (said above).
+    QStringList aside;
+    for (const QString &path : s.setAside.paths)
+        if (path != QLatin1String("fstab"))
+            aside << QStringLiteral("/etc/") + path;
+    if (!aside.isEmpty())
+        column->addWidget(text(tr("Set aside %1, because they belong to the root: %2. They are in %3.")
+                                   .arg(s.setAside.thisBoot ? tr("at this boot") : tr("at an earlier boot"),
+                                        aside.join(QStringLiteral(", ")), s.setAside.folder),
+                               true));
+
+    // Waiting for the next boot.
+    for (const QString &request : s.requests) {
+        if (request.startsWith(QLatin1String("reset ")))
+            column->addWidget(text(tr("At the next restart: your change to /etc/%1 is taken away.").arg(request.mid(6)), true));
+        else if (request.startsWith(QLatin1String("restore "))) {
+            const QString name = request.mid(8);
+            QString words = name;
+            for (const Status::Saved &saved : s.saved)
+                if (saved.name == name && updates_)
+                    words = savedBefore(saved, updates_->state());
+            column->addWidget(text(tr("At the next restart: the settings saved before %1 are put back.").arg(words), true));
+        } else {
+            column->addWidget(text(tr("At the next restart: %1").arg(request), true));
+        }
+    }
+
+    // Settings that hide what the release just installed ships, each with its way back.
+    if (!hidden_.isEmpty()) {
+        column->addWidget(text(tr("Your settings hide files release %1 ships:").arg(hidden_.first().version), true));
+        for (const HiddenSetting &h : hidden_) {
+            const QString words = h.kind == QLatin1String("whiteout") ? tr("%1: you removed it; the release ships it.").arg(h.path)
+                                  : h.kind == QLatin1String("opaque")
+                                      ? tr("%1: your folder hides every file the release ships in it.").arg(h.path)
+                                      : tr("%1: your version hides the one the release ships.").arg(h.path);
+            const bool asked = s.requested(QStringLiteral("reset ") + etcRelative(h.path));
+            QPushButton *reset = row(column, words, asked ? QString() : tr("Reset setting"));
+            if (reset) {
+                const QString path = h.path;
+                connect(reset, &QPushButton::clicked, this, [this, path] { emit resetSetting(path); });
+            }
+        }
+    }
+
+    // Settings saved by an update, each a way back.
+    for (const Status::Saved &saved : s.saved) {
+        const QString version = updates_ ? savedBefore(saved, updates_->state()) : saved.name;
+        const bool asked = s.requested(QStringLiteral("restore ") + saved.name);
+        QPushButton *restore = row(column, tr("Saved before %1 was installed: %2").arg(version, saved.path),
+                                   asked ? QString() : tr("Restore settings saved before %1").arg(version));
+        if (restore) {
+            const QString name = saved.name;
+            connect(restore, &QPushButton::clicked, this, [this, name] { emit restoreSettings(name); });
+        }
+    }
 }
 
 void RootsPage::showProblem(const QString &problem, bool asAdministrator)
@@ -143,6 +311,7 @@ QString RootsPage::pageText() const
 void OutputPage::begin(const QString &title, const QString &subtitle)
 {
     finished_ = false;
+    buttons_ = nullptr;
     reason_.clear();
     column_ = fresh();
     column_->addWidget(heading(title));
@@ -209,12 +378,22 @@ void OutputPage::ended(const QString &title, const QString &words, bool bad)
     }
     column_->insertWidget(1, verdict);
     auto *buttons = new QHBoxLayout;
+    buttons_ = buttons;
     auto *leave = new QPushButton(tr("Back"));
     leave->setDefault(true);
     connect(leave, &QPushButton::clicked, this, &OutputPage::back);
     buttons->addStretch();
     buttons->addWidget(leave);
     column_->addLayout(buttons);
+}
+
+QPushButton *OutputPage::offer(const QString &words)
+{
+    if (!buttons_)
+        return nullptr;
+    auto *button = new QPushButton(words);
+    buttons_->insertWidget(buttons_->count() - 1, button);
+    return button;
 }
 
 QString OutputPage::outputText() const

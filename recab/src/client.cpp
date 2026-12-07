@@ -39,9 +39,27 @@ bool RecabClient::understand(Run *finished, bool ok, Status *into, QString *erro
     return error->isEmpty();
 }
 
-Run *RecabClient::copy()
+QStringList RecabClient::copyArguments(bool discardChanges)
 {
-    return asRoot(program_, {"copy"});
+    QStringList arguments{"copy"};
+    if (discardChanges)
+        arguments << "--discard-changes";
+    return arguments;
+}
+
+QStringList RecabClient::updateArguments(bool reinstall, bool discardChanges)
+{
+    QStringList arguments{"update"};
+    if (reinstall)
+        arguments << "--reinstall";
+    if (discardChanges)
+        arguments << "--discard-changes";
+    return arguments;
+}
+
+Run *RecabClient::copy(bool discardChanges)
+{
+    return asRoot(program_, copyArguments(discardChanges));
 }
 
 Run *RecabClient::bootOther(bool cancel)
@@ -52,9 +70,24 @@ Run *RecabClient::bootOther(bool cancel)
     return asRoot(program_, arguments + QStringList{"--json"});
 }
 
-Run *RecabClient::update()
+Run *RecabClient::update(bool reinstall, bool discardChanges)
 {
-    return asRoot(program_, {"update", "--json"});
+    return asRoot(program_, updateArguments(reinstall, discardChanges) + QStringList{"--json"});
+}
+
+Run *RecabClient::settingsReset(const QString &path)
+{
+    return asRoot(program_, {"settings", "reset", path});
+}
+
+Run *RecabClient::settingsRestore(const QString &name)
+{
+    return asRoot(program_, {"settings", "restore", name, "--yes"});
+}
+
+bool RecabClient::changedByHand(int exitCode, const QString &said)
+{
+    return exitCode == 21 && said.contains(QLatin1String("changed after recab or Recipe last wrote it"));
 }
 
 Run *RecabClient::reboot()

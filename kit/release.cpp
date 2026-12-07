@@ -41,6 +41,18 @@ QString whenWords(const QDateTime &at)
     return QLocale().toString(at.toLocalTime(), QLocale::ShortFormat);
 }
 
+// Where the person reads what a stale or refused channel means (recupdate's CHANNEL_HELP_URL).
+const char *const ChannelHelp = "https://levitateos.org/security/channel";
+
+// Plain text as rich text, with the channel help address made a link.
+QString linkedText(const QString &plain)
+{
+    QString html = plain.toHtmlEscaped();
+    const QString url = QString::fromLatin1(ChannelHelp);
+    html.replace(url, QStringLiteral("<a href=\"%1\">%1</a>").arg(url));
+    return html;
+}
+
 // Only web links are opened from the page.
 bool safeLink(const QString &url)
 {
@@ -107,6 +119,15 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
         s.interruptedSerial = qint64(interrupted.toObject()["serial"].toDouble());
         s.interrupted = true;
     }
+    const QJsonObject channel = o["channel"].toObject();
+    if (channel["error"].isString()) {
+        // The channel downloaded and was refused: no release can be trusted from it.
+        s.kind = ReleaseState::Failed;
+        s.error = QObject::tr("The update channel could not be verified: %1. Updates are not shown until this is solved; see %2")
+                      .arg(channel["error"].toString(), QString::fromLatin1(ChannelHelp));
+        return s;
+    }
+    s.staleMessage = channel["stale"].toObject()["message"].toString();
     const QJsonValue available = o["available"];
     if (available.isObject()) {
         const QJsonObject a = available.toObject();
@@ -235,7 +256,9 @@ ReleaseInstaller releaseInstaller()
         return ReleaseInstaller::Recab;
     if (forced == QLatin1String("0"))
         return ReleaseInstaller::Updater;
-    return QFileInfo::exists(QStringLiteral("/usr/bin/recab")) ? ReleaseInstaller::Recab : ReleaseInstaller::Updater;
+    const bool ab = QFileInfo::exists(QStringLiteral("/usr/lib/recab/immutable"))
+        || QFileInfo::exists(QStringLiteral("/var/lib/recab/installation.json"));
+    return ab ? ReleaseInstaller::Recab : ReleaseInstaller::Updater;
 }
 
 ReleaseCard::ReleaseCard(ReleaseCheck *check, QWidget *parent)
@@ -335,7 +358,16 @@ void ReleaseCard::draw()
     }
     case ReleaseState::Failed:
         inside->addWidget(strong(tr("The check did not work")));
-        inside->addWidget(text(s.error, true));
+        if (s.error.contains(QLatin1String(ChannelHelp))) {
+            auto *said = new QLabel(linkedText(s.error));
+            said->setWordWrap(true);
+            said->setTextFormat(Qt::RichText);
+            said->setOpenExternalLinks(true);
+            said->setTextInteractionFlags(Qt::TextBrowserInteraction);
+            inside->addWidget(said);
+        } else {
+            inside->addWidget(text(s.error, true));
+        }
         // What the automatic check found earlier still holds without the network.
         if (model_->cached().kind == ReleaseState::Available)
             inside->addWidget(dim(text(tr("The automatic check%1 found release %2.")
@@ -343,6 +375,14 @@ void ReleaseCard::draw()
                                                 model_->cached().version),
                                        true)));
         break;
+    }
+    if (!s.staleMessage.isEmpty() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available)) {
+        auto *warning = new QLabel(QStringLiteral("<b>%1</b> %2").arg(tr("The update channel may be out of date."), linkedText(s.staleMessage)));
+        warning->setWordWrap(true);
+        warning->setTextFormat(Qt::RichText);
+        warning->setOpenExternalLinks(true);
+        warning->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        inside->addWidget(warning);
     }
     if (s.fromFile && s.checkedAt.isValid())
         inside->addWidget(dim(text(tr("Found by the automatic check on %1.").arg(whenWords(s.checkedAt)), true)));

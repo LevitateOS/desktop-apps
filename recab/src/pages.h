@@ -6,10 +6,23 @@
 #include "release.h"
 #include "status.h"
 
+class QHBoxLayout;
 class QLabel;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+
+// A setting of this computer that hides a file a release ships, as the last
+// `recab update` said it (`hidden_settings`). `kind`: "file", "whiteout", "opaque".
+struct HiddenSetting {
+    QString path, kind, version;
+};
+
+// The release saved settings belong to, in words: "1.2" when the installed
+// release has that serial, else "release serial 3".
+QString savedBefore(const Status::Saved &saved, const ReleaseState &release);
+// A path under /etc as recab's requests write it ("fstab"), from "/etc/fstab" or "fstab".
+QString etcRelative(const QString &path);
 
 class RootsPage : public Page {
     Q_OBJECT
@@ -28,6 +41,8 @@ public:
         doneNote_ = note;
     }
     ReleaseCard *updateCard() const { return card_; }
+    // Settings that hide what the release the last update installed ships.
+    void setHidden(const QList<HiddenSetting> &hidden) { hidden_ = hidden; }
 
     // For a check: the buttons as drawn, and the one-line reason under a disabled one.
     QPushButton *copyButton() const { return copy_; }
@@ -44,9 +59,16 @@ signals:
     void readAgain();
     void readAsAdministrator();
     void installUpdate();
+    // "Reinstall <version>": the up-to-date release again.
+    void reinstallUpdate();
+    // "Reset setting" for a path under /etc; "Restore settings saved before <version>".
+    void resetSetting(const QString &path);
+    void restoreSettings(const QString &name);
 
 private:
+    void settingsSection(QVBoxLayout *column, const Status &status);
     QPushButton *copy_ = nullptr, *start_ = nullptr, *restart_ = nullptr;
+    QList<HiddenSetting> hidden_;
     QLabel *reason_ = nullptr;
     ReleaseCheck *updates_ = nullptr;
     ReleaseCard *card_ = nullptr;
@@ -68,6 +90,8 @@ public:
     // What "Copy for agent" copies: the reason, then the whole output.
     QString outputText() const;
     bool finished() const { return finished_; }
+    // Once it has ended: one more button, before "Back" (a choice recab's answer opens).
+    QPushButton *offer(const QString &words);
     QString pageText() const;
 
 signals:
@@ -79,6 +103,7 @@ private:
     QProgressBar *bar_ = nullptr;
     QLabel *state_ = nullptr;
     QPlainTextEdit *output_ = nullptr;
+    QHBoxLayout *buttons_ = nullptr;
     QString reason_;
     bool finished_ = false;
 };

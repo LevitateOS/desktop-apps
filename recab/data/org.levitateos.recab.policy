@@ -4,14 +4,20 @@
 <policyconfig>
   <vendor>LevitateOS</vendor>
   <vendor_url>https://levitateos.org</vendor_url>
-  <!-- The window runs /usr/bin/recab through pkexec for exactly four things:
-       `recab status --json` (when the person cannot read the boot entries),
-       `recab copy`, `recab boot-other [--cancel]` and `recab update --json`
-       (a release into the other root). polkit names the program, not its
-       arguments, so one action covers them. -->
+  <!-- The window runs /usr/bin/recab through pkexec for exactly these
+       (flags written without their two leading dashes, which an XML comment
+       may not hold):
+       recab status (json), when the person cannot read the boot entries;
+       recab copy (discard-changes);
+       recab boot-other (cancel, json);
+       recab update (reinstall, discard-changes, json), a release into the other root;
+       recab settings reset PATH, and recab settings restore before-SERIAL (yes),
+       both of which take effect at the next boot.
+       polkit names the program, not its arguments, so one action covers them
+       all; no helper of ours narrows the arguments further. -->
   <action id="org.levitateos.recab.run">
-    <description>Read the two roots, copy the booted root to the other, install a release into it, or choose the root to start</description>
-    <message>The administrator password is needed for recab to read the two roots, make the other root a copy of the booted root, install a new release into it, or choose the root that starts at the next boot</message>
+    <description>Read the two roots, copy the booted root to the other, install a release into it, choose the root to start, or reset or restore settings</description>
+    <message>The administrator password is needed for recab to read the two roots, make the other root a copy of the booted root, install a release into it, choose the root that starts at the next boot, or reset or restore settings in /etc at the next restart</message>
     <icon_name>system-software-update</icon_name>
     <defaults>
       <allow_any>auth_admin</allow_any>

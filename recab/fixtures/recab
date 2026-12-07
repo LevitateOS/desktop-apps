@@ -3,13 +3,16 @@
 CLI the window uses and nothing else:
 
   recab status --json
-  recab copy
+  recab copy [--discard-changes]
   recab boot-other [--cancel] --json
+  recab update [--reinstall] [--discard-changes] --json
+  recab settings reset PATH
+  recab settings restore before-SERIAL --yes
 
-and answers as tools/recab does (schema 11, docs/status.schema.json). It reads
-and writes no disk: its state is one JSON file, RECAB_STANDIN_STATE, made from
-RECAB_STANDIN_SCENARIO the first time, so `copy` and `boot-other` change what
-`status` says next.
+and answers as tools/recab does (schema 12). It reads and writes no disk: its
+state is one JSON file, RECAB_STANDIN_STATE, made from RECAB_STANDIN_SCENARIO the
+first time, so `copy`, `boot-other`, `update` and `settings` change what `status`
+says next.
 
 RECAB_STANDIN_SCENARIO:
   normal        A is booted and the boot default; B is mounted and can be started
@@ -21,6 +24,16 @@ RECAB_STANDIN_SCENARIO:
   copy-failing  as normal, but `copy` stops half way and leaves B not startable
   root-only     as normal, but `status` is refused unless RECAB_STANDIN_ROOT=1
                 (what the root helper stand-in sets)
+  previous      the other root holds the previous system (after `recab started`)
+  changed       the other root holds a copy and was changed by hand: `copy` and
+                `update` refuse (exit 21) unless --discard-changes
+  fstab         this boot set aside a changed /etc/fstab (and ld.so.cache)
+  saved         settings saved before release serial 3, and the other root holds
+                that update; `update` says hidden settings
+  temporary     this boot uses the settings the root ships (shipped-settings entry)
+  locked        the settings could not be mounted: they are locked
+  up-to-date    `update` answers that the release is up to date, unless --reinstall
+  older         no /run/recab/settings and no record of the other root (an older initramfs)
 RECAB_STANDIN_SPEED scales the waiting (0: none).
 """
 import json
@@ -34,17 +47,54 @@ SPEED = float(os.environ.get("RECAB_STANDIN_SPEED", "1"))
 JSON = "--json" in sys.argv
 
 
+UPPER = "/var/lib/recab/etc/upper"
+ETC = "/var/lib/recab/etc"
+BOOT_ID = "6f1c2d0e-3a5b-4c7d-9e8f-0a1b2c3d4e5f"
+
+
 def fresh():
     booted, other = ("B", "A") if SCENARIO == "booted-b" else ("A", "B")
-    return {
-        "schema_version": 11,
+    state = {
+        "schema_version": 12,
         "booted": booted,
         "other": other,
         "other_mount": None if SCENARIO == "not-mounted" else "/run/recab/other",
         "other_bootable": SCENARIO != "not-bootable",
         "boot_default": None if SCENARIO == "no-default" else booted,
         "next_boot_once": other if SCENARIO == "once" else None,
+        "settings": "shared",
+        "settings_reason": None,
+        "settings_set_aside": None,
+        "settings_saved": [],
+        "settings_requests": [],
+        "other_holds": "copy",
+        "other_serial": None,
+        "other_recorded": "2026-12-20T10:00:00Z",
+        "other_changed": SCENARIO == "changed",
     }
+    if SCENARIO == "previous":
+        state["other_holds"] = "previous"
+    if SCENARIO == "fstab":
+        folder = "%s/set-aside/%s" % (ETC, BOOT_ID)
+        state["settings_set_aside"] = {
+            "boot_id": BOOT_ID, "this_boot": True, "folder": folder,
+            "paths": ["fstab", "ld.so.cache"], "fstab": folder + "/fstab",
+        }
+    if SCENARIO == "saved":
+        state["settings_saved"] = [{"name": "before-3", "serial": 3, "path": ETC + "/before-3"}]
+        state["other_holds"] = "update"
+        state["other_serial"] = 3
+    if SCENARIO == "temporary":
+        state["settings"] = "temporary"
+        state["settings_reason"] = "The stored account files were left out: /etc/shadow could not be read."
+    if SCENARIO == "locked":
+        state["settings"] = "locked"
+        state["settings_reason"] = "the settings folder /var/lib/recab/etc could not be mounted (No space left on device)"
+    if SCENARIO == "older":
+        state["settings"] = None
+        state["other_holds"] = None
+        state["other_recorded"] = None
+    return state
 
 
 def load():
@@ -64,7 +114,7 @@ def save(state):
 
 def fail(code, message, klass=None):
     if JSON:
-        sys.stderr.write(json.dumps({"schema_version": 11, "class": klass, "code": code, "message": message}) + "\n")
+        sys.stderr.write(json.dumps({"schema_version": 12, "class": klass, "code": code, "message": message}) + "\n")
     else:
         sys.stderr.write("recab: %s%s\n" % ("[%s] " % klass if klass else "", message))
     sys.exit(code)
@@ -89,9 +139,28 @@ def status():
     print("Next boot, once: %s" % (state["next_boot_once"] or "nothing picked"))
 
 
+def changed_by_hand(state):
+    if state.get("other_changed") and state.get("other_holds") in ("copy", "update") and "--discard-changes" not in sys.argv:
+        return ("Root %s was changed after recab or Recipe last wrote it (recorded %s). 'recab compare' lists the "
+                "differences. '--discard-changes' overwrites root %s." % (state["other"], state["other_recorded"], state["other"]))
+    return None
+
+
+def wrote_other(state, holds, serial=None):
+    state["other_holds"] = holds
+    state["other_serial"] = serial
+    state["other_changed"] = False
+    state["other_recorded"] = "2026-12-21T09:30:00Z"
+
+
 def copy():
     state = load()
     booted, other = state["booted"], state["other"]
+    refusal = changed_by_hand(state)
+    if refusal:
+        fail(21, refusal, "state_or_detection")
+    if state.get("other_holds") == "previous":
+        say("root %s holds the previous system; after this there is no previous system to start" % other)
     say("reading the booted root %s" % booted)
     if not state["other_mount"] or not state["other_bootable"]:
         say("creating root %s's filesystem anew" % other)
@@ -105,6 +174,7 @@ def copy():
     say("writing root %s's boot files on the ESP" % other)
     state["other_bootable"] = True
     state["other_mount"] = "/run/recab/other"
+    wrote_other(state, "copy")
     save(state)
     print("Root %s is now a copy of root %s: 8734 MiB written in 4091 ranges, 12 entries removed, 3 metadata updates." % (other, booted))
 
@@ -129,6 +199,75 @@ def boot_other():
         print("Root %s starts at the next boot, once. Reboot when ready." % state["other"])
 
 
+def event(obj):
+    print(json.dumps(obj))
+    sys.stdout.flush()
+    time.sleep(0.3 * SPEED)
+
+
+def update():
+    state = load()
+    other = state["other"]
+    if SCENARIO == "up-to-date" and "--reinstall" not in sys.argv:
+        event({"event": "done", "restart_needed": False, "up_to_date": True, "version": "1.1", "serial": 2})
+        return
+    version, serial = ("1.1", 2) if SCENARIO == "up-to-date" else ("1.2", 3)
+    refusal = changed_by_hand(state)
+    if refusal:
+        event({"event": "failed", "error": refusal})
+        sys.exit(21)
+    event({"event": "step", "n": 1, "of": 5, "text": "Downloading release %s" % version})
+    for done in (0, 400, 812):
+        event({"event": "progress", "done": done * 1024 * 1024, "total": 812 * 1024 * 1024})
+    name = "before-%d" % serial
+    state["settings_saved"] = [s for s in state["settings_saved"] if s["name"] != name][-1:] + [
+        {"name": name, "serial": serial, "path": "%s/%s" % (ETC, name)}]
+    event({"event": "note", "text": "Your settings in /etc were saved to %s/%s." % (ETC, name)})
+    event({"event": "step", "n": 2, "of": 5, "text": "Copying the booted root into root %s" % other})
+    state["other_bootable"] = False
+    save(state)
+    event({"event": "step", "n": 3, "of": 5, "text": "Installing release %s into root %s" % (version, other)})
+    if SCENARIO == "saved":
+        event({"event": "hidden_settings", "version": version, "entries": [
+            {"path": "/etc/ssh/sshd_config", "kind": "file"},
+            {"path": "/etc/xdg/autostart/org.kde.discover.notifier.desktop", "kind": "whiteout"}]})
+    event({"event": "step", "n": 4, "of": 5, "text": "Writing root %s's boot files" % other})
+    state["other_bootable"] = True
+    wrote_other(state, "update", serial)
+    event({"event": "step", "n": 5, "of": 5, "text": "Picking root %s for the next boot, once" % other})
+    state["next_boot_once"] = other
+    save(state)
+    event({"event": "done", "restart_needed": True, "up_to_date": False, "version": version, "serial": serial})
+
+
+def settings():
+    state = load()
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    what = args[1] if len(args) > 1 else ""
+    if what == "reset" and len(args) > 2:
+        for path in args[2:]:
+            relative = path[len("/etc/"):] if path.startswith("/etc/") else path.lstrip("/")
+            line = "reset " + relative
+            if line not in state["settings_requests"]:
+                state["settings_requests"].append(line)
+            print("At the next boot /etc/%s is reset to what the root ships." % relative)
+        save(state)
+        return
+    if what == "restore" and len(args) > 2:
+        name = args[2]
+        if name not in [s["name"] for s in state["settings_saved"]]:
+            fail(21, "no settings are saved as %s" % name, "state_or_detection")
+        if "--yes" not in sys.argv:
+            fail(21, "not on a terminal: 'recab settings restore' needs --yes", "usage")
+        state["settings_requests"] = [r for r in state["settings_requests"] if not r.startswith("restore ")]
+        state["settings_requests"].append("restore " + name)
+        save(state)
+        print("At the next boot the settings saved as %s are put back; the settings you have now are set aside." % name)
+        return
+    sys.stderr.write("error: the stand-in recab knows `settings reset PATH` and `settings restore NAME --yes`\n")
+    sys.exit(2)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     command = args[0] if args else ""
@@ -138,7 +277,11 @@ def main():
         return copy()
     if command == "boot-other":
         return boot_other()
-    sys.stderr.write("error: the stand-in recab only knows `status`, `copy` and `boot-other`\n")
+    if command == "update":
+        return update()
+    if command == "settings":
+        return settings()
+    sys.stderr.write("error: the stand-in recab only knows `status`, `copy`, `boot-other`, `update` and `settings`\n")
     sys.exit(2)
 
 
