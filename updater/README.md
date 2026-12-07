@@ -14,7 +14,9 @@ only "Copy for agent" on a failure.
   second boot entry."
 - **Check for updates** runs `recupdate check --json` (kit `release.*`): checking, up to date, "Release 1.1
   is available" with its date, download size and a link to what is new, or the failure with "Copy for
-  agent". What the daily check wrote is read at start.
+  agent". What the daily check wrote is read at start. With `check = off` in `/etc/recupdate.conf` the card
+  adds "Automatic checks are off" with the line that turns it back on, and the old file's release is
+  said to have been found by the automatic check before it was turned off; the button still asks.
 - **Install <version>** asks first (the Before page): the release is downloaded and checked before any file
   changes, it is installed into the one root, running programs keep old files until restarted, the
   one-root sentence above, the password, the command `recupdate apply`. Then `recupdate apply --json` runs

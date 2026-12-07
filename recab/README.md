@@ -62,8 +62,11 @@ A choice whose request is already waiting is not offered again.
 
 **Updates**, under the buttons: "Check for updates" runs `recupdate check --json` (kit `release.*`;
 what the daily check wrote is read at start) and says up to date, a newer release (version, date,
-download size, link to what is new) or the failure with "Copy for agent". When a release is
-available there is "Install <version> into the other root". It asks first (the Before page: the
+download size, link to what is new) or the failure with "Copy for agent". With `check = off` in
+`/etc/recupdate.conf` the card adds "Automatic checks are off" with the line that turns it back on,
+and the old file's release is said to have been found by the automatic check before it was turned
+off; the button still asks.
+When a release is available there is "Install <version> into the other root". It asks first (the Before page: the
 other root is overwritten with a copy of the booted root and the release is installed into it,
 nothing on the booted root changes, the other root starts at the next boot once, and if it does not
 start the booted root starts again), then runs `recab update --json` through the root helper. The page

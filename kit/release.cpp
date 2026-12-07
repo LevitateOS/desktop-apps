@@ -113,6 +113,7 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
     s.installedVersion = installed["version"].toString();
     s.installedSerial = qint64(installed["serial"].toDouble());
     s.checkedAt = QDateTime::fromString(o["checked_at"].toString(), Qt::ISODate);
+    s.automatic = o["automatic"].toBool(true);
     const QJsonValue interrupted = o["interrupted"];
     if (interrupted.isObject()) {
         s.interruptedVersion = interrupted.toObject()["version"].toString();
@@ -167,6 +168,9 @@ void ReleaseCheck::check()
             next = ReleaseState();
             next.kind = ReleaseState::Failed;
             next.error = problem;
+            // A failed command says nothing about the switch; keep what the daily check's
+            // file said so the card still shows "Automatic checks are off" when it is.
+            next.automatic = cached_.automatic;
         }
         state_ = next;
         emit changed();
@@ -368,12 +372,18 @@ void ReleaseCard::draw()
         } else {
             inside->addWidget(text(s.error, true));
         }
-        // What the automatic check found earlier still holds without the network.
-        if (model_->cached().kind == ReleaseState::Available)
-            inside->addWidget(dim(text(tr("The automatic check%1 found release %2.")
-                                           .arg(model_->cached().checkedAt.isValid() ? tr(" on %1").arg(whenWords(model_->cached().checkedAt)) : QString(),
-                                                model_->cached().version),
+        // What the automatic check found earlier still holds without the network. When the
+        // person turned the automatic check off, the file's release was still found by that
+        // check, before the switch: say so rather than hide it.
+        const ReleaseState &cached = model_->cached();
+        if (cached.kind == ReleaseState::Available) {
+            const QString at = cached.checkedAt.isValid() ? tr(" on %1").arg(whenWords(cached.checkedAt)) : QString();
+            inside->addWidget(dim(text(cached.automatic
+                                           ? tr("The automatic check%1 found release %2.").arg(at, cached.version)
+                                           : tr("The automatic check%1 found release %2, before automatic checks were turned off.")
+                                                 .arg(at, cached.version),
                                        true)));
+        }
         break;
     }
     if (!s.staleMessage.isEmpty() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available)) {
@@ -384,8 +394,21 @@ void ReleaseCard::draw()
         warning->setTextInteractionFlags(Qt::TextBrowserInteraction);
         inside->addWidget(warning);
     }
-    if (s.fromFile && s.checkedAt.isValid())
-        inside->addWidget(dim(text(tr("Found by the automatic check on %1.").arg(whenWords(s.checkedAt)), true)));
+    // The person turned the daily check off (`check = off` in /etc/recupdate.conf). The
+    // button still asks now; what is gone is the system asking by itself.
+    if (!s.automatic) {
+        inside->addWidget(strong(tr("Automatic checks are off")));
+        inside->addWidget(dim(text(tr("This system no longer asks whether a newer release exists by itself. "
+                                      "Remove the \"check = off\" line from /etc/recupdate.conf to turn the daily check back on."),
+                                  true)));
+    }
+    // A file the daily check wrote. With the automatic check off the last file may still name
+    // a release: it was found by that check, before the switch, so say so.
+    if (s.fromFile && s.checkedAt.isValid() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available))
+        inside->addWidget(dim(text(s.automatic
+                                       ? tr("Found by the automatic check on %1.").arg(whenWords(s.checkedAt))
+                                       : tr("Found by the automatic check on %1, before automatic checks were turned off.").arg(whenWords(s.checkedAt)),
+                                   true)));
     else if (!s.fromFile && s.checkedAt.isValid() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available))
         inside->addWidget(dim(text(tr("Checked %1.").arg(whenWords(s.checkedAt)), true)));
 

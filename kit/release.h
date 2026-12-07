@@ -9,7 +9,10 @@
 //    (version, date, download size, link to the notes), or the failure with
 //    "Copy for agent". The app that can install adds one button to it. A stale
 //    channel (not re-signed before its expiry, or older than one seen before)
-//    adds a warning with the link that explains it.
+//    adds a warning with the link that explains it. A daily check the person
+//    turned off (`"automatic": false`) says "Automatic checks are off", with the
+//    line that turns it back on, and its file's release is said to have been
+//    found by that check before the switch, not hidden.
 //
 // Nothing here installs anything. Nothing here is read on the window's thread
 // but the answer to a finished command: the file is read in a thread of its own.
@@ -35,6 +38,9 @@ struct ReleaseState {
     qint64 serial = 0, downloadBytes = 0;
     QDateTime checkedAt;        // invalid when the answer did not say
     bool fromFile = false;      // the daily check's answer, not one asked for now
+    // The daily check runs (`"automatic"` in the answer). False when the person turned it
+    // off with `check = off` in /etc/recupdate.conf: "Check for updates" still asks now.
+    bool automatic = true;
     // An earlier `recupdate apply` on this mutable system did not finish
     // (`"interrupted"` in the answer): running it again finishes it.
     bool interrupted = false;
