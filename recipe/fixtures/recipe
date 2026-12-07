@@ -132,10 +132,15 @@ def installed():
     return items
 
 
+def file_paths(item):
+    """The paths a receipt lists: each file is {"path": ...} (with "link" for a symbolic link), as Recipe writes them."""
+    return [entry["path"] for entry in item.get("files", [])]
+
+
 def main_program(item):
     """The program a menu entry of the package starts: the one named like the entry, else like the package."""
-    programs = [path[4:] for path in item.get("files", []) if path.startswith("bin/")]
-    for path in item.get("files", []):
+    programs = [path[4:] for path in file_paths(item) if path.startswith("bin/")]
+    for path in file_paths(item):
         if path.startswith("share/applications/") and path.endswith(".desktop"):
             wanted = os.path.basename(path)[:-8]
             if wanted in programs:
@@ -147,7 +152,7 @@ def sync_profile(items):
     """Makes the files the receipts list: a program is a script that notes it was started, from where."""
     started = os.path.join(STATE_DIR, "started.log")
     for item in items:
-        for path in item.get("files", []):
+        for path in file_paths(item):
             target = os.path.join(PROFILE, path)
             if os.path.exists(target):
                 continue
@@ -164,7 +169,7 @@ def sync_profile(items):
 
 
 def unsync_profile(item):
-    for path in item.get("files", []):
+    for path in file_paths(item):
         if path.startswith("bin/") or path.startswith("share/applications/"):
             try:
                 os.remove(os.path.join(PROFILE, path))
@@ -175,7 +180,7 @@ def unsync_profile(item):
 ME_START = [{
     "name": "tree", "version": "2.3.1", "installed_on": 1793275200, "size_bytes": 3145728,
     "recipe": os.path.expanduser("~/.local/share/recipe/recipes/tree.rhai"),
-    "files": ["bin/tree"],
+    "files": [{"path": "bin/tree"}],
 }]
 
 
@@ -725,8 +730,8 @@ def run_command(command, name, keep_flag=None):
             entry = {
                 "name": name, "version": item["version"],
                 "recipe": "/usr/share/recipe/recipes/%s.rhai" % name,
-                "files": ["bin/" + program for program in about.get("programs", [])]
-                         + ["share/applications/%s.desktop" % name for _ in about.get("menu", [])[:1]],
+                "files": [{"path": "bin/" + program} for program in about.get("programs", [])]
+                         + [{"path": "share/applications/%s.desktop" % name} for _ in about.get("menu", [])[:1]],
                 "installed_on": int(time.time()),
                 "size_bytes": 62914560,
             }

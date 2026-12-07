@@ -146,6 +146,8 @@ static void readInstalled(const QJsonObject &installed, Catalog &fresh, Place pl
         item.source = o["source"].toString();
         item.commit = o["commit"].toString();
         item.receiptRecipe = o["recipe"].toString();
+        for (const QJsonValue &found : o["hidden"].toArray())
+            item.hidden << found.toObject()["hidden"].toString();
         item.keep = o["keep"].toBool();
         item.onDisk = OnDisk::fromJson(o["on_disk"].toObject());
         fresh.installed << item;

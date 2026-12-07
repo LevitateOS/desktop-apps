@@ -40,6 +40,10 @@ public:
     // Starts the other root at the next boot, once; and takes that back.
     void startOther();
     void doNotStartOther();
+    // "Pick anyway": `recab boot-other --unchecked`, after its checks found a problem.
+    void startOtherAnyway(bool askFirst = true);
+    // "Keep this root": `recab keep`, the booted root becomes the boot default now.
+    void keepRoot(bool askFirst = true);
 
     // Reads the two roots again, as F5 does.
     void refresh();
@@ -71,6 +75,10 @@ private:
     void runUpdate(bool askFirst, const QString &version, bool reinstall, bool discardChanges);
     // The lines of the Before page that are true of the other root whatever is put into it.
     QStringList otherRootFacts() const;
+    // `recab boot-other`, checked or not.
+    void pickOther(bool unchecked);
+    // What is promised about an updated or picked root `root`, with `previous` as the root to go back to.
+    QString rollbackPromise(const QString &previous) const;
     // "Reset setting" and "Restore settings": a request recab writes for the next boot.
     void request(Run *run, const QString &title, const QString &note);
 
@@ -91,6 +99,9 @@ private:
     bool updateReinstall_ = false;
     QString updateSaid_;
     int updateExit_ = -1;
+    // From the update's `done` line: how the updated root starts ("picked",
+    // "choose-in-menu"), the boot-menu way, and the two roots. From `failed`: its class.
+    QString updateNextBoot_, updateMenu_, updateRoot_, updatePrevious_, updateClass_;
 
     QStackedWidget *stack_;
     RootsPage *roots_;

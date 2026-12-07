@@ -113,7 +113,20 @@ void RootsPage::show(const Status &s)
         column->addWidget(notice);
     }
 
+    startupNotice(column, s);
+
     QStringList booted, other;
+    if (s.startup == QLatin1String("starting"))
+        booted << tr("Still starting: it is not the boot default yet.");
+    else if (s.startup == QLatin1String("held_back"))
+        booted << (s.newFailures.isEmpty() ? tr("Held back: a service failed that worked on the default root.")
+                                           : tr("Held back: these failed: %1.").arg(s.newFailures.join(QStringLiteral(", "))));
+    else if (s.startup == QLatin1String("restarting"))
+        booted << tr("Did not finish starting: the computer restarts into the boot default.");
+    else if (s.startup == QLatin1String("inconclusive"))
+        booted << tr("It could not be told whether it finished starting.");
+    if (s.notDefault() && s.startup != QLatin1String("held_back") && s.startup != QLatin1String("starting"))
+        booted << tr("Not the boot default.");
     if (s.startsNext() == s.booted)
         booted << (s.nextOnce.isEmpty() ? tr("Starts at the next boot.") : tr("Starts at the next boot, once."));
     if (s.startsNext() == s.other)
@@ -121,6 +134,8 @@ void RootsPage::show(const Status &s)
     other << (s.otherMount.isEmpty() ? tr("Not mounted.") : tr("Mounted at %1.").arg(s.otherMount));
     if (!s.otherBootable)
         other << tr("It cannot be started: a copy into it did not finish.");
+    else if (s.otherUnhealthy())
+        other << tr("It should not be started: its checks found a problem.");
     if (s.otherHolds == QLatin1String("copy"))
         other << tr("Holds a copy of the booted root.");
     else if (s.otherHolds == QLatin1String("update"))
@@ -132,6 +147,13 @@ void RootsPage::show(const Status &s)
         other << tr("Recorded %1.").arg(when(s.otherRecorded));
     if (s.otherChanged)
         other << tr("Changed by hand since recab or Recipe last wrote it.");
+    if (s.otherWriting.present) {
+        other << tr("A Recipe write into it began %1 and is not recorded as finished: it is still running, or it was "
+                    "interrupted. What it wrote stays; making it a copy overwrites it.")
+                     .arg(when(s.otherWriting.since));
+        if (!s.otherWriting.by.isEmpty())
+            other << tr("The write: %1").arg(s.otherWriting.by);
+    }
 
     auto *roots = new QHBoxLayout;
     roots->setSpacing(14);
@@ -142,21 +164,38 @@ void RootsPage::show(const Status &s)
     if (s.startsNext().isEmpty())
         column->addWidget(dim(text(tr("Neither root is the boot default."), true)));
 
+    otherSection(column, s);
+
     column->addSpacing(6);
     copy_ = action(tr("Make the other root a copy of the booted root"));
     connect(copy_, &QPushButton::clicked, this, &RootsPage::copyOther);
+    copy_->setEnabled(!s.waitsForKeep());
     column->addWidget(copy_);
+    if (s.waitsForKeep())
+        column->addWidget(dim(text(tr("Root %1 is not kept yet: the copy waits until you keep root %1 (above).").arg(s.booted), true)));
 
     const bool once = !s.nextOnce.isEmpty();
     start_ = action(once ? tr("Do not start the other root at the next boot") : tr("Start the other root at the next boot"));
     connect(start_, &QPushButton::clicked, this, [this, once] { emit(once ? doNotStartOther() : startOther()); });
-    // Taking the pick back is always possible; picking needs a root that can be started.
-    start_->setEnabled(once || s.otherBootable);
+    // Taking the pick back is always possible; picking needs a root that can be
+    // started and whose checks found nothing (not checked: recab checks it itself).
+    start_->setEnabled(once || (s.otherBootable && !s.otherUnhealthy()));
     column->addWidget(start_);
-    reason_ = dim(text(tr("Root %1 cannot be started: a copy into it did not finish. Make it a copy of the booted root first.")
-                           .arg(s.other)));
+    reason_ = dim(text(!s.otherBootable
+                           ? tr("Root %1 cannot be started: a copy into it did not finish. Make it a copy of the booted root first.")
+                                 .arg(s.other)
+                           : tr("Root %1 should not be started: its checks found the problems listed above. Make it a copy of "
+                                "the booted root first, or pick it anyway.")
+                                 .arg(s.other)));
     reason_->setVisible(!start_->isEnabled());
     column->addWidget(reason_);
+    anyway_ = nullptr;
+    if (!once && s.otherBootable && s.otherUnhealthy()) {
+        anyway_ = action(tr("Pick anyway"));
+        anyway_->setMaximumWidth(460);
+        connect(anyway_, &QPushButton::clicked, this, &RootsPage::startOtherAnyway);
+        column->addWidget(anyway_);
+    }
 
     restart_ = action(tr("Restart now"));
     connect(restart_, &QPushButton::clicked, this, &RootsPage::restartNow);
@@ -186,6 +225,76 @@ void RootsPage::show(const Status &s)
     // Buttons that read like one column are not stretched across the window.
     for (QPushButton *button : {copy_, start_, restart_})
         button->setMaximumWidth(460);
+}
+
+void RootsPage::startupNotice(QVBoxLayout *column, const Status &s)
+{
+    keep_ = nullptr;
+    const bool heldBack = s.startup == QLatin1String("held_back");
+    if (!heldBack && !s.notDefault())
+        return;
+    // The root the next start goes back to: the boot default, else the other root.
+    const QString back = s.bootDefault.isEmpty() || s.bootDefault == s.booted ? s.other : s.bootDefault;
+    auto *notice = new Card(Card::Open);
+    QVBoxLayout *inside = notice->column();
+    inside->setSpacing(6);
+    if (heldBack) {
+        inside->addWidget(strong(tr("Root %1 is held back").arg(s.booted)));
+        inside->addWidget(text(
+            s.newFailures.isEmpty()
+                ? tr("Root %1 finished starting, but a service failed that worked on root %2.").arg(s.booted, back)
+                : tr("Root %1 finished starting, but these failed, which worked on root %2: %3.")
+                      .arg(s.booted, back, s.newFailures.join(QStringLiteral(", "))),
+            true));
+        inside->addWidget(text(tr("It stays running but is not kept: the next start goes back to root %1, unless you choose to "
+                                  "keep it.")
+                                   .arg(back),
+                               true));
+    } else if (s.startup == QLatin1String("starting")) {
+        inside->addWidget(strong(tr("Root %1 is still starting").arg(s.booted)));
+        inside->addWidget(text(tr("When it finishes starting with no service failing that worked on root %1, it becomes the boot "
+                                  "default on its own. If it does not finish starting, the computer starts root %1 again on its "
+                                  "own. You can keep it now instead of waiting.")
+                                   .arg(back),
+                               true));
+    } else {
+        inside->addWidget(strong(tr("Root %1 is not the boot default").arg(s.booted)));
+        inside->addWidget(text(s.bootDefault.isEmpty()
+                                   ? tr("The boot default names neither root.")
+                                   : tr("The next start goes back to root %1, unless you choose to keep root %2.")
+                                         .arg(s.bootDefault, s.booted),
+                               true));
+    }
+    if (s.waitsForKeep())
+        inside->addWidget(text(tr("Making the other root a copy, installing an update and Recipe's system changes wait until "
+                                  "root %1 is kept.")
+                                   .arg(s.booted),
+                               true));
+    keep_ = action(tr("Keep this root"));
+    keep_->setMaximumWidth(460);
+    connect(keep_, &QPushButton::clicked, this, &RootsPage::keepThisRoot);
+    inside->addWidget(keep_);
+    column->addWidget(notice);
+}
+
+void RootsPage::otherSection(QVBoxLayout *column, const Status &s)
+{
+    if (s.otherUnhealthy()) {
+        column->addWidget(strong(tr("Root %1 should not be started").arg(s.other)));
+        if (s.otherProblems.isEmpty())
+            column->addWidget(text(tr("Its checks at this boot found a problem."), true));
+        for (const QString &problem : s.otherProblems)
+            column->addWidget(text(problem, true));
+        QPushButton *fix = row(column,
+                               s.waitsForKeep() ? tr("Making root %1 a copy of root %2 fixes this, once root %2 is kept.")
+                                                      .arg(s.other, s.booted)
+                                                : tr("Making root %1 a copy of root %2 fixes this.").arg(s.other, s.booted),
+                               tr("Make root %1 a copy").arg(s.other));
+        fix->setEnabled(!s.waitsForKeep());
+        connect(fix, &QPushButton::clicked, this, &RootsPage::copyOther);
+    }
+    for (const QString &note : s.otherNotes)
+        column->addWidget(dim(text(tr("Root %1: %2").arg(s.other, note), true)));
 }
 
 void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
@@ -264,7 +373,7 @@ void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
 
 void RootsPage::showProblem(const QString &problem, bool asAdministrator)
 {
-    copy_ = start_ = restart_ = nullptr;
+    copy_ = start_ = restart_ = keep_ = anyway_ = nullptr;
     reason_ = nullptr;
     card_ = nullptr;
     QVBoxLayout *column = fresh();

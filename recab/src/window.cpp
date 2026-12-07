@@ -5,6 +5,7 @@
 #include "words.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
 #include <QPushButton>
@@ -33,6 +34,8 @@ Window::Window(QWidget *parent)
     connect(roots_, &RootsPage::copyOther, this, [this] { copyOther(); });
     connect(roots_, &RootsPage::startOther, this, &Window::startOther);
     connect(roots_, &RootsPage::doNotStartOther, this, &Window::doNotStartOther);
+    connect(roots_, &RootsPage::startOtherAnyway, this, [this] { startOtherAnyway(); });
+    connect(roots_, &RootsPage::keepThisRoot, this, [this] { keepRoot(); });
     connect(roots_, &RootsPage::restartNow, this, [this] { restart(); });
     connect(roots_, &RootsPage::readAgain, this, [this] { reload(); });
     connect(roots_, &RootsPage::readAsAdministrator, this, [this] {
@@ -55,9 +58,20 @@ Window::Window(QWidget *parent)
             if (QPushButton *b = install_->addAction(tr("Reinstall %1").arg(again)))
                 connect(b, &QPushButton::clicked, this, [this, again] { runUpdate(true, again, true, false); });
         } else if (ok) {
+            const QString root = updateRoot_.isEmpty() ? status_.other : updateRoot_;
             installedVersion_ = version;
-            installedNote_ = tr("Release %1 is already in root %2. The next start uses it.").arg(version, status_.other);
-            note_ = tr("Release %1 is in root %2. It starts at the next boot, once.").arg(version, status_.other);
+            if (updateNextBoot_ == QLatin1String("choose-in-menu")) {
+                installedNote_ = tr("Release %1 is already in root %2. It was not picked for the next boot: %3")
+                                     .arg(version, root, updateMenu_);
+                note_ = tr("Release %1 is in root %2. Choose it in the boot menu at the next start.").arg(version, root);
+            } else {
+                installedNote_ = tr("Release %1 is already in root %2. The next start uses it.").arg(version, root);
+                note_ = tr("Release %1 is in root %2. It starts at the next boot, once.").arg(version, root);
+            }
+        } else if (RecabClient::waitsForKeep(updateExit_, updateSaid_)) {
+            // recab writes nothing into the other root while the booted root is not kept.
+            if (QPushButton *b = install_->addAction(tr("Keep this root")))
+                connect(b, &QPushButton::clicked, this, [this] { keepRoot(true); });
         } else if (RecabClient::changedByHand(updateExit_, updateSaid_)) {
             // recab would not overwrite a root changed by hand: discarding those changes is a choice of its own.
             const QString again = updateVersion_;
@@ -218,6 +232,10 @@ void Window::copyOther(bool askFirst, bool discardChanges)
                      return;
                  }
                  output_->failed(tr("The copy stopped"), said.isEmpty() ? tr("recab stopped without saying why.") : said);
+                 // The booted root is not kept yet: keeping it is the way on.
+                 if (RecabClient::waitsForKeep(lastExit_, said))
+                     if (QPushButton *b = output_->offer(tr("Keep this root")))
+                         connect(b, &QPushButton::clicked, this, [this] { keepRoot(true); });
                  // recab would not overwrite a root changed by hand: discarding those changes is a choice of its own.
                  if (RecabClient::changedByHand(lastExit_, said))
                      if (QPushButton *b = output_->offer(tr("Discard the changes")))
@@ -256,20 +274,127 @@ void Window::copyOther(bool askFirst, bool discardChanges)
     askBefore(c, go);
 }
 
+QString Window::rollbackPromise(const QString &previous) const
+{
+    return tr("If it does not finish starting, the computer starts root %1 again on its own. If it finishes starting with a "
+              "service failing that worked on root %1, it stays running but is not kept: the next start goes back to root %1, "
+              "unless you choose to keep it.")
+        .arg(previous);
+}
+
 void Window::startOther()
+{
+    pickOther(false);
+}
+
+void Window::startOtherAnyway(bool askFirst)
 {
     if (busy() || !read_)
         return;
-    const QString other = status_.other;
-    work(client_.bootOther(false), tr("Starting root %1 at the next boot").arg(other), QString(),
-         [this, other](bool ok, const QString &said) {
+    if (!askFirst) {
+        pickOther(true);
+        return;
+    }
+    const QString other = status_.other, booted = status_.booted;
+    BeforePage::Content c;
+    c.title = tr("Start root %1 at the next boot although its checks found a problem?").arg(other);
+    c.happensTitle = tr("What happens");
+    if (status_.otherProblems.isEmpty())
+        c.happens << tr("The checks of root %1 at this boot found a problem.").arg(other);
+    else
+        c.happens << tr("The checks of root %1 found:").arg(other) << status_.otherProblems;
+    c.happens << tr("Root %1 is picked for the next start, once, without checking it again.").arg(other);
+    c.happens << rollbackPromise(booted);
+    c.happens << tr("Making root %1 a copy of root %2 fixes the problems instead.").arg(other, booted);
+    c.happens << (client_.asksPassword() ? tr("You are asked for the administrator password.")
+                                         : tr("It runs as you, so no password is asked."));
+    c.tableTitle = tr("The command that runs");
+    c.table = {{tr("Command"), client_.commandWords(RecabClient::bootOtherArguments(false, true))}};
+    c.go = tr("Pick root %1 anyway").arg(other);
+    askBefore(c, [this] { pickOther(true); });
+}
+
+void Window::pickOther(bool unchecked)
+{
+    if (busy() || !read_)
+        return;
+    const QString other = status_.other, booted = status_.booted;
+    const bool bootable = status_.otherBootable;
+    work(client_.bootOther(false, unchecked), tr("Starting root %1 at the next boot").arg(other), QString(),
+         [this, other, booted, bootable](bool ok, const QString &said) {
              if (ok) {
-                 showRoots();
                  note_ = tr("Root %1 starts at the next boot, once.").arg(other);
-             } else {
-                 output_->failed(tr("It stopped"), said.isEmpty() ? tr("recab stopped without saying why.") : said);
+                 QStringList notes;
+                 for (const QJsonValue &n : QJsonDocument::fromJson(said.toUtf8()).object()["notes"].toArray())
+                     if (!n.toString().isEmpty())
+                         notes << n.toString();
+                 if (notes.isEmpty()) {
+                     showRoots();
+                     return;
+                 }
+                 // What recab noted about the other root is said before going back.
+                 output_->succeeded(tr("Root %1 starts at the next boot, once. %2").arg(other, rollbackPromise(booted))
+                                    + QStringLiteral("\n\n") + notes.join(QLatin1Char('\n')));
+                 return;
              }
+             const QString reason = said.isEmpty() ? tr("recab stopped without saying why.") : said;
+             if (lastExit_ == 20) {
+                 // The firmware variables cannot be changed here: recab's words say how to pick it in the boot menu.
+                 output_->failed(tr("Root %1 cannot be picked from here").arg(other), reason);
+                 return;
+             }
+             if (RecabClient::otherRefused(lastExit_, said)) {
+                 output_->failed(tr("Root %1 should not be started").arg(other), reason);
+                 if (bootable)
+                     if (QPushButton *b = output_->offer(tr("Pick anyway")))
+                         connect(b, &QPushButton::clicked, this, [this] { startOtherAnyway(true); });
+                 if (QPushButton *b = output_->offer(tr("Make root %1 a copy").arg(other)))
+                     connect(b, &QPushButton::clicked, this, [this] { copyOther(true); });
+                 return;
+             }
+             output_->failed(tr("It stopped"), reason);
          });
+}
+
+void Window::keepRoot(bool askFirst)
+{
+    if (busy() || !read_)
+        return;
+    const QString booted = status_.booted, other = status_.other;
+    auto go = [this, booted] {
+        work(client_.keep(), tr("Keeping root %1").arg(booted), tr("Root %1 becomes the boot default.").arg(booted),
+             [this, booted](bool ok, const QString &said) {
+                 if (ok) {
+                     output_->succeeded(said.isEmpty() ? tr("Root %1 is now the boot default.").arg(booted) : said);
+                     note_ = tr("Root %1 is kept: it is the boot default.").arg(booted);
+                 } else {
+                     output_->failed(tr("Root %1 was not kept").arg(booted),
+                                     said.isEmpty() ? tr("recab stopped without saying why.") : said);
+                 }
+             });
+    };
+    if (!askFirst) {
+        go();
+        return;
+    }
+    BeforePage::Content c;
+    c.title = tr("Keep root %1?").arg(booted);
+    c.happensTitle = tr("What happens");
+    c.happens << tr("Root %1 becomes the boot default now: it starts at every boot from now on.").arg(booted);
+    if (status_.startup == QLatin1String("held_back") && !status_.newFailures.isEmpty())
+        c.happens << tr("These failed at this start and worked on root %1: %2. Keeping root %3 does not repair them.")
+                         .arg(other, status_.newFailures.join(QStringLiteral(", ")), booted);
+    else if (status_.startup == QLatin1String("starting"))
+        c.happens << tr("Root %1 has not finished starting. It is kept whatever its start shows.").arg(booted);
+    c.happens << tr("Root %1 becomes the previous system. Making the other root a copy or installing an update overwrites it.")
+                     .arg(other);
+    c.happens << tr("Making the other root a copy, installing an update and Recipe's system changes can run again.");
+    c.happens << (client_.asksPassword() ? tr("You are asked for the administrator password.")
+                                         : tr("It runs as you, so no password is asked."));
+    c.tableTitle = tr("The command that runs");
+    c.table = {{tr("Command"), client_.commandWords({"keep"})}};
+    c.go = tr("Keep root %1").arg(booted);
+    askBefore(c, go);
 }
 
 void Window::doNotStartOther()
@@ -348,8 +473,8 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
                                 : tr("Installing release %1 into root %2").arg(version, other);
         words.subtitle = tr("Root %1 is overwritten and updated. Root %2 is not changed.").arg(other, booted);
         words.doneTitle = tr("Release %1 is installed in root %2").arg(version, other);
-        words.doneText = tr("The next start uses the updated root %1, once. If it does not start, the computer starts root %2 again.")
-                             .arg(other, booted);
+        words.doneText = tr("Root %1 holds release %2 now. Root %3 keeps running until you restart.")
+                             .arg(other, QStringLiteral("%1"), booted);
         words.upToDateTitle = tr("Release %1 is up to date");
         words.upToDateText = tr("This computer already runs release %1. Nothing was changed, and root %2 was not touched.")
                                  .arg(QStringLiteral("%1"), other);
@@ -362,12 +487,49 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
         updateReinstall_ = reinstall;
         updateSaid_.clear();
         updateExit_ = -1;
+        updateNextBoot_.clear();
+        updateMenu_.clear();
+        updateRoot_.clear();
+        updatePrevious_.clear();
+        updateClass_.clear();
         Run *run = client_.update(reinstall, discardChanges);
         // Connected before the page's own: what recab said is known when the page says it ended.
-        connect(run, &Run::event, this, [this](const QJsonObject &e) {
+        connect(run, &Run::event, this, [this, other, booted](const QJsonObject &e) {
             const QString kind = e["event"].toString();
-            if (kind == QLatin1String("failed")) {
-                updateSaid_ += e["error"].toString() + QLatin1Char('\n');
+            if (kind == QLatin1String("done")) {
+                updateNextBoot_ = e["next_boot"].toString();
+                updateMenu_ = e["menu"].toString();
+                updateRoot_ = e["root"].toString(other);
+                updatePrevious_ = e["previous"].toString(booted);
+                if (e["up_to_date"].toBool())
+                    return;
+                if (updateNextBoot_ == QLatin1String("choose-in-menu"))
+                    install_->addLine(updateMenu_.isEmpty()
+                                          ? tr("Root %1 was not picked for the next boot: choose it in the boot menu.").arg(updateRoot_)
+                                          : tr("Root %1 was not picked for the next boot: %2").arg(updateRoot_, updateMenu_));
+                else
+                    install_->addLine(tr("Root %1 starts at the next boot, once.").arg(updateRoot_));
+                install_->addLine(rollbackPromise(updatePrevious_));
+            } else if (kind == QLatin1String("failed")) {
+                const QString error = e["error"].toString();
+                updateSaid_ += error + QLatin1Char('\n');
+                updateClass_ = e["class"].toString();
+                if (updateClass_ == QLatin1String("partial_update"))
+                    install_->addLine(tr("Root %1 is half-written and cannot be started. Run the copy or the update again: "
+                                         "either one overwrites it.")
+                                          .arg(other));
+                else if (updateClass_ == QLatin1String("permission"))
+                    install_->addLine(tr("recab did not have the administrator's rights, so nothing was changed. Try again and "
+                                         "give the administrator password."));
+                else if (updateClass_ == QLatin1String("backend_unavailable"))
+                    install_->addLine(tr("recab could not use this computer's boot settings (the reason is above). Root %1 "
+                                         "keeps starting.")
+                                          .arg(booted));
+                else if (updateClass_ == QLatin1String("state_or_detection")
+                         && RecabClient::waitsForKeep(e["code"].toInt(), error))
+                    install_->addLine(tr("Root %1 is not kept yet, so nothing was written into root %2. Keep root %1, then "
+                                         "install the update.")
+                                          .arg(booted, other));
             } else if (kind == QLatin1String("hidden_settings")) {
                 const QString release = e["version"].toString();
                 hidden_.clear();
@@ -425,8 +587,12 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
         c.happens << otherRootFacts();
     }
     c.happens << tr("Root %1 is not changed.").arg(booted);
-    c.happens << tr("At the end root %1 is picked for the next start, once. If it does not start, the computer starts root %2 again.")
-                     .arg(other, booted);
+    c.happens << tr("At the end root %1 is picked for the next start, once. Where the firmware settings cannot be changed, "
+                    "you choose it in the boot menu instead; the end of the update says how.")
+                     .arg(other);
+    c.happens << rollbackPromise(booted);
+    if (status_.waitsForKeep())
+        c.happens << tr("Root %1 is not kept yet: recab refuses to write root %2 until you keep root %1.").arg(booted, other);
     c.happens << (client_.asksPassword() ? tr("You are asked for the administrator password.")
                                          : tr("It runs as you, so no password is asked."));
     c.tableTitle = tr("The command that runs");

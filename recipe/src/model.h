@@ -122,6 +122,9 @@ struct InstalledItem {
     // What the receipt says besides: the source its recipe was fetched from and the commit (both
     // only when recorded), and the recipe file it was installed from.
     QString source, commit, receiptRecipe;
+    // The system commands its own commands come before on PATH (`installed --json` "hidden":
+    // the full path of each, such as /usr/bin/rg).
+    QStringList hidden;
     // The keep option, and what the program holds beside its installed files.
     bool keep = false;
     OnDisk onDisk;

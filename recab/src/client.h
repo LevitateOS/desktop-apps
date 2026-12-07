@@ -24,8 +24,13 @@ public:
     // words on standard error are the progress. `discardChanges`: `--discard-changes`,
     // which overwrites an other root that was changed by hand.
     Run *copy(bool discardChanges = false);
-    // `recab boot-other`, or with `cancel` `recab boot-other --cancel`.
-    Run *bootOther(bool cancel);
+    // `recab boot-other --json`, or with `cancel` `recab boot-other --cancel --json`.
+    // `unchecked`: `--unchecked`, which picks the other root without its checks.
+    Run *bootOther(bool cancel, bool unchecked = false);
+    static QStringList bootOtherArguments(bool cancel, bool unchecked);
+    // `recab keep`: makes the booted root the boot default now (ends a trial
+    // or a held-back start). Its one sentence on standard output is the result.
+    Run *keep();
     // `recab update --json`: fetch the release, copy the booted root into the
     // other, install the release there, start the other root once. Through the
     // root helper; its JSON lines are on standard output (the page follows them).
@@ -43,6 +48,11 @@ public:
     // The refusal of copy and update when the other root was changed by hand
     // (exit 21 and recab's words for it).
     static bool changedByHand(int exitCode, const QString &said);
+    // The refusal of copy, update and boot-other's checks that names the way on:
+    // the booted root is not the boot default ('recab keep'), or the other root
+    // should not be started ('recab boot-other --unchecked').
+    static bool waitsForKeep(int exitCode, const QString &said);
+    static bool otherRefused(int exitCode, const QString &said);
     Run *reboot();
 
     // Whether changes go through a root helper (pkexec), which asks for the

@@ -50,5 +50,26 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
     s.otherSerial = qint64(object["other_serial"].toDouble());
     s.otherRecorded = object["other_recorded"].toString();
     s.otherChanged = object["other_changed"].toBool();
+    const QJsonObject writing = object["other_writing"].toObject();
+    if (!writing.isEmpty()) {
+        s.otherWriting.present = true;
+        s.otherWriting.pid = qint64(writing["pid"].toDouble());
+        s.otherWriting.since = writing["since"].toString();
+        s.otherWriting.by = writing["by"].toString();
+    }
+
+    // Read when present; a field that is missing is not known.
+    if (object["booted_is_default"].isBool())
+        s.bootedIsDefault = object["booted_is_default"].toBool();
+    if (object["startup"].isString() && !object["startup"].toString().isEmpty())
+        s.startup = object["startup"].toString();
+    for (const QJsonValue &failure : object["new_failures"].toArray())
+        s.newFailures << failure.toString();
+    if (object["other_healthy"].isBool())
+        s.otherHealthy = object["other_healthy"].toBool();
+    for (const QJsonValue &problem : object["other_problems"].toArray())
+        s.otherProblems << problem.toString();
+    for (const QJsonValue &note : object["other_notes"].toArray())
+        s.otherNotes << note.toString();
     return s;
 }

@@ -1033,9 +1033,15 @@
    "size_bytes": 429916160,
    "recipe": "/usr/share/recipe/recipes/element.rhai",
    "files": [
-    "bin/element-desktop",
-    "share/applications/element-desktop.desktop",
-    "share/icons/hicolor/scalable/apps/element.svg"
+    {
+     "path": "bin/element-desktop"
+    },
+    {
+     "path": "share/applications/element-desktop.desktop"
+    },
+    {
+     "path": "share/icons/hicolor/scalable/apps/element.svg"
+    }
    ]
   },
   {
@@ -1045,8 +1051,12 @@
    "size_bytes": 6291456,
    "recipe": "/usr/share/recipe/recipes/fd.rhai",
    "files": [
-    "bin/fd",
-    "share/man/man1/fd.1"
+    {
+     "path": "bin/fd"
+    },
+    {
+     "path": "share/man/man1/fd.1"
+    }
    ],
    "source": "oldmirror",
    "commit": "e41c7a0"
@@ -1058,9 +1068,15 @@
    "size_bytes": 545259520,
    "recipe": "/usr/share/recipe/recipes/gimp.rhai",
    "files": [
-    "bin/gimp",
-    "share/applications/gimp.desktop",
-    "share/man/man1/gimp.1"
+    {
+     "path": "bin/gimp"
+    },
+    {
+     "path": "share/applications/gimp.desktop"
+    },
+    {
+     "path": "share/man/man1/gimp.1"
+    }
    ]
   },
   {
@@ -1070,9 +1086,15 @@
    "size_bytes": 713031680,
    "recipe": "/usr/share/recipe/recipes/rust.rhai",
    "files": [
-    "bin/rustc",
-    "bin/cargo",
-    "share/man/man1/rustc.1"
+    {
+     "path": "bin/rustc"
+    },
+    {
+     "path": "bin/cargo"
+    },
+    {
+     "path": "share/man/man1/rustc.1"
+    }
    ]
   },
   {
@@ -1082,8 +1104,12 @@
    "size_bytes": 304087040,
    "recipe": "/usr/share/recipe/recipes/thunderbird.rhai",
    "files": [
-    "bin/thunderbird",
-    "share/applications/thunderbird.desktop"
+    {
+     "path": "bin/thunderbird"
+    },
+    {
+     "path": "share/applications/thunderbird.desktop"
+    }
    ]
   }
  ],

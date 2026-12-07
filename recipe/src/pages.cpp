@@ -815,6 +815,10 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                 statePanel->column()->addWidget(strong(update->sameVersion
                                                            ? tr("Update: the recipe has changed for the installed version %1.").arg(item->version)
                                                            : tr("Update: the recipe installs %1, the installed version is %2.").arg(update->to, item->version)));
+            if (!item->hidden.isEmpty())
+                statePanel->column()->addWidget(tinted(text(tr("Its commands come before %1 on your PATH. Run the full path for the system one.")
+                                                                .arg(item->hidden.join(tr(", "))), true),
+                                                       Mood::Warn));
             const QStringList needed = !item->inStore && !item->base ? catalog.neededBy(name, catalog.systemTarget()) : QStringList();
             if (!needed.isEmpty())
                 statePanel->column()->addWidget(dim(text(tr("Needed by %1, so it cannot be removed while they are installed. Remove those first.")

@@ -48,13 +48,21 @@ public:
     QPushButton *copyButton() const { return copy_; }
     QPushButton *startButton() const { return start_; }
     QPushButton *restartButton() const { return restart_; }
+    // "Keep this root" (when the booted root is held back or not the boot
+    // default) and "Pick anyway" (when the other root's checks found a problem); may be null.
+    QPushButton *keepButton() const { return keep_; }
+    QPushButton *anywayButton() const { return anyway_; }
     QString startReason() const;
     QString pageText() const;
 
 signals:
     void copyOther();
     void startOther();
+    // "Pick anyway": `recab boot-other --unchecked`.
+    void startOtherAnyway();
     void doNotStartOther();
+    // "Keep this root": `recab keep`.
+    void keepThisRoot();
     void restartNow();
     void readAgain();
     void readAsAdministrator();
@@ -67,7 +75,11 @@ signals:
 
 private:
     void settingsSection(QVBoxLayout *column, const Status &status);
-    QPushButton *copy_ = nullptr, *start_ = nullptr, *restart_ = nullptr;
+    // What this boot's start said, and the root that is not kept yet.
+    void startupNotice(QVBoxLayout *column, const Status &status);
+    // What the other root's checks found.
+    void otherSection(QVBoxLayout *column, const Status &status);
+    QPushButton *copy_ = nullptr, *start_ = nullptr, *restart_ = nullptr, *keep_ = nullptr, *anyway_ = nullptr;
     QList<HiddenSetting> hidden_;
     QLabel *reason_ = nullptr;
     ReleaseCheck *updates_ = nullptr;

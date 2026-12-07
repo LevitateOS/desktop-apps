@@ -4,14 +4,15 @@ CLI the window uses and nothing else:
 
   recab status --json
   recab copy [--discard-changes]
-  recab boot-other [--cancel] --json
+  recab boot-other [--cancel | --unchecked] --json
+  recab keep
   recab update [--reinstall] [--discard-changes] --json
   recab settings reset PATH
   recab settings restore before-SERIAL --yes
 
 and answers as tools/recab does (schema 12). It reads and writes no disk: its
 state is one JSON file, RECAB_STANDIN_STATE, made from RECAB_STANDIN_SCENARIO the
-first time, so `copy`, `boot-other`, `update` and `settings` change what `status`
+first time, so `copy`, `boot-other`, `keep`, `update` and `settings` change what `status`
 says next.
 
 RECAB_STANDIN_SCENARIO:
@@ -34,6 +35,14 @@ RECAB_STANDIN_SCENARIO:
   locked        the settings could not be mounted: they are locked
   up-to-date    `update` answers that the release is up to date, unless --reinstall
   older         no /run/recab/settings and no record of the other root (an older initramfs)
+  starting      A is booted, still starting, and not the boot default yet (B is)
+  held-back     A finished starting with services failing that worked on B: it is
+                held back, B is the boot default; copy and update refuse until `keep`
+  not-default   A is booted but B is the boot default; copy and update refuse until `keep`
+  unhealthy     the other root's checks found a problem: `boot-other` refuses
+                unless --unchecked
+  menu          the firmware variables cannot be changed: `boot-other` fails
+                (backend_unavailable) and `update` says how to choose B in the boot menu
 RECAB_STANDIN_SPEED scales the waiting (0: none).
 """
 import json
@@ -71,7 +80,26 @@ def fresh():
         "other_serial": None,
         "other_recorded": "2026-12-20T10:00:00Z",
         "other_changed": SCENARIO == "changed",
+        "other_writing": None,
+        "booted_is_default": True,
+        "startup": "default",
+        "new_failures": [],
+        "other_healthy": None,
+        "other_problems": [],
+        "other_notes": [],
     }
+    if SCENARIO in ("starting", "held-back", "not-default"):
+        state["boot_default"] = other
+        state["booted_is_default"] = False
+        state["other_holds"] = "previous"
+        state["startup"] = {"starting": "starting", "held-back": "held_back", "not-default": "unknown"}[SCENARIO]
+    if SCENARIO == "held-back":
+        state["new_failures"] = ["NetworkManager.service", "sddm.service"]
+    if SCENARIO == "unhealthy":
+        state["other_healthy"] = False
+        state["other_problems"] = [
+            "root %s has no /sbin/init: it cannot start; run 'recab copy' to make it a copy of the booted root" % other]
+        state["other_notes"] = ["root %s is not mounted and its filesystem is clean" % other]
     if SCENARIO == "previous":
         state["other_holds"] = "previous"
     if SCENARIO == "fstab":
@@ -153,9 +181,19 @@ def wrote_other(state, holds, serial=None):
     state["other_recorded"] = "2026-12-21T09:30:00Z"
 
 
+def not_kept(state):
+    if not state.get("booted_is_default", True) and state["other_bootable"]:
+        return ("root %s is not the boot default: while root %s can be started, nothing writes it. "
+                "'recab keep' makes root %s the boot default." % (state["booted"], state["other"], state["booted"]))
+    return None
+
+
 def copy():
     state = load()
     booted, other = state["booted"], state["other"]
+    refusal = not_kept(state)
+    if refusal:
+        fail(21, refusal, "state_or_detection")
     refusal = changed_by_hand(state)
     if refusal:
         fail(21, refusal, "state_or_detection")
@@ -185,18 +223,51 @@ def boot_other():
         state["next_boot_once"] = None
         save(state)
         if JSON:
-            print(json.dumps({"next_boot_once": None}))
+            print(json.dumps({"schema_version": 1, "next_boot_once": None, "notes": []}))
         else:
             print("No root is picked for the next boot; the boot default starts.")
         return
     if not state["other_bootable"]:
-        fail(21, "root %s has no complete boot entry; run 'recab copy' first" % state["other"], "state_or_detection")
+        fail(21, "root %s has no boot entry because a copy into it did not finish; run 'recab copy' to finish it"
+             % state["other"], "state_or_detection")
+    notes = []
+    if "--unchecked" in sys.argv:
+        notes.append("--unchecked: root %s's filesystem, slot marker, init and unfinished writes were not checked" % state["other"])
+    else:
+        if state.get("other_healthy") is False:
+            fail(21, "root %s should not be started:\n  %s\n'recab boot-other --unchecked' picks it anyway."
+                 % (state["other"], "\n  ".join(state["other_problems"])), "state_or_detection")
+        state["other_healthy"] = True
+        notes = state.get("other_notes", [])
+    if SCENARIO == "menu":
+        fail(20, "the firmware variables cannot be changed here (efivars is mounted read-only). To start root %s once: "
+             "restart, and choose 'LevitateOS (root %s)' in the boot menu (it shows for 5 seconds; press any key to stop "
+             "the timer). If root %s finishes starting, it becomes the default." % ((state["other"],) * 3), "backend_unavailable")
     state["next_boot_once"] = state["other"]
     save(state)
     if JSON:
-        print(json.dumps({"next_boot_once": state["other"]}))
+        print(json.dumps({"schema_version": 1, "next_boot_once": state["other"], "notes": notes}))
     else:
         print("Root %s starts at the next boot, once. Reboot when ready." % state["other"])
+
+
+def keep():
+    state = load()
+    booted, other = state["booted"], state["other"]
+    made = state["boot_default"] != booted
+    state["boot_default"] = booted
+    state["booted_is_default"] = True
+    state["new_failures"] = []
+    if state["startup"] != "starting":
+        state["startup"] = "made_default"
+    if made:
+        state["other_holds"] = "previous"
+    save(state)
+    if made:
+        print("Root %s is now the boot default. Root %s is the previous system; 'recab copy' or 'recab update' will "
+              "overwrite it." % (booted, other))
+    else:
+        print("Root %s already is the boot default." % booted)
 
 
 def event(obj):
@@ -209,16 +280,17 @@ def update():
     state = load()
     other = state["other"]
     if SCENARIO == "up-to-date" and "--reinstall" not in sys.argv:
-        event({"event": "done", "restart_needed": False, "up_to_date": True, "version": "1.1", "serial": 2})
+        event({"event": "done", "restart_needed": False, "up_to_date": True, "version": "1.1", "serial": 2,
+               "root": other, "previous": state["booted"], "next_boot": None, "menu": None})
         return
     version, serial = ("1.1", 2) if SCENARIO == "up-to-date" else ("1.2", 3)
-    refusal = changed_by_hand(state)
+    refusal = not_kept(state) or changed_by_hand(state)
     if refusal:
-        event({"event": "failed", "error": refusal})
+        event({"event": "failed", "error": refusal, "class": "state_or_detection", "code": 21})
         sys.exit(21)
     event({"event": "step", "n": 1, "of": 5, "text": "Downloading release %s" % version})
     for done in (0, 400, 812):
-        event({"event": "progress", "done": done * 1024 * 1024, "total": 812 * 1024 * 1024})
+        event({"event": "progress", "source": "recupdate", "done": done * 1024 * 1024, "total": 812 * 1024 * 1024})
     name = "before-%d" % serial
     state["settings_saved"] = [s for s in state["settings_saved"] if s["name"] != name][-1:] + [
         {"name": name, "serial": serial, "path": "%s/%s" % (ETC, name)}]
@@ -235,9 +307,20 @@ def update():
     state["other_bootable"] = True
     wrote_other(state, "update", serial)
     event({"event": "step", "n": 5, "of": 5, "text": "Picking root %s for the next boot, once" % other})
+    state["other_healthy"] = True
+    state["other_problems"] = []
+    if SCENARIO == "menu":
+        save(state)
+        event({"event": "done", "restart_needed": True, "up_to_date": False, "version": version, "serial": serial,
+               "root": other, "previous": state["booted"], "next_boot": "choose-in-menu",
+               "menu": "the firmware variables cannot be changed here (efivars is mounted read-only). To start root %s once: "
+                       "restart, and choose 'LevitateOS (root %s)' in the boot menu (it shows for 5 seconds; press any key "
+                       "to stop the timer). If root %s finishes starting, it becomes the default." % ((other,) * 3)})
+        return
     state["next_boot_once"] = other
     save(state)
-    event({"event": "done", "restart_needed": True, "up_to_date": False, "version": version, "serial": serial})
+    event({"event": "done", "restart_needed": True, "up_to_date": False, "version": version, "serial": serial,
+           "root": other, "previous": state["booted"], "next_boot": "picked", "menu": None})
 
 
 def settings():
@@ -277,11 +360,13 @@ def main():
         return copy()
     if command == "boot-other":
         return boot_other()
+    if command == "keep":
+        return keep()
     if command == "update":
         return update()
     if command == "settings":
         return settings()
-    sys.stderr.write("error: the stand-in recab only knows `status`, `copy`, `boot-other`, `update` and `settings`\n")
+    sys.stderr.write("error: the stand-in recab only knows `status`, `copy`, `boot-other`, `keep`, `update` and `settings`\n")
     sys.exit(2)
 
 

@@ -62,12 +62,24 @@ Run *RecabClient::copy(bool discardChanges)
     return asRoot(program_, copyArguments(discardChanges));
 }
 
-Run *RecabClient::bootOther(bool cancel)
+QStringList RecabClient::bootOtherArguments(bool cancel, bool unchecked)
 {
     QStringList arguments{"boot-other"};
     if (cancel)
         arguments << "--cancel";
-    return asRoot(program_, arguments + QStringList{"--json"});
+    else if (unchecked)
+        arguments << "--unchecked";
+    return arguments;
+}
+
+Run *RecabClient::bootOther(bool cancel, bool unchecked)
+{
+    return asRoot(program_, bootOtherArguments(cancel, unchecked) + QStringList{"--json"});
+}
+
+Run *RecabClient::keep()
+{
+    return asRoot(program_, {"keep"});
 }
 
 Run *RecabClient::update(bool reinstall, bool discardChanges)
@@ -88,6 +100,16 @@ Run *RecabClient::settingsRestore(const QString &name)
 bool RecabClient::changedByHand(int exitCode, const QString &said)
 {
     return exitCode == 21 && said.contains(QLatin1String("changed after recab or Recipe last wrote it"));
+}
+
+bool RecabClient::waitsForKeep(int exitCode, const QString &said)
+{
+    return exitCode == 21 && said.contains(QLatin1String("recab keep"));
+}
+
+bool RecabClient::otherRefused(int exitCode, const QString &said)
+{
+    return exitCode == 21 && said.contains(QLatin1String("--unchecked"));
 }
 
 Run *RecabClient::reboot()

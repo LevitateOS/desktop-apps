@@ -9,6 +9,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 struct Status {
     QString booted, other; // "A" or "B"
     QString otherMount;    // empty: the other root is not mounted
@@ -41,9 +43,38 @@ struct Status {
     qint64 otherSerial = 0; // with "update": the release serial; 0 when not said
     QString otherRecorded;  // when recab last recorded it (RFC 3339), may be empty
     bool otherChanged = false; // changed by hand after recab or Recipe last wrote it
+    // A Recipe write into the other root that began and is not recorded as finished.
+    struct Writing {
+        bool present = false;
+        qint64 pid = 0;
+        QString since; // RFC 3339
+        QString by;    // the writing command; may be empty
+    } otherWriting;
+
+    // The booted root is the boot default. Empty when recab did not say.
+    std::optional<bool> bootedIsDefault;
+    // This boot's start: "starting", "default", "made_default", "held_back",
+    // "restarting", "inconclusive", or "unknown" (also when recab did not say).
+    QString startup = QStringLiteral("unknown");
+    // What failed at this start that did not fail on the default root.
+    QStringList newFailures;
+    // The other root's checks of this boot: empty when none ran since this
+    // boot or the last write into it.
+    std::optional<bool> otherHealthy;
+    // Why the other root should not be started, each with the way forward.
+    QStringList otherProblems;
+    // Facts about the other root that do not stop it.
+    QStringList otherNotes;
 
     // The root that starts at the next boot: the one-time pick, else the boot default.
     QString startsNext() const { return nextOnce.isEmpty() ? bootDefault : nextOnce; }
+    // The booted root is known not to be the boot default.
+    bool notDefault() const { return bootedIsDefault.has_value() && !*bootedIsDefault; }
+    // Copy, update and Recipe's system changes wait for `recab keep`: the
+    // booted root is not the boot default and the other root can be started.
+    bool waitsForKeep() const { return notDefault() && otherBootable; }
+    // The other root's checks found a problem at this boot.
+    bool otherUnhealthy() const { return otherHealthy.has_value() && !*otherHealthy; }
     // A request waiting for the next boot, as recab writes it ("reset fstab").
     bool requested(const QString &line) const { return requests.contains(line); }
     // Reads recab's answer. An empty `error` means it was understood.
