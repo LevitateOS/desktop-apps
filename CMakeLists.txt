@@ -12,3 +12,8 @@ add_subdirectory(recipe)
 add_subdirectory(recab)
 add_subdirectory(disk)
 add_subdirectory(updater)
+
+# The licence of the four apps and the notice that they use Qt under the
+# LGPL-3.0, installed once for all four.
+include(GNUInstallDirs)
+install(FILES LICENSE-MIT LICENSE-APACHE NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/desktop-apps)

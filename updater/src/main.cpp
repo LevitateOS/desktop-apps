@@ -16,7 +16,10 @@ int main(int argc, char **argv)
     QApplication::setWindowIcon(QIcon::fromTheme("org.levitateos.updater", QIcon::fromTheme("system-software-update")));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QObject::tr("Check for a newer release of this system and install it."));
+    parser.setApplicationDescription(
+        QObject::tr("Check for a newer release of this system and install it.\n\n"
+                    "These apps are MIT OR Apache-2.0 and use Qt under the LGPL-3.0; "
+                    "see /usr/share/licenses/desktop-apps."));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption look("look", "From a checkout: a stand-in look, levitate or acorn.", "name");

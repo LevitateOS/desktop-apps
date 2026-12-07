@@ -56,6 +56,12 @@ The Updater is installed on mutable systems only (`updater/CMakeLists.txt` lists
 
 The apps are plain front ends over their system tools (`recipe`, `recab` and the disk tools). Failure and output views have a "Copy for agent" button, which only puts the text on the clipboard. They can be launched with fixture programs for development; each app README documents the relevant environment variables. Production use may also require the underlying LevitateOS tools and desktop authorization support for privileged operations.
 
+## Licence
+
+MIT OR Apache-2.0, at your option (`LICENSE-MIT`, `LICENSE-APACHE`). This covers every commit, including those made before these files existed. The programs link Qt 6 (LGPL-3.0-only) dynamically, from the system's own Qt.
+
+Installing this folder also installs `LICENSE-MIT`, `LICENSE-APACHE` and [`NOTICE`](NOTICE) into `share/licenses/desktop-apps/`. `NOTICE` names the four programs, their licence, their source and the Qt notice. recipe-gui and disk-gui say the same in one sentence at the bottom of their Help page; recab-gui and updater-gui say it in `--help`.
+
 ## Project status
 
 The READMEs describe which flows are exercised with stand-ins and which integrations have not yet been verified on a real desktop or system. See each application’s **Not done** section for current limitations and validation status.

@@ -20,7 +20,9 @@ int main(int argc, char **argv)
 
     QCommandLineParser parser;
     parser.setApplicationDescription(
-        QObject::tr("The two roots: the booted root is locked, the other is unlocked."));
+        QObject::tr("The two roots: the booted root is locked, the other is unlocked.\n\n"
+                    "These apps are MIT OR Apache-2.0 and use Qt under the LGPL-3.0; "
+                    "see /usr/share/licenses/desktop-apps."));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption look("look", "From a checkout: a stand-in look, levitate or acorn.", "name");

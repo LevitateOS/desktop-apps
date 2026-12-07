@@ -1,0 +1,7 @@
+recipe-gui, disk-gui, recab-gui and updater-gui: LevitateOS desktop apps.
+Licence: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE in this folder).
+Source: https://github.com/LevitateOS/desktop-apps
+These programs use Qt 6 (Qt Widgets, Qt Svg), licensed under LGPL-3.0-only,
+linked dynamically from the system's Qt libraries. You may replace those
+libraries with your own build. Qt's licence text is in /usr/share/licenses;
+/usr/share/doc/levitate/LICENSES.txt says where. Qt source: https://download.qt.io

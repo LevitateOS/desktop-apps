@@ -333,6 +333,11 @@ void HelpPage::draw(const QStringList &targets)
         row->addWidget(dim(text(tr("The page you saw when you first opened %1.").arg(t.name))), 1);
         lines->addLayout(row);
     }
+
+    // ---- Licence and the Qt notice (LGPL-3.0 section 4(a))
+    lines->addSpacing(8);
+    lines->addWidget(dim(text(tr("These apps are MIT OR Apache-2.0 and use Qt under the LGPL-3.0; "
+                                 "see /usr/share/licenses/desktop-apps."), true)));
 }
 
 QString HelpPage::pageText() const
