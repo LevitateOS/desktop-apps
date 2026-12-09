@@ -11,6 +11,7 @@ class QLabel;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class Run;
 
 // A setting of this computer that hides a file a release ships, as the last
 // `recab update` said it (`hidden_settings`). `kind`: "file", "whiteout", "opaque".
@@ -94,6 +95,10 @@ public:
     using Page::Page;
     // Starts showing a run: `title` over it, the lines it writes as they come.
     void begin(const QString &title, const QString &subtitle);
+    // A changing run (copy) that can really be stopped: shows Stop with its
+    // note while it runs, and says so when it is pressed. Only for a run that
+    // takes `--stop-on-stdin-close`.
+    void watchStop(Run *run);
     void add(const QString &line);
     // It ended well: `result` is what it said.
     void succeeded(const QString &result);
@@ -108,12 +113,14 @@ public:
 
 signals:
     void back();
+    void stop();
 
 private:
     void ended(const QString &title, const QString &words, bool bad);
     QVBoxLayout *column_ = nullptr;
     QProgressBar *bar_ = nullptr;
-    QLabel *state_ = nullptr;
+    QLabel *state_ = nullptr, *stopNote_ = nullptr;
+    QPushButton *stop_ = nullptr;
     QPlainTextEdit *output_ = nullptr;
     QHBoxLayout *buttons_ = nullptr;
     QString reason_;

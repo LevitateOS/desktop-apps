@@ -48,9 +48,16 @@ RECAB_STANDIN_SPEED scales the waiting (0: none).
 import json
 import os
 import sys
+import threading
 import time
 
 SCENARIO = os.environ.get("RECAB_STANDIN_SCENARIO", "normal")
+# With --stop-on-stdin-close the closed standard input stops a change at its
+# next safe point, as through pkexec. RECAB_STANDIN_NO_STOP names a short part
+# that cannot be stopped at once ("part:seconds").
+STOP = "--stop-on-stdin-close" in sys.argv
+NO_STOP = os.environ.get("RECAB_STANDIN_NO_STOP", "")
+_stopped = None  # set when the window closed standard input
 STATE = os.environ.get("RECAB_STANDIN_STATE", "")
 SPEED = float(os.environ.get("RECAB_STANDIN_SPEED", "1"))
 JSON = "--json" in sys.argv
@@ -148,10 +155,75 @@ def fail(code, message, klass=None):
     sys.exit(code)
 
 
+def watch_stdin():
+    """With --stop-on-stdin-close, the closed standard input is the stop."""
+    global _stopped
+    if _stopped is not None:
+        return
+
+    _stopped = threading.Event()
+
+    def watch():
+        try:
+            sys.stdin.read()
+        except Exception:
+            pass
+        _stopped.set()
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def check_stopped():
+    """The stopped end of a change: the `stopped` class, exit 23."""
+    if _stopped is not None and _stopped.is_set():
+        failed = {"event": "failed", "error": "stopped: the window that started it asked it to stop",
+                  "class": "stopped", "code": 23}
+        if "--json" in sys.argv:
+            print(json.dumps(failed))
+            sys.stdout.flush()
+        else:
+            sys.stderr.write(json.dumps(failed) + "\n")
+            sys.stderr.flush()
+        sys.exit(23)
+
+
+def no_stop_zone():
+    """A short part that cannot be stopped at once, when told to."""
+    if not NO_STOP or not STOP:
+        return
+    part, _, seconds = NO_STOP.partition(":")
+    try:
+        wait = float(seconds or 5)
+    except ValueError:
+        wait = 5
+    zone = {"event": "stoppable", "value": False, "part": part or "the last step", "seconds": wait}
+    if "--json" in sys.argv:
+        print(json.dumps(zone))
+        sys.stdout.flush()
+    else:
+        sys.stderr.write(json.dumps(zone) + "\n")
+        sys.stderr.flush()
+    end = time.time() + wait
+    while time.time() < end:
+        if _stopped is not None and _stopped.is_set():
+            break
+        time.sleep(0.05)
+    done = {"event": "stoppable", "value": True}
+    if "--json" in sys.argv:
+        print(json.dumps(done))
+        sys.stdout.flush()
+    else:
+        sys.stderr.write(json.dumps(done) + "\n")
+        sys.stderr.flush()
+    check_stopped()
+
+
 def say(text):
+    check_stopped()
     sys.stderr.write("recab: %s\n" % text)
     sys.stderr.flush()
     time.sleep(0.3 * SPEED)
+    check_stopped()
 
 
 def status():
@@ -189,6 +261,9 @@ def not_kept(state):
 
 
 def copy():
+    if STOP:
+        watch_stdin()
+        no_stop_zone()
     state = load()
     booted, other = state["booted"], state["other"]
     refusal = not_kept(state)
@@ -271,12 +346,17 @@ def keep():
 
 
 def event(obj):
+    check_stopped()
     print(json.dumps(obj))
     sys.stdout.flush()
     time.sleep(0.3 * SPEED)
+    check_stopped()
 
 
 def update():
+    if STOP:
+        watch_stdin()
+        no_stop_zone()
     state = load()
     other = state["other"]
     if SCENARIO == "up-to-date" and "--reinstall" not in sys.argv:

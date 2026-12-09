@@ -17,14 +17,23 @@ DISK_STANDIN_SCENARIO picks what it says:
 DISK_STANDIN_SPEED scales the waiting (0: none).
 DISK_STANDIN_LOG: a file each run appends its arguments to, so a check can see
 that recab was never run.
+  --stop-on-stdin-close  `compare` watches standard input: closing it stops the
+                         comparison with the `stopped` class (exit 23), as the
+                         real recab does. Without it a close is never noticed.
+DISK_STANDIN_NO_STOP  "part:seconds": the comparison first emits a `stoppable:false`
+zone with that part and length, then `stoppable:true`.
 """
 import json
 import os
 import sys
+import threading
 import time
 
 STORY = os.environ.get("DISK_STANDIN_SCENARIO", "normal")
 SPEED = float(os.environ.get("DISK_STANDIN_SPEED", "1"))
+STOP = "--stop-on-stdin-close" in sys.argv
+NO_STOP = os.environ.get("DISK_STANDIN_NO_STOP", "")
+_stopped = None  # set when the window closed standard input
 KIB, MIB, GIB = 1 << 10, 1 << 20, 1 << 30
 
 
@@ -33,11 +42,39 @@ def emit(**event):
     sys.stderr.flush()
 
 
+def watch_stdin():
+    """With --stop-on-stdin-close, the closed standard input is the stop."""
+    global _stopped
+    if _stopped is not None:
+        return
+
+    _stopped = threading.Event()
+
+    def watch():
+        try:
+            sys.stdin.read()
+        except Exception:
+            pass
+        _stopped.set()
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def check_stopped():
+    """The stopped end of the comparison: the `stopped` class, exit 23."""
+    if _stopped is not None and _stopped.is_set():
+        emit(event="failed", error="stopped: the window that started it asked it to stop",
+             **{"class": "stopped", "code": 23})
+        sys.exit(23)
+
+
 def read(step, total):
     emit(event="step", step=step, status="running")
     for part in range(1, 9):
+        check_stopped()
         time.sleep(0.25 * SPEED)
         emit(event="progress", step=step, done=total * part // 8, total=total, unit="bytes")
+    check_stopped()
     emit(event="step", step=step, status="done")
 
 
@@ -142,6 +179,22 @@ def main():
         return status()
     if sys.argv[1:2] != ["compare"]:
         sys.exit("the stand-in recab only knows `status` and `compare`")
+    if STOP:
+        watch_stdin()
+        if NO_STOP:
+            part, _, seconds = NO_STOP.partition(":")
+            try:
+                wait = float(seconds or 5)
+            except ValueError:
+                wait = 5
+            emit(event="stoppable", value=False, part=part or "the last step", seconds=wait)
+            end = time.time() + wait
+            while time.time() < end:
+                if _stopped is not None and _stopped.is_set():
+                    break
+                time.sleep(0.05)
+            emit(event="stoppable", value=True)
+            check_stopped()
     if STORY == "failing":
         emit(event="failed", message="the roots could not be read")
         sys.stderr.write(json.dumps({"schema_version": 1, "class": "state_or_detection", "code": 21,

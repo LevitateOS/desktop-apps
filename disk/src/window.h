@@ -23,6 +23,8 @@ class BrowsePage;
 class DiskPage;
 class Frame;
 class MessPage;
+class QCloseEvent;
+class QMessageBox;
 class QStackedWidget;
 class QTimer;
 class Refresher;
@@ -91,6 +93,9 @@ public:
     bool showingMess() const;
     bool showingSystems() const;
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
 private:
     enum class Job { None, Comparing };
     void scanned();
@@ -106,6 +111,9 @@ private:
     DiskInfo diskInfo() const;
     QStringList zones() const;
     void keep();
+    // Closing while the comparison runs: the question, and stopping it first.
+    void askClose();
+    void stopAndClose();
     void recall();
     void openFolder(const QString &path);
     // The Recab app: from "Open Recab…".
@@ -131,7 +139,7 @@ private:
     QWidget *beforeBack_ = nullptr;
     QString beforeEntry_;
     SystemsState state_;
-    bool stateRead_ = false, stopped_ = false;
+    bool stateRead_ = false;
     QDateTime comparedWhen_;
     QString comparedKey_; // recab's state of the two systems when they were compared
     QJsonObject comparedAnswer_;
@@ -149,4 +157,6 @@ private:
     MessPage *mess_;
     SystemsPage *systems_;
     QTimer *tick_;
+    QPointer<QMessageBox> closeBox_;
+    bool closing_ = false, closeAfterStop_ = false;
 };

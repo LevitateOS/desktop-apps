@@ -29,6 +29,7 @@ qt_add_executable(disk-gui
     ../kit/words.cpp
     ../kit/page.cpp
     ../kit/refresh.cpp
+    ../kit/closeguard.cpp
     ../kit/before.cpp
     ../kit/frame.cpp
     ../kit/release.cpp

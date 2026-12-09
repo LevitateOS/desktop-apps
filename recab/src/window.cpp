@@ -1,13 +1,16 @@
 #include "window.h"
 
+#include "closeguard.h"
 #include "pages.h"
 #include "refresh.h"
 #include "words.h"
 
+#include <QCloseEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -51,6 +54,11 @@ Window::Window(QWidget *parent)
     connect(install_, &InstallPage::restartNow, this, [this] { restart(); });
     connect(install_, &InstallPage::ended, this, [this](bool ok, bool, const QString &version) {
         installing_ = false;
+        if (closeAfterStop_) {
+            closing_ = true;
+            close();
+            return;
+        }
         if (ok && install_->upToDate()) {
             // Nothing was changed; the same release can still be put in on purpose.
             note_ = tr("Release %1 is up to date. Nothing was changed.").arg(version);
@@ -193,14 +201,27 @@ void Window::work(Run *run, const QString &title, const QString &subtitle,
 {
     run_ = run;
     output_->begin(title, subtitle);
+    if (run->stopByInput()) {
+        output_->watchStop(run);
+        connect(output_, &OutputPage::stop, this, [this, run] {
+            if (run_ == run)
+                run->stop();
+        });
+    }
     stack_->setCurrentWidget(output_);
     connect(run, &Run::output, output_, &OutputPage::add);
     connect(run, &Run::finished, this, [this, run, then](bool ok) {
         run_ = nullptr;
         lastExit_ = run->exitCode();
+        lastStopped_ = run->stopped();
         const QString said = ok ? QString::fromUtf8(run->answer()).trimmed() : run->problem();
         run->deleteLater();
         then(ok, said);
+        if (closeAfterStop_) {
+            closing_ = true;
+            close();
+            return;
+        }
         reload();
     });
     run->start();
@@ -229,6 +250,13 @@ void Window::copyOther(bool askFirst, bool discardChanges)
              [this, other](bool ok, const QString &said) {
                  if (ok) {
                      output_->succeeded(said.isEmpty() ? tr("Root %1 is now a copy of the booted root.").arg(other) : said);
+                     return;
+                 }
+                 if (lastStopped_) {
+                     // Asked to stop, and it did: nothing is claimed about
+                     // where it got to. The next copy overwrites the other root.
+                     output_->failed(tr("The copy was stopped"),
+                                     tr("Root %1 was not finished. The next copy overwrites it.").arg(other));
                      return;
                  }
                  output_->failed(tr("The copy stopped"), said.isEmpty() ? tr("recab stopped without saying why.") : said);
@@ -678,4 +706,61 @@ void Window::restoreSettings(const QString &name, bool askFirst)
     c.table = {{tr("Command"), client_.commandWords({"settings", "restore", name, "--yes"})}};
     c.go = tr("Restore at the next restart");
     askBefore(c, go);
+}
+
+// ---------------------------------------------------------------- Closing the window
+
+// The run that is changing something, if any: copy and the rest through
+// `work`, or the update on the install page.
+Run *Window::changingRun() const
+{
+    if (run_)
+        return run_;
+    return install_ ? install_->run() : nullptr;
+}
+
+void Window::closeEvent(QCloseEvent *event)
+{
+    if (closing_ || !changingRun()) {
+        QMainWindow::closeEvent(event);
+        return;
+    }
+    // Closing would end the change without a word: ask first, with what is true.
+    event->ignore();
+    askClose();
+}
+
+void Window::askClose()
+{
+    if (closeBox_) {
+        closeBox_->raise();
+        return;
+    }
+    Run *run = changingRun();
+    if (!run)
+        return;
+    auto *box = closeWhileRunningBox(
+        this, installing_ ? tr("Installing the release is still running.") : tr("A change to the other root is still running."),
+        installing_ ? tr("If you stop it, it ends after the current step. The running root is not changed.")
+                    : tr("If you stop it, it ends after the current step. The booted root is not changed."),
+        QString(), run->stoppable(), run->stopPart(), run->stopSeconds());
+    closeBox_ = box;
+    connect(closeBoxAcceptButton(box), &QAbstractButton::clicked, this, [this] { stopAndClose(); });
+    box->open();
+}
+
+// The person said to stop it (or to close when it is done): the window closes
+// when the change has ended. No forced close: a privileged change ends at its
+// next safe point, inside a short no-stop part at the latest.
+void Window::stopAndClose()
+{
+    Run *run = changingRun();
+    if (!run) {
+        closing_ = true;
+        close();
+        return;
+    }
+    closeAfterStop_ = true;
+    statusBar()->showMessage(run->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
+    run->stop();
 }

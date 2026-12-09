@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stands in for pkexec once it has run the command as root: signals to this
+# wrapper never reach the command, so the app cannot signal it, but the
+# standard input pipe reaches it untouched. Closing it (the window's Stop, or
+# the window going) is what stops a run that takes `--stop-on-stdin-close`.
+trap '' TERM INT HUP
+"$@" <&0 &
+child=$!
+wait $child

@@ -461,7 +461,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         QList<Asked> now = asked(before);
         expect(QStringLiteral("for everyone on A/B: `recipe --system install NAME` through the root helper"),
                now.size() == 1 && now[0].route == "system"
-                   && kinds(now[0].arguments, {"--system", "install", "levitate:htop", "--machine-events"}));
+                   && kinds(now[0].arguments, {"--system", "install", "levitate:htop", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("the root helper was given that command"), QFile(scratch + "/locked-helper.log").exists());
         expect(QStringLiteral("it is in the other root and not in the booted one"),
                window.catalog().installedItem("htop", Place::Other) && !window.catalog().installedItem("htop", Place::Computer));
@@ -491,7 +491,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         now = asked(before);
         const qsizetype helperAfter = helperLines();
         expect(QStringLiteral("for me: `recipe install NAME` with no store named and no --system"),
-               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"install", "levitate:krita", "--machine-events"}));
+               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"install", "levitate:krita", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("for me goes through no root helper"), helperAfter == helperBefore);
         expect(QStringLiteral("it is there at once, in the person's store, and said so (%1)").arg(window.frame()->statusText()),
                window.catalog().installedItem("krita", Place::Me) && window.catalog().installedItem("krita", Place::Me)->inStore
@@ -548,7 +548,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         now = asked(before);
         expect(QStringLiteral("updating system software: `recipe --system update NAME`"),
                now.size() == 1 && now[0].route == "system"
-                   && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "--machine-events"}));
+                   && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("the other root holds the new version beside the booted root's"),
                window.catalog().installedItem("gimp", Place::Other) && window.catalog().installedItem("gimp", Place::Other)->version == "3.0.6"
                    && window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.4");
@@ -576,7 +576,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         waitUntilIdle(window, 30);
         now = asked(before);
         expect(QStringLiteral("updating for me: `recipe update NAME`, nothing else"),
-               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"update", "local:tree", "--machine-events"}));
+               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"update", "local:tree", "--machine-events", "--stop-on-stdin-close"}));
         before = changesAsked().size();
 
         // What is installed, from both places and both roots; what a store cannot do is not offered for the booted root's.
@@ -686,14 +686,14 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         waitUntilIdle(window, 30);
         now = asked(before);
         expect(QStringLiteral("removing for me: `recipe remove NAME` and no store, no --system"),
-               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"remove", "krita", "--machine-events"}));
+               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"remove", "krita", "--machine-events", "--stop-on-stdin-close"}));
         before = changesAsked().size();
         window.removeNow("element", Place::Computer);
         waitUntilIdle(window, 30);
         now = asked(before);
         expect(QStringLiteral("removing system software: `recipe --system remove NAME`"),
                now.size() == 1 && now[0].route == "system"
-                   && kinds(now[0].arguments, {"--system", "remove", "element", "--machine-events"}));
+                   && kinds(now[0].arguments, {"--system", "remove", "element", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("the booted root still holds it, and says the other root no longer does"),
                window.catalog().installedItem("element", Place::Computer) && window.catalog().installedItem("element", Place::Computer)->leavesOther);
         expect(QStringLiteral("the status line said where it was taken out (%1)").arg(window.frame()->statusText()),
@@ -771,7 +771,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         waitUntilIdle(window, 30);
         const QList<Asked> now = asked(before);
         expect(QStringLiteral("the change still goes through `--system` and the helper"),
-               now.size() == 1 && now[0].route == "system" && kinds(now[0].arguments, {"--system", "install", "levitate:htop", "--machine-events"}));
+               now.size() == 1 && now[0].route == "system" && kinds(now[0].arguments, {"--system", "install", "levitate:htop", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("it is installed for everyone, in effect at once, and said so plainly (%1)").arg(window.frame()->statusText()),
                window.catalog().installedItem("htop", Place::Computer) && !window.catalog().installedItem("htop", Place::Computer)->inStore
                    && !window.catalog().installedItem("htop", Place::Other)
@@ -827,7 +827,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         QList<Asked> now = changesAsked().mid(before);
         expect(QStringLiteral("one root: `recipe --system install NAME` through the helper, and no --package-root"),
                now.size() == 1 && now[0].route == "system"
-                   && kinds(now[0].arguments, {"--system", "install", "levitate:htop", "--machine-events"})
+                   && kinds(now[0].arguments, {"--system", "install", "levitate:htop", "--machine-events", "--stop-on-stdin-close"})
                    && QFile(scratch + "/open-helper.log").exists());
         expect(QStringLiteral("it is in effect at once for everyone: it shows as for everyone, and the status line says so (%1)").arg(window.frame()->statusText()),
                window.catalog().installedItem("htop", Place::Computer) && !window.catalog().installedItem("htop", Place::Other)
@@ -859,7 +859,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         settle(200);
         now = changesAsked().mid(before);
         expect(QStringLiteral("it is `recipe --system install lxqt` and nothing else"),
-               now.size() == 1 && now[0].route == "system" && kinds(now[0].arguments, {"--system", "install", "levitate:lxqt", "--machine-events"}));
+               now.size() == 1 && now[0].route == "system" && kinds(now[0].arguments, {"--system", "install", "levitate:lxqt", "--machine-events", "--stop-on-stdin-close"}));
         {
             // What the change reports, as sentences, only what is not empty (desktop-libs is written with it
             // when the root lacks it; the stand-in's root has it already, so it is "already there").
@@ -914,7 +914,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         waitUntilIdle(window, 30);
         now = changesAsked().mid(before);
         expect(QStringLiteral("removing it is `recipe --system remove lxqt`, and the status line says it is gone at once (%1)").arg(window.frame()->statusText()),
-               now.size() == 1 && now[0].route == "system" && kinds(now[0].arguments, {"--system", "remove", "lxqt", "--machine-events"})
+               now.size() == 1 && now[0].route == "system" && kinds(now[0].arguments, {"--system", "remove", "lxqt", "--machine-events", "--stop-on-stdin-close"})
                    && !window.catalog().installedItem("lxqt", Place::Computer)
                    && window.frame()->statusText().contains("Removed LXQt desktop from the system. It is gone at once"));
         window.askRemove("plasma", Place::Computer);
@@ -1238,7 +1238,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
         if (box) {
             const QString asked = wordsOn(*box);
             expect(QStringLiteral("it says what stops, what is kept, that nothing was changed and that it can be started again (%1)").arg(asked.left(60)),
-                   asked.contains("Installing htop is still running.") && asked.contains("If you close the window now it is stopped.")
+                   asked.contains("Installing htop is still running.") && asked.contains("If you stop it, it ends after the current step.")
                        && asked.contains("What is already fetched and built is kept.") && asked.contains("Nothing on this computer is changed.")
                        && asked.contains("You can start it again from htop's page whenever you like.")
                        && buttonTexts(*box).contains("Stop it and close") && buttonTexts(*box).contains("Keep the window open"));

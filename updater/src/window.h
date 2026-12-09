@@ -8,9 +8,13 @@
 
 #include <QMainWindow>
 
+#include <QPointer>
+
 #include <functional>
 
 class MainPage;
+class QMessageBox;
+class QCloseEvent;
 class QStackedWidget;
 class Refresher;
 
@@ -26,6 +30,9 @@ public:
     void restart(bool askFirst = true);
     // Reads the files again, as F5 does.
     void refresh();
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void applyNow(const QString &version, bool resuming);
@@ -44,4 +51,6 @@ private:
     bool read_ = false, installing_ = false;
     QString restartFor_;      // installed in this session, waits for a restart
     bool installedBefore_ = false;
+    QPointer<QMessageBox> closeBox_;
+    bool closing_ = false, closeAfterStop_ = false;
 };

@@ -29,6 +29,28 @@ void InstallPage::follow(Run *run, const InstallWords &words)
     column_->addWidget(heading(words.title));
     if (!words.subtitle.isEmpty())
         column_->addWidget(dim(text(words.subtitle, true)));
+    // Only a run that takes `--stop-on-stdin-close` can be stopped once the
+    // helper has run it as root; any other run (a read, or the Updater's
+    // before recupdate learns the flag) has no Stop button.
+    if (run_->stopByInput()) {
+        auto *stopRow = new QHBoxLayout;
+        stopRow->addStretch();
+        stop_ = new QPushButton(tr("Stop"));
+        connect(stop_, &QPushButton::clicked, this, [this] {
+            if (!run_ || stop_->text() != tr("Stop"))
+                return;
+            stop_->setText(tr("Stopping…"));
+            stop_->setEnabled(false);
+            if (stopNote_)
+                stopNote_->setText(tr("It stops after the current step."));
+            run_->stop();
+        });
+        stopRow->addWidget(stop_);
+        column_->addLayout(stopRow);
+        stopNote_ = dim(text(tr("It stops after the current step. What is already done stays."), true));
+        column_->addWidget(stopNote_);
+        connect(run_, &Run::stoppabilityChanged, this, &InstallPage::showStoppability);
+    }
     steps_ = new QVBoxLayout;
     steps_->setSpacing(6);
     column_->addLayout(steps_);
@@ -89,6 +111,25 @@ void InstallPage::onEvent(const QJsonObject &e)
     }
 }
 
+void InstallPage::showStoppability()
+{
+    if (!stop_ || !run_)
+        return;
+    if (stop_->text() == tr("Stopping…"))
+        return; // asked already: it takes effect at the next safe point
+    if (run_->stoppable()) {
+        stop_->setEnabled(true);
+        if (stopNote_)
+            stopNote_->setText(tr("It stops after the current step. What is already done stays."));
+    } else {
+        stop_->setEnabled(false);
+        if (stopNote_ && !run_->stopPart().isEmpty())
+            stopNote_->setText(tr("%1 cannot be stopped once begun. It takes up to %2 s.")
+                                   .arg(run_->stopPart())
+                                   .arg(run_->stopSeconds()));
+    }
+}
+
 void InstallPage::addStep(int n, int of, const QString &words)
 {
     if (!steps_)
@@ -135,6 +176,11 @@ void InstallPage::finish(bool ok, const QString &reason, const QString &version,
 {
     finished_ = true;
     reason_ = ok ? QString() : (reason.isEmpty() ? reason_ : reason);
+    if (stop_) {
+        stop_->hide();
+        if (stopNote_)
+            stopNote_->hide();
+    }
     if (!marks_.isEmpty())
         marks_.last()->setState(ok ? StepMark::Done : StepMark::Failed);
     bar_->hide();

@@ -5,6 +5,7 @@
 #include "sourceview.h"
 #include "storage.h"
 
+#include "closeguard.h"
 #include "frame.h"
 #include "parts.h"
 #include "refresh.h"
@@ -25,7 +26,6 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTime>
-#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 
@@ -996,8 +996,8 @@ QString Window::closeWords() const
                             : runStepName_ == QLatin1String("build")  ? tr("Building %1").arg(shown)
                             : runUpdate_                              ? tr("Updating %1").arg(shown)
                                                                       : tr("Installing %1").arg(shown);
-    QString words = tr("%1 is still running.\n\nIf you close the window now it is stopped. What is already fetched and built is kept. "
-                       "%2 You can start it again from %3's page whenever you like.")
+    QString words = tr("%1 is still running.\n\nIf you stop it, it ends after the current step. What is already fetched "
+                       "and built is kept. %2 You can start it again from %3's page whenever you like.")
                         .arg(running, unchanged, shown);
     return words;
 }
@@ -1019,23 +1019,24 @@ void Window::askClose()
         closeBox_->raise();
         return;
     }
-    auto *box = new QMessageBox(this);
-    box->setAttribute(Qt::WA_DeleteOnClose);
-    box->setIcon(QMessageBox::Question);
-    box->setWindowTitle(tr("Close while it runs?"));
+    Run *run = runningRun();
+    if (!run)
+        return;
+    // Closing would end the run without a word: ask first, with what is true.
+    // In a part that cannot be stopped at once the choice is to close when it
+    // is done instead. What stopping leaves is already said in the question.
     const QString words = closeWords();
-    box->setText(words.section(QStringLiteral("\n\n"), 0, 0));
-    box->setInformativeText(words.section(QStringLiteral("\n\n"), 1));
-    QPushButton *stop = box->addButton(tr("Stop it and close"), QMessageBox::AcceptRole);
-    QPushButton *keep = box->addButton(tr("Keep the window open"), QMessageBox::RejectRole);
-    box->setDefaultButton(keep);
-    box->setEscapeButton(keep);
+    auto *box = closeWhileRunningBox(this, words.section(QStringLiteral("\n\n"), 0, 0),
+                                     words.section(QStringLiteral("\n\n"), 1), QString(), run->stoppable(),
+                                     run->stopPart(), run->stopSeconds());
     closeBox_ = box;
-    connect(stop, &QPushButton::clicked, this, [this] { stopAndClose(); });
+    connect(closeBoxAcceptButton(box), &QAbstractButton::clicked, this, [this] { stopAndClose(); });
     box->open();
 }
 
-// The person said to stop it: the run is asked to end, and the window closes when it has.
+// The person said to stop it (or to close when it is done): the window closes
+// when the run has ended. No forced close: a privileged run ends at its next
+// safe point, inside a short no-stop part at the latest.
 void Window::stopAndClose()
 {
     Run *run = runningRun();
@@ -1045,13 +1046,6 @@ void Window::stopAndClose()
         return;
     }
     closeAfterStop_ = true;
-    frame_->flash(tr("Stopping it, then closing…"));
+    frame_->flash(run->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
     run->stop();
-    // A run that does not answer is ended with the window.
-    QTimer::singleShot(8000, this, [this] {
-        if (closeAfterStop_) {
-            closing_ = true;
-            close();
-        }
-    });
 }

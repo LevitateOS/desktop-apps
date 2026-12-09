@@ -1,6 +1,7 @@
 #include "pages.h"
 
 #include "parts.h"
+#include "run.h"
 
 #include <QDateTime>
 #include <QFontDatabase>
@@ -421,6 +422,8 @@ void OutputPage::begin(const QString &title, const QString &subtitle)
 {
     finished_ = false;
     buttons_ = nullptr;
+    stop_ = nullptr;
+    stopNote_ = nullptr;
     reason_.clear();
     column_ = fresh();
     column_->addWidget(heading(title));
@@ -453,6 +456,44 @@ void OutputPage::add(const QString &line)
     state_->setText(line);
 }
 
+void OutputPage::watchStop(Run *run)
+{
+    if (!column_ || finished_ || !run || !run->stopByInput() || stop_)
+        return;
+    auto *row = new QHBoxLayout;
+    stopNote_ = dim(text(tr("It stops after the current step."), true));
+    row->addWidget(stopNote_, 1);
+    stop_ = new QPushButton(tr("Stop"));
+    connect(stop_, &QPushButton::clicked, this, [this] {
+        if (stop_) {
+            stop_->setText(tr("Stopping…"));
+            stop_->setEnabled(false);
+        }
+        if (stopNote_)
+            stopNote_->setText(tr("It stops after the current step."));
+        emit stop();
+    });
+    connect(run, &Run::stoppabilityChanged, this, [this, run] {
+        // Asked already: it takes effect at the next safe point.
+        if (!stop_ || !stop_->isVisible() || stop_->text() == tr("Stopping…") || run->stoppable()) {
+            if (stop_ && stop_->text() != tr("Stopping…")) {
+                stop_->setEnabled(true);
+                if (stopNote_)
+                    stopNote_->setText(tr("It stops after the current step."));
+            }
+            return;
+        }
+        if (!run->stopPart().isEmpty()) {
+            stop_->setEnabled(false);
+            stopNote_->setText(tr("%1 cannot be stopped once begun. It takes up to %2 s.")
+                                   .arg(run->stopPart())
+                                   .arg(run->stopSeconds()));
+        }
+    });
+    row->addWidget(stop_);
+    column_->insertLayout(1, row);
+}
+
 void OutputPage::succeeded(const QString &result)
 {
     ended(tr("It is done"), result, false);
@@ -472,6 +513,11 @@ void OutputPage::ended(const QString &title, const QString &words, bool bad)
     finished_ = true;
     bar_->hide();
     state_->hide();
+    if (stop_) {
+        stop_->hide();
+        if (stopNote_)
+            stopNote_->hide();
+    }
     QWidget *verdict = nullptr;
     if (bad) {
         auto *v = new Verdict;

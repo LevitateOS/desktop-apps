@@ -45,6 +45,8 @@ public:
     bool finished() const { return finished_; }
     // The run ended with `done` saying `up_to_date`: nothing was changed.
     bool upToDate() const { return upToDate_; }
+    // The run that is followed, while it runs; null once it has ended.
+    Run *run() const { return run_; }
     // A line of the app's own under the steps (kept in what "Copy for agent" copies).
     void addLine(const QString &line);
     // Once it has ended: one more button in the row of the result, before "Back".
@@ -64,13 +66,15 @@ private:
     void onEvent(const QJsonObject &event);
     void finish(bool ok, const QString &reason, const QString &version, bool restartNeeded);
     void addStep(int n, int of, const QString &words);
+    void showStoppability();
 
     InstallWords words_;
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr, *steps_ = nullptr;
     QHBoxLayout *buttons_ = nullptr;
     QProgressBar *bar_ = nullptr;
-    QLabel *where_ = nullptr, *amount_ = nullptr;
+    QLabel *where_ = nullptr, *amount_ = nullptr, *stopNote_ = nullptr;
+    QPushButton *stop_ = nullptr;
     QList<StepMark *> marks_;
     QStringList stepWords_, lines_;
     QString reason_;

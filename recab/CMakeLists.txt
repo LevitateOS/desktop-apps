@@ -25,6 +25,7 @@ qt_add_executable(recab-gui
     ../kit/page.cpp
     ../kit/before.cpp
     ../kit/refresh.cpp
+    ../kit/closeguard.cpp
     ../kit/release.cpp
     ../kit/install.cpp
     ../kit/windowsize.cpp

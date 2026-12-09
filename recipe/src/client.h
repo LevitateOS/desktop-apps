@@ -7,6 +7,7 @@
 #include "run.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QProcess>
 
 #include <functional>
@@ -84,6 +85,10 @@ private:
     void query(const QStringList &arguments, Answered then);
     // `place`: the person's own store runs without the root helper.
     Run *change(const QStringList &arguments, Place place);
+    // A changing command (download, build, install, update, remove, cleanup):
+    // it takes `--stop-on-stdin-close`, so the closed standard input stops it
+    // at its next safe point, through the helper as well.
+    Run *changing(const QStringList &arguments, Place place);
     Run *step(const QString &command, const QString &name, Place place, const QStringList &options);
     // What goes before the command (`--system` for everyone) and
     // after it (the explicit store, if one was named), for a place.
@@ -96,4 +101,7 @@ private:
     QString program_, rootHelper_, recipesPath_, packageRoot_, systemRoot_;
     bool explicit_ = false;
     int loading_ = 0;
+    // The read still going, if any: asking again stops it first.
+    QPointer<Run> queryRun_;
+    int queryGen_ = 0;
 };

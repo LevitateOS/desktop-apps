@@ -117,7 +117,10 @@ The fourth entry, only on a computer with two roots:
    helper the administrator's password is asked; without one it runs as the person
    and the pages say so (the page before comparing says "no password is asked",
    the frame while it waits says "Waiting"). The page stays: each frame fills as
-   its side is read, and Stop ends it.
+   its side is read, and Stop ends the comparison after its current step
+   ("Stopping…"; "Comparison stopped. Nothing was changed." keeps the previous
+   kept comparison). Closing the window while it compares asks first, and the
+   window closes when the comparison has ended.
 3. **How alike they are.** A headline ("The two roots are identical", or
    "99.9% the same", by room taken), how many files differ, and which root is
    booted and which is the other.
@@ -297,8 +300,9 @@ The stand-ins, all in `fixtures/`:
   of the computer it runs on is mistaken for one of the partitions.
   `DISK_STANDIN_LSBLK_FAIL=1` makes it fail.
 - `recab` reads no disk and speaks `status --json` (schema 12) and `compare --json
-  --machine-events` only. `DISK_STANDIN_SCENARIO` picks what it says: `normal` (A booted),
-  `booted-b`, `identical` (the two roots hold the same), `failing`. `DISK_STANDIN_LOG`
+  --machine-events --stop-on-stdin-close` only. `DISK_STANDIN_SCENARIO` picks what it says: `normal` (A booted),
+  `booted-b`, `identical` (the two roots hold the same), `failing`. `DISK_STANDIN_NO_STOP`
+  ("part:seconds") makes the comparison emit a `stoppable:false` zone first. `DISK_STANDIN_LOG`
   names a file each run appends its arguments to.
 - `cmdline-ab`, `cmdline-single`: kernel command lines with and without `recab.immutable`.
 
@@ -312,12 +316,15 @@ was booted is shown as out of date.
 And one command, run as root, that reads both roots and changes neither:
 
 ```
-recab compare --json --machine-events
+recab compare --json --machine-events --stop-on-stdin-close
 ```
 
 While it reads, it reports on its standard error with the events below. The
 real recab sends `plan`, `step` and `done`, and no `progress`: the bar moves
-without saying how far it is. A failure is recab's one JSON error object.
+without saying how far it is. `stoppable:false` marks a short part that cannot
+be stopped at once (the window's Stop is disabled with its words meanwhile). A
+failure is recab's one JSON error object; a stop is the `stopped` class with
+code 23.
 When done it writes one JSON object on its standard output:
 
 | Field | What |

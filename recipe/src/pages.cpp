@@ -1225,8 +1225,24 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     actions->setSpacing(6);
     stop_ = new QPushButton(tr("Stop"));
     connect(stop_, &QPushButton::clicked, this, [this, run] {
+        stop_->setText(tr("Stopping…"));
         stop_->setEnabled(false);
+        stopNote_->setText(tr("It stops after the current step. What is already fetched and built is kept."));
         run->stop();
+    });
+    connect(run, &Run::stoppabilityChanged, this, [this, run] {
+        // Asked already: the stop takes effect at the next safe point.
+        if (run != run_ || !stop_ || !stop_->isVisible() || stop_->text() == tr("Stopping…"))
+            return;
+        if (run->stoppable()) {
+            stop_->setEnabled(true);
+            stopNote_->setText(tr("Stopping keeps what is already fetched and built"));
+        } else if (!run->stopPart().isEmpty()) {
+            stop_->setEnabled(false);
+            stopNote_->setText(tr("%1 cannot be stopped once begun. It takes up to %2 s.")
+                                   .arg(run->stopPart())
+                                   .arg(run->stopSeconds()));
+        }
     });
     actions->addWidget(stop_, 0, Qt::AlignRight);
     stopNote_ = dim(text(tr("Stopping keeps what is already fetched and built")));
@@ -1495,7 +1511,9 @@ void RunPage::onFinished(bool ok)
         }
     }
     const QJsonObject failure = run_->failure();
-    const bool stoppedByUser = !stop_->isEnabled() && failure.isEmpty();
+    // "Stopped" only once the run has exited carrying the stopped class. When
+    // the run finished anyway, the page shows that real result instead.
+    const bool stoppedByUser = run_->stopped();
     const Recipe *found = catalog_.recipe(name_);
     const QString shown = found ? found->shown() : name_;
     const QString version = found ? found->version : QString();
@@ -1737,8 +1755,24 @@ void ChangePage::begin(const Words &words, Run *run)
     side->setSpacing(6);
     stop_ = new QPushButton(tr("Stop"));
     connect(stop_, &QPushButton::clicked, this, [this, run] {
+        stop_->setText(tr("Stopping…"));
         stop_->setEnabled(false);
+        stopNote_->setText(tr("It stops after the current step."));
         run->stop();
+    });
+    connect(run, &Run::stoppabilityChanged, this, [this, run] {
+        // Asked already: the stop takes effect at the next safe point.
+        if (run != run_ || !stop_ || !stop_->isVisible() || stop_->text() == tr("Stopping…"))
+            return;
+        if (run->stoppable()) {
+            stop_->setEnabled(true);
+            stopNote_->setText(words_.stopNote);
+        } else if (!run->stopPart().isEmpty()) {
+            stop_->setEnabled(false);
+            stopNote_->setText(tr("%1 cannot be stopped once begun. It takes up to %2 s.")
+                                   .arg(run->stopPart())
+                                   .arg(run->stopSeconds()));
+        }
     });
     side->addWidget(stop_, 0, Qt::AlignRight);
     stopNote_ = dim(text(words.stopNote, true));
@@ -1781,7 +1815,9 @@ void ChangePage::onFinished(bool ok)
     if (ok)
         return; // the window leaves this page, and says in the status line that it worked
     const QJsonObject failure = run_->failure();
-    const bool stoppedByUser = !stop_->isEnabled() && failure.isEmpty();
+    // "Stopped" only once the run has exited carrying the stopped class. When
+    // the run finished anyway, the page shows that real result instead.
+    const bool stoppedByUser = run_->stopped();
     progress_->hide();
     stop_->hide();
     stopNote_->hide();

@@ -160,7 +160,14 @@ it cannot be installed.
 ## The run
 
 A run is the command's `--machine-events` stream, shown as steps, a progress bar,
-the output and a Stop. It ends on its last event: `done` or `failed` shows the
+the output and a Stop. Stop asks the command to end after its current step and
+shows "Stopping…": the run takes `--stop-on-stdin-close`, so the closed standard
+input stops it at its next safe point, through the root helper as well (a signal
+to a pkexec-started command would be refused). "Stopped" is said only once the
+command has exited carrying the stopped class; when the run finished on its own
+first, the page shows that real result instead. In a short part that cannot be
+stopped at once the command says `stoppable:false`, and Stop is disabled with
+what cannot be stopped and how long it takes. It ends on its last event: `done` or `failed` shows the
 result at once (no Stop, no bar), whenever the command exits and before the lists
 are read again. A system change ("for everyone", on both kinds of computer) is
 different: the recipe's `done` comes before the software is written into the root
@@ -203,8 +210,15 @@ Short changes (remove, cleaning up, add or remove a source, fetch
 the lists) have a page of their own with a Stop, the
 command's output, and on failure "Try again" and "Back". Only one change runs at
 a time: a second one is told "One thing at a time". Closing the window while a
-run is going asks first, says what stops and what is kept, and defaults to
-keeping the window open.
+run is going asks first ("Stop it, then close", or "Close when it is done" inside
+a part that cannot be stopped at once), says what stops and what is kept, and
+defaults to keeping the window open. There is no forced close: the window closes
+when the run has ended.
+
+Reads time out: a catalog read that gives no answer in 60 seconds ends with the
+problem page and "Try again" (`updates --upstream`, which goes to the network,
+after 300 seconds; `RECIPE_GUI_QUERY_SECONDS` overrides both for the checks).
+Asking again stops the read still going first.
 
 ## A program's page and Installed
 
@@ -387,8 +401,11 @@ answers are `{root, packages}` and `root_route`'s result), `RECIPE_STANDIN_EFFEC
 `effects.status: "failed"`, the exit is an error), `RECIPE_STANDIN_HOST_OS`
 (os-release ID, for `ABOUT.systems`), `RECIPE_STANDIN_NOT_DONE`,
 `RECIPE_STANDIN_HOST_LIBC`, `RECIPE_STANDIN_SPEED`, `RECIPE_STANDIN_STOP_AT`,
+`RECIPE_STANDIN_NO_STOP` (a `stoppable:false` zone, "part:seconds"),
 `RECIPE_STANDIN_FAIL`, `RECIPE_STANDIN_LOG` and others. `fixtures/as-root` stands
-in for `pkexec` with `sudo`; `fixtures/helper-log` notes what the helper is given.
+in for `pkexec` with `sudo`; `fixtures/helper-log` notes what the helper is given;
+`fixtures/unsignalable` stands in for pkexec once it has run the command as root
+(signals never reach the command, closing standard input stops it).
 
 `--shots FOLDER` walks the pages and flows against the stand-in, saves a picture
 at each point, checks what the window says and ends with

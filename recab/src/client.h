@@ -63,5 +63,9 @@ public:
 
 private:
     Run *asRoot(const QString &program, const QStringList &arguments);
+    // A changing run (copy, update): through the root helper with
+    // `--stop-on-stdin-close`, so the closed standard input stops it at its
+    // next safe point.
+    Run *asChanging(const QString &program, const QStringList &arguments);
     QString program_, rootHelper_, reboot_;
 };

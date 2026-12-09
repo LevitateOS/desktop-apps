@@ -1,10 +1,13 @@
 #include "window.h"
 
+#include "closeguard.h"
 #include "pages.h"
 #include "refresh.h"
 #include "words.h"
 
+#include <QCloseEvent>
 #include <QLocale>
+#include <QMessageBox>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -35,6 +38,11 @@ Window::Window(QWidget *parent)
     connect(install_, &InstallPage::restartNow, this, [this] { restart(); });
     connect(install_, &InstallPage::ended, this, [this](bool ok, bool restartNeeded, const QString &version) {
         installing_ = false;
+        if (closeAfterStop_) {
+            closing_ = true;
+            close();
+            return;
+        }
         if (ok) {
             installedBefore_ = true;
             QSettings(QStringLiteral("LevitateOS"), QStringLiteral("updater")).setValue("installed", true);
@@ -204,4 +212,36 @@ void Window::restart(bool askFirst)
                                          : tr("It runs as you, so no password is asked."));
     c.go = tr("Restart now");
     ask(c, go);
+}
+
+void Window::closeEvent(QCloseEvent *event)
+{
+    // The install page's run ends with this window. Closing first would end it
+    // without a word, so ask while it runs.
+    Run *run = install_ ? install_->run() : nullptr;
+    if (closing_ || !run) {
+        QMainWindow::closeEvent(event);
+        return;
+    }
+    event->ignore();
+    if (closeBox_) {
+        closeBox_->raise();
+        return;
+    }
+    auto *box = closeWhileRunningBox(this, tr("Installing the release is still running."),
+                                     tr("If you stop it, it ends after the current step."),
+                                     QString(), run->stoppable(), run->stopPart(), run->stopSeconds());
+    closeBox_ = box;
+    connect(closeBoxAcceptButton(box), &QAbstractButton::clicked, this, [this] {
+        Run *running = install_ ? install_->run() : nullptr;
+        if (!running) {
+            closing_ = true;
+            close();
+            return;
+        }
+        closeAfterStop_ = true;
+        statusBar()->showMessage(running->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
+        running->stop();
+    });
+    box->open();
 }

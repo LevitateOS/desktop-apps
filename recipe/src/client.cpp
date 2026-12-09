@@ -74,12 +74,32 @@ QStringList RecipeClient::at(Place place) const
 }
 
 // One question to `recipe`, answered later: the JSON it printed, or why not.
+// A read that takes too long ends with the problem page's "Try again": local
+// reads after 60 s, `updates --upstream` (which goes to the network) after
+// 300 s, each overridable for the stories with RECIPE_GUI_QUERY_SECONDS.
+// Reads never go through the root helper, so they are the window's own to
+// end; a question asked again stops the one still running first.
 void RecipeClient::query(const QStringList &arguments, Answered then)
 {
+    if (queryRun_ && queryRun_->running())
+        queryRun_->stop();
     auto *run = new Run(program_, arguments, this);
-    connect(run, &Run::finished, this, [this, run, arguments, then](bool ok) {
+    int limit = qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS");
+    if (limit <= 0)
+        limit = arguments.contains(QLatin1String("--upstream")) ? 300 : 60;
+    const QString asked = tr("`%1 %2`").arg(program_, arguments.join(' '));
+    run->setTimeLimit(limit, tr("%1 gave no answer in %2 seconds. It may be waiting for another Recipe run to finish, "
+                                "or for a slow disk or network. Try again, or run the same command in a terminal to see "
+                                "where it waits.")
+                                 .arg(asked)
+                                 .arg(limit));
+    ++queryGen_;
+    const int gen = queryGen_;
+    queryRun_ = run;
+    connect(run, &Run::finished, this, [this, run, gen, asked, arguments, then](bool ok) {
         run->deleteLater();
-        const QString asked = tr("`%1 %2`").arg(program_, arguments.join(' '));
+        if (gen != queryGen_ || run != queryRun_)
+            return; // asked again since: the newer question answers
         if (!ok) {
             then({}, tr("%1 failed: %2").arg(asked, run->problem()));
             return;
@@ -399,6 +419,11 @@ void RecipeClient::recipeFile(const QString &qualifiedName,
                               std::function<void(const QString &path, const QString &problem)> then)
 {
     auto *run = new Run(program_, QStringList{"info", qualifiedName} + collection() + store(), this);
+    run->setTimeLimit(qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS") > 0
+                          ? qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS")
+                          : 60,
+                      tr("`recipe info` gave no answer in 60 seconds. Try again, or run the same command in a terminal "
+                         "to see where it waits."));
     connect(run, &Run::finished, this, [run, then](bool ok) {
         static const QRegularExpression colour(QStringLiteral("\x1b\\[[0-9;]*[A-Za-z]"));
         static const QRegularExpression says(QStringLiteral("^Recipe:\\s+(\\S.*?)\\s*$"), QRegularExpression::MultilineOption);
@@ -423,6 +448,15 @@ Run *RecipeClient::change(const QStringList &arguments, Place place)
     return new Run(rootHelper_, QStringList{program_} + arguments, this);
 }
 
+// A changing command: it takes `--stop-on-stdin-close`, so closing standard
+// input stops it at its next safe point, through the helper as well.
+Run *RecipeClient::changing(const QStringList &arguments, Place place)
+{
+    Run *run = change(arguments + QStringList{"--stop-on-stdin-close"}, place);
+    run->setStopByInput(true);
+    return run;
+}
+
 // The keep option of a run (section 6.4): left as it is remembered, on, or off.
 static QStringList keepArguments(Keep keep)
 {
@@ -433,7 +467,7 @@ static QStringList keepArguments(Keep keep)
 // run (section 8.6) as the JSON on standard output.
 Run *RecipeClient::step(const QString &command, const QString &name, Place place, const QStringList &options)
 {
-    return change(lead(place) + QStringList{command, name, "--machine-events"} + options + collection() + at(place), place);
+    return changing(lead(place) + QStringList{command, name, "--machine-events"} + options + collection() + at(place), place);
 }
 
 Run *RecipeClient::download(const QString &name, Place place)
@@ -458,7 +492,9 @@ Run *RecipeClient::update(const QString &name, Place place, Keep keep)
 
 Run *RecipeClient::remove(const QString &name, Place place, bool onlyProgram)
 {
-    return step("remove", name, place, onlyProgram ? QStringList{"--keep"} : QStringList());
+    return changing(lead(place) + QStringList{"remove", name, "--machine-events"} + (onlyProgram ? QStringList{"--keep"} : QStringList())
+                        + collection() + at(place),
+                    place);
 }
 
 Run *RecipeClient::cleanup(const QString &name, Place place, Cleanup what)
@@ -469,7 +505,7 @@ Run *RecipeClient::cleanup(const QString &name, Place place, Cleanup what)
     else if (what == Cleanup::Build)
         options << "--build";
     if (name.isEmpty())
-        return change(lead(place) + QStringList{"cleanup", "--machine-events"} + options + collection() + at(place), place);
+        return changing(lead(place) + QStringList{"cleanup", "--machine-events"} + options + collection() + at(place), place);
     return step("cleanup", name, place, options);
 }
 

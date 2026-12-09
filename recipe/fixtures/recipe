@@ -67,6 +67,11 @@ Environment:
   RECIPE_STANDIN_SLOW_READS  seconds `list`, `installed` and `updates` take before they answer
   RECIPE_STANDIN_SPEED    time factor for an install; 0 runs it at once (default 1)
   RECIPE_STANDIN_STOP_AT  "name:step": stay in the middle of that step (build) forever
+  --stop-on-stdin-close  a change watches standard input: closing it stops the
+                          change with the `cancelled` failure (exit 143), as the
+                          real recipe does. Without it a close is never noticed.
+  RECIPE_STANDIN_NO_STOP  "part:seconds": the change first emits a `stoppable:false`
+                          zone with that part and length, then `stoppable:true`
   RECIPE_STANDIN_REFUSE_NEW  a recipe whose install (not yet installed) the sandbox refuses,
                           as it refuses Element's update
   RECIPE_STANDIN_FIXED    "element": Element's update is no longer refused (its source fixed it)
@@ -91,6 +96,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -115,6 +121,12 @@ SLOW_READS = float(os.environ.get("RECIPE_STANDIN_SLOW_READS", "0"))
 STORE_ROOT = "/var/lib/recipe"  # the profile named in answers
 SPEED = float(os.environ.get("RECIPE_STANDIN_SPEED", "1"))
 STOP_AT = os.environ.get("RECIPE_STANDIN_STOP_AT", "")
+# With --stop-on-stdin-close the closed standard input stops a change at its
+# next safe point, as through pkexec. RECIPE_STANDIN_NO_STOP names a short part
+# that cannot be stopped at once ("part:seconds").
+STOP_ON_STDIN_CLOSE = "--stop-on-stdin-close" in sys.argv
+NO_STOP = os.environ.get("RECIPE_STANDIN_NO_STOP", "")
+_stopped = None  # set when the window closed standard input
 FAIL = os.environ.get("RECIPE_STANDIN_FAIL", "")
 PROFILE = STORE_ROOT + "/profile"  # main() sets the profile of the store the arguments name
 MACHINE_EVENTS = False
@@ -433,14 +445,77 @@ def emit(**event):
 
 
 def pause(seconds):
+    if stop_requested():
+        stop_cancelled()
     if SPEED > 0:
         time.sleep(seconds * SPEED)
+    if stop_requested():
+        stop_cancelled()
+
+
+def watch_stdin():
+    """With --stop-on-stdin-close, the closed standard input is the stop."""
+    global _stopped
+    if _stopped is not None:
+        return
+
+    _stopped = threading.Event()
+
+    def watch():
+        try:
+            sys.stdin.read()
+        except Exception:
+            pass
+        _stopped.set()
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def stop_requested():
+    return _stopped is not None and _stopped.is_set()
+
+
+def stop_cancelled():
+    """The stopped end of a change: the `cancelled` failure, exit 143."""
+    if MACHINE_EVENTS:
+        emit(event="failed", category="cancelled", error="stopped: the window that started it asked it to stop")
+    else:
+        sys.stderr.write("Error: stopped: the window that started it asked it to stop\n")
+        sys.stderr.flush()
+    sys.exit(143)
+
+
+def no_stop_zone():
+    """A short part that cannot be stopped at once, when told to."""
+    if not NO_STOP or not STOP_ON_STDIN_CLOSE:
+        return
+    part, _, seconds = NO_STOP.partition(":")
+    try:
+        wait = float(seconds or 5)
+    except ValueError:
+        wait = 5
+    if MACHINE_EVENTS:
+        emit(event="stoppable", value=False, part=part or "the last step", seconds=wait)
+    end = time.time() + wait
+    while time.time() < end:
+        if stop_requested():
+            break
+        time.sleep(0.05)
+    if MACHINE_EVENTS:
+        emit(event="stoppable", value=True)
+    if stop_requested():
+        stop_cancelled()
 
 
 def stop_here(name, hook):
     if STOP_AT == "%s:%s" % (name, hook):
-        while True:
-            time.sleep(3600)
+        if STOP_ON_STDIN_CLOSE:
+            watch_stdin()
+            _stopped.wait()
+            stop_cancelled()
+        else:
+            while True:
+                time.sleep(3600)
 
 
 # ---------------------------------------------------------------- the steps and what a program holds on disk
@@ -675,6 +750,9 @@ def run_command(command, name, keep_flag=None):
     wanted = [step for step in COMMAND_STEPS[command] if step in item["steps"]]
     if keep and "cleanup" in wanted:
         wanted.remove("cleanup")  # the keep option: the material stays
+    if STOP_ON_STDIN_CLOSE:
+        watch_stdin()
+        no_stop_zone()
     # The real recipe says where it keeps the run's log, in a plain line, as the run begins.
     logs = os.path.join(STATE_DIR, "logs", "%s-%d" % (name, int(time.time() * 1000)))
     os.makedirs(logs, exist_ok=True)
@@ -775,6 +853,9 @@ def remove(name, keep_material=False):
     if not current and not (leftovers or left["downloaded"] or left["built"]):
         fail("%s is not installed" % name)
     sys.stderr.write("recipe: removing %s %s\n" % (name, current["version"] if current else "(only what is left of it)"))
+    if STOP_ON_STDIN_CLOSE:
+        watch_stdin()
+        no_stop_zone()
     stop_here(name, "remove")
     breaks("remove", name)
     pause(0.4)
@@ -801,6 +882,9 @@ def cleanup(name, which=None):
     """`recipe cleanup [NAME] [--downloads|--build]`: the downloads and build material; the program stays."""
     global MAT
     MAT = load_material()
+    if STOP_ON_STDIN_CLOSE:
+        watch_stdin()
+        no_stop_zone()
     targets = [name] if name else sorted(MAT)
     if name and name not in MAT and not any(each["name"] == name for each in recipes() + installed()):
         fail("no recipe named %s" % name)

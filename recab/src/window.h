@@ -10,7 +10,12 @@
 
 #include <QMainWindow>
 
+#include <QPointer>
+
 #include <functional>
+
+class QMessageBox;
+class QCloseEvent;
 
 class OutputPage;
 class QStackedWidget;
@@ -81,6 +86,13 @@ private:
     QString rollbackPromise(const QString &previous) const;
     // "Reset setting" and "Restore settings": a request recab writes for the next boot.
     void request(Run *run, const QString &title, const QString &note);
+    void closeEvent(QCloseEvent *event) override;
+    // Closing while a change runs: the question, and ending the change first.
+    void askClose();
+    void stopAndClose();
+    // The run that is changing something, if any: through `work`, or the
+    // update on the install page.
+    Run *changingRun() const;
 
     RecabClient client_;
     Status status_;
@@ -94,6 +106,7 @@ private:
     QString installedVersion_, installedNote_; // a release put into the other root, not running yet
     QList<HiddenSetting> hidden_;  // what the last update said hides files its release ships
     int lastExit_ = -1;            // the exit code of the last command run by `work`
+    bool lastStopped_ = false;     // it ended carrying the stopped class
     // The update that runs or ran last: its release and flags, and what it said (for the refusal).
     QString updateVersion_;
     bool updateReinstall_ = false;
@@ -109,4 +122,6 @@ private:
     BeforePage *before_;
     InstallPage *install_;
     std::function<void()> go_;
+    QPointer<QMessageBox> closeBox_;
+    bool closing_ = false, closeAfterStop_ = false;
 };

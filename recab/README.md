@@ -69,9 +69,11 @@ off; the button still asks.
 When a release is available there is "Install <version> into the other root". It asks first (the Before page: the
 other root is overwritten with a copy of the booted root and the release is installed into it,
 nothing on the booted root changes, the other root starts at the next boot once, and if it does not
-start the booted root starts again), then runs `recab update --json` through the root helper. The page
+start the booted root starts again), then runs `recab update --json --stop-on-stdin-close` through
+the root helper. The page
 (kit `install.*`) shows the steps ("Step 2 of 5: ...") and the progress of the current step as the
-JSON lines come, and switches to the result the moment the command ends. On success it says the next
+JSON lines come, with a Stop that ends the update after its current step, and switches to the result
+the moment the command ends. On success it says the next
 start uses the updated root and offers "Restart now" (the same restart as above: `reboot` through the
 root helper, after its own Before page); the release then stays marked as already in the other root.
 On failure it shows the error, says the running system was not changed, and has "Copy for agent". There
@@ -102,9 +104,14 @@ again with `--discard-changes`.
   Before page): the other root is overwritten and everything on it is lost,
   including software Recipe installed into it; it cannot be started until the
   copy has finished; the booted root is not changed; whether the administrator
-  password is asked; the command, `recab copy`. "Overwrite root B" runs it, and
-  the page shows recab's own words as they come, then "It is done" with recab's
-  result, or "The copy stopped" with the reason. Both views have "Copy for agent"
+  password is asked; the command, `recab copy --machine-events
+  --stop-on-stdin-close`. "Overwrite root B" runs it, and
+  the page shows recab's own words as they come, with a Stop that ends the copy
+  after its current step ("Stopping…"; "The copy was stopped" once it has exited
+  carrying the `stopped` class), then "It is done" with recab's
+  result, or "The copy stopped" with the reason. Closing the window while it runs
+  asks first ("Stop it, then close"), and the window closes when the copy has
+  ended. Both views have "Copy for agent"
   (the reason, then the whole output) and "Back".
 - **Start the other root at the next boot** (`recab boot-other`), which becomes
   **Do not start the other root at the next boot** (`recab boot-other --cancel`)
@@ -125,9 +132,9 @@ has "Copy for agent" and "Try again". The window opens at the size it had.
 | Command | When |
 |---|---|
 | `recab status --json` | to read (schema 12 only: `booted`, `other`, `other_mount`, `other_bootable`, `boot_default`, `next_boot_once`, `settings`, `settings_reason`, `settings_set_aside`, `settings_saved`, `settings_requests`, `other_holds`, `other_serial`, `other_recorded`, `other_changed`); as the person, and through the root helper after "Read it as administrator". The app ships with its recab, so another schema is refused with a plain sentence |
-| `recab copy [--discard-changes]` | the copy, through the root helper. Not `--json`: without it recab says what it is doing on standard error, which is the progress. Exit 21 with "changed after recab or Recipe last wrote it" opens "Discard the changes" |
+| `recab copy [--discard-changes] --machine-events --stop-on-stdin-close` | the copy, through the root helper. Not `--json`: without it recab says what it is doing on standard error, which is the progress. Exit 21 with "changed after recab or Recipe last wrote it" opens "Discard the changes" |
 | `recab boot-other [--cancel] --json` | the pick, through the root helper |
-| `recab update [--reinstall] [--discard-changes] --json` | the install of a release, through the root helper; JSON lines on standard output (`step`, `progress`, `note`, `hidden_settings`, `done` with `up_to_date`, `failed`) |
+| `recab update [--reinstall] [--discard-changes] --json --stop-on-stdin-close` | the install of a release, through the root helper; JSON lines on standard output (`step`, `progress`, `note`, `hidden_settings`, `done` with `up_to_date`, `failed`, `stoppable`) |
 | `recab settings reset <path>` | "Reset setting", through the root helper |
 | `recab settings restore before-<serial> --yes` | "Restore settings saved before <version>", through the root helper, after the window's own question |
 | `recupdate check --json` | Check for updates, as the person |
@@ -162,10 +169,14 @@ RECAB_STANDIN_STATE=$S/state.json RECAB_GUI_RECAB=$F/recab RECAB_GUI_REBOOT=$F/r
 
 ### The stand-ins (`fixtures/`)
 
-- `recab` speaks exactly `status --json`, `copy [--discard-changes]`, `boot-other
-  [--cancel] --json`, `update [--reinstall] [--discard-changes] --json` and `settings
+- `recab` speaks exactly `status --json`, `copy [--discard-changes]
+  --machine-events --stop-on-stdin-close`, `boot-other
+  [--cancel] --json`, `update [--reinstall] [--discard-changes] --json
+  --stop-on-stdin-close` and `settings
   reset PATH` / `settings restore NAME --yes`, in recab's JSON (schema 12) and words, and
-  reads no disk. Its state is the one file `RECAB_STANDIN_STATE`, made from
+  reads no disk. With `--stop-on-stdin-close` a change watches standard input:
+  closing it ends the change with the `stopped` class (exit 23). `RECAB_STANDIN_NO_STOP`
+  ("part:seconds") makes copy and update emit a `stoppable:false` zone first. Its state is the one file `RECAB_STANDIN_STATE`, made from
   `RECAB_STANDIN_SCENARIO` the first time, so a copy, a pick, an update or a settings
   request changes what `status` says next. Scenarios: `normal`, `booted-b`, `once`
   (one-time pick set), `not-mounted`, `not-bootable` (a copy did not finish),
@@ -177,6 +188,8 @@ RECAB_STANDIN_STATE=$S/state.json RECAB_GUI_RECAB=$F/recab RECAB_GUI_REBOOT=$F/r
   `older` (no settings state, no record of the other root).
   `RECAB_STANDIN_SPEED=0` removes the waiting.
 - `root-helper` stands in for `pkexec` and says it has the administrator's rights.
+  `unsignalable` stands in for pkexec once it has run the command as root
+  (signals never reach the command, closing standard input stops it).
 - `reboot` makes the file `RECAB_STANDIN_REBOOT_MARK`; `RECAB_STANDIN_REBOOT_FAIL=1`
   makes it fail.
 

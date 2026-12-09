@@ -1,6 +1,7 @@
 #include "window.h"
 
 #include "browse.h"
+#include "closeguard.h"
 #include "disk.h"
 #include "frame.h"
 #include "pages.h"
@@ -10,6 +11,7 @@
 #include "run.h"
 #include "words.h"
 
+#include <QCloseEvent>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -17,6 +19,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
@@ -442,6 +445,9 @@ void Window::readLayout()
         return;
     layoutRun_ = new Run(lsblk_,
                          {"--json", "--bytes", "-o", "NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,MOUNTPOINTS"}, this);
+    layoutRun_->setTimeLimit(60, tr("`%1` gave no answer in 60 seconds. Try again, or run the same command in a terminal to see "
+                                    "where it waits.")
+                                     .arg(lsblk_));
     connect(layoutRun_, &Run::finished, this, [this](bool ok) {
         Run *run = layoutRun_;
         layoutRun_ = nullptr;
@@ -473,6 +479,9 @@ void Window::readState()
     if (!systems_ || reading_ || job_ == Job::Comparing)
         return;
     reading_ = new Run(recab_, {"status", "--json"}, this);
+    reading_->setTimeLimit(60, tr("`%1 status --json` gave no answer in 60 seconds. It may be waiting for a slow disk. "
+                                  "Try again, or run the same command in a terminal to see where it waits.")
+                                   .arg(recab_));
     connect(reading_, &Run::finished, this, [this](bool ok) {
         Run *run = reading_;
         reading_ = nullptr;
@@ -525,7 +534,7 @@ void Window::askCompare()
 {
     if (run_ || reading_)
         return;
-    const QStringList arguments{"compare", "--json", "--machine-events"};
+    const QStringList arguments{"compare", "--json", "--machine-events", "--stop-on-stdin-close"};
     const QStringList command = rootHelper_.isEmpty() ? QStringList{recab_} + arguments : QStringList{rootHelper_, recab_} + arguments;
     BeforePage::Content content;
     content.title = state_.known ? tr("Compare root %1 with root %2?").arg(state_.booted, state_.other) : tr("Compare the two roots?");
@@ -546,12 +555,14 @@ void Window::compare()
 {
     if (run_ || reading_)
         return;
-    // recab reads both systems; the other one can only be read as root.
-    const QStringList arguments{"compare", "--json", "--machine-events"};
+    // recab reads both systems; the other one can only be read as root. The
+    // flag keeps the run stoppable through the helper: closing standard input
+    // stops recab at its next safe point.
+    const QStringList arguments{"compare", "--json", "--machine-events", "--stop-on-stdin-close"};
     run_ = rootHelper_.isEmpty() ? new Run(recab_, arguments, this)
                                  : new Run(rootHelper_, QStringList{recab_} + arguments, this);
+    run_->setStopByInput(true);
     job_ = Job::Comparing;
-    stopped_ = false;
     // It stays on the tab: the two sides fill as they are read.
     systems_->showComparing(state_);
     go(systems_);
@@ -562,10 +573,8 @@ void Window::compare()
 
 void Window::stopComparing()
 {
-    if (run_ && job_ == Job::Comparing) {
-        stopped_ = true;
+    if (run_ && job_ == Job::Comparing)
         run_->stop();
-    }
 }
 
 void Window::compared(bool ok)
@@ -574,9 +583,18 @@ void Window::compared(bool ok)
     run_ = nullptr;
     job_ = Job::None;
     run->deleteLater();
+    if (closeAfterStop_) {
+        closing_ = true;
+        close();
+        return;
+    }
     QString why;
-    if (stopped_) {
-        // Nothing to say: the person stopped it.
+    if (run->stopped()) {
+        // Asked to stop, and it did before anything was written: the kept
+        // comparison, if any, still stands.
+        drawSystems(tr("Comparison stopped. Nothing was changed."));
+        drawDisk();
+        return;
     } else if (!ok) {
         why = run->problem().isEmpty() ? tr("recab stopped without saying why.") : run->problem();
     } else {
@@ -625,4 +643,50 @@ void Window::recall()
     comparedAnswer_ = kept["answer"].toObject();
     comparedWhen_ = QDateTime::fromSecsSinceEpoch(kept["when"].toInteger());
     comparedKey_ = kept["state"].toString();
+}
+
+// ---------------------------------------------------------------- Closing the window
+
+void Window::closeEvent(QCloseEvent *event)
+{
+    // Only the comparison changes anything's state here (a read in progress
+    // ends with the window). The scan is read-only and ends on its own.
+    if (closing_ || job_ != Job::Comparing || !run_) {
+        QMainWindow::closeEvent(event);
+        return;
+    }
+    // Closing would end the comparison without a word: ask first, with what is true.
+    event->ignore();
+    askClose();
+}
+
+void Window::askClose()
+{
+    if (closeBox_) {
+        closeBox_->raise();
+        return;
+    }
+    if (!run_)
+        return;
+    Run *run = run_;
+    auto *box = closeWhileRunningBox(this, tr("Comparing the two roots is still running."),
+                                     tr("If you stop it, it ends after the current step. Neither root is changed."),
+                                     QString(), run->stoppable(), run->stopPart(), run->stopSeconds());
+    closeBox_ = box;
+    connect(closeBoxAcceptButton(box), &QAbstractButton::clicked, this, [this] { stopAndClose(); });
+    box->open();
+}
+
+// The person said to stop it (or to close when it is done): the window closes
+// when the comparison has ended. No forced close: a privileged compare ends
+// at its next safe point.
+void Window::stopAndClose()
+{
+    if (!run_) {
+        closing_ = true;
+        close();
+        return;
+    }
+    closeAfterStop_ = true;
+    run_->stop();
 }

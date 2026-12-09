@@ -575,6 +575,7 @@ void SystemsPage::showComparing(const SystemsState &state)
     header->addLayout(top, 1);
     auto *halt = new QPushButton(tr("Stop"));
     connect(halt, &QPushButton::clicked, this, [this, halt] {
+        halt->setText(tr("Stopping…"));
         halt->setEnabled(false);
         emit stop();
     });

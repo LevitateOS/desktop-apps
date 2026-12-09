@@ -22,6 +22,7 @@ qt_add_executable(recipe-gui
     ../kit/words.cpp
     ../kit/page.cpp
     ../kit/refresh.cpp
+    ../kit/closeguard.cpp
     ../kit/frame.cpp
     ../kit/release.cpp
     ../kit/releasepage.cpp

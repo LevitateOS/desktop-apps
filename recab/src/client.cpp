@@ -18,6 +18,15 @@ Run *RecabClient::asRoot(const QString &program, const QStringList &arguments)
     return new Run(rootHelper_, QStringList{program} + arguments, this);
 }
 
+// A changing run: it takes `--stop-on-stdin-close`, so the closed standard
+// input stops it at its next safe point, through the helper as well.
+Run *RecabClient::asChanging(const QString &program, const QStringList &arguments)
+{
+    Run *run = asRoot(program, arguments + QStringList{"--stop-on-stdin-close"});
+    run->setStopByInput(true);
+    return run;
+}
+
 Run *RecabClient::read(bool root)
 {
     const QStringList arguments{"status", "--json"};
@@ -42,9 +51,11 @@ bool RecabClient::understand(Run *finished, bool ok, Status *into, QString *erro
 
 QStringList RecabClient::copyArguments(bool discardChanges)
 {
+    // The page reads the events, the no-stop zones and the `stopped` class.
     QStringList arguments{"copy"};
     if (discardChanges)
         arguments << "--discard-changes";
+    arguments << "--machine-events" << "--stop-on-stdin-close";
     return arguments;
 }
 
@@ -55,12 +66,13 @@ QStringList RecabClient::updateArguments(bool reinstall, bool discardChanges)
         arguments << "--reinstall";
     if (discardChanges)
         arguments << "--discard-changes";
+    arguments << "--stop-on-stdin-close";
     return arguments;
 }
 
 Run *RecabClient::copy(bool discardChanges)
 {
-    return asRoot(program_, copyArguments(discardChanges));
+    return asChanging(program_, copyArguments(discardChanges));
 }
 
 QStringList RecabClient::bootOtherArguments(bool cancel, bool unchecked)
@@ -85,7 +97,7 @@ Run *RecabClient::keep()
 
 Run *RecabClient::update(bool reinstall, bool discardChanges)
 {
-    return asRoot(program_, updateArguments(reinstall, discardChanges) + QStringList{"--json"});
+    return asChanging(program_, updateArguments(reinstall, discardChanges) + QStringList{"--json"});
 }
 
 Run *RecabClient::settingsReset(const QString &path)
