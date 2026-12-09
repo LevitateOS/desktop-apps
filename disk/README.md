@@ -30,7 +30,7 @@ disk, Browse and Mess were built against stand-ins for `lsblk` and
 **recab compare has only run on sample trees.** It answers in the shape written down
 under "What it asks of recab"; the two-root form, which mounts the other partition, has never
 run on an A/B computer with this window. The stories use `fixtures/recab`, which speaks
-`status` (schema 11) and `compare` without a disk.
+`status` (schema 12) and `compare` without a disk.
 
 ## What a person sees
 ### The disk (the first page)
@@ -282,9 +282,9 @@ Without the settings it reads the real home folder and compares nothing.
 | `DISK_GUI_ROOTS` | the folders to read, separated by `:` | the home folder, and `/var/lib/recipe` |
 | `DISK_GUI_HOME` | which folder the home rules apply to | the home folder |
 | `DISK_GUI_APPARENT` | `1`: count each file's length (the sample is made of empty-but-long files) | off |
-| `DISK_GUI_RECAB` | the program asked for the roots' status and to compare them | `recab` |
+| `DISK_GUI_RECAB` | the program asked for the roots' status and to compare them | `/usr/bin/recab` (`/usr/local/bin/recab` next) |
 | `DISK_GUI_CMDLINE` | the kernel command line that is searched for `recab.immutable` | `/proc/cmdline` |
-| `DISK_GUI_ROOT_HELPER` | what runs it as root; empty: run it as the person | `pkexec` |
+| `DISK_GUI_ROOT_HELPER` | what runs it as root; empty: run it as the person | `/usr/bin/pkexec` |
 | `DISK_GUI_KEPT` | the file the last comparison is kept in | `comparison.json` in the person's cache |
 | `DISK_GUI_LSBLK` | the program that lists the disk's partitions, asked `--json --bytes -o ...` | `lsblk` |
 | `DISK_GUI_FILES` | a program started with a folder instead of the desktop's file manager (for checks) | the desktop's own |
@@ -296,7 +296,7 @@ The stand-ins, all in `fixtures/`:
   `DISK_STANDIN_LSBLK_HOME_SIZE` bytes; nothing else is mounted, so no real disk
   of the computer it runs on is mistaken for one of the partitions.
   `DISK_STANDIN_LSBLK_FAIL=1` makes it fail.
-- `recab` reads no disk and speaks `status --json` (schema 11) and `compare --json
+- `recab` reads no disk and speaks `status --json` (schema 12) and `compare --json
   --machine-events` only. `DISK_STANDIN_SCENARIO` picks what it says: `normal` (A booted),
   `booted-b`, `identical` (the two roots hold the same), `failing`. `DISK_STANDIN_LOG`
   names a file each run appends its arguments to.
@@ -304,7 +304,7 @@ The stand-ins, all in `fixtures/`:
 
 ## What it asks of recab
 
-`recab status --json` (schema 11), for which root is booted and which is the other:
+`recab status --json` (schema 12), for which root is booted and which is the other:
 `booted`, `other`, `other_mount`. The partitions come from where `/` and `other_mount` are
 mounted, or from the last comparison's `device` fields. A comparison made while another root
 was booted is shown as out of date.
@@ -322,13 +322,14 @@ When done it writes one JSON object on its standard output:
 
 | Field | What |
 |---|---|
-| `schema_version` | `1` |
+| `schema_version` | `2` |
 | `running`, `other` | the booted root and the other root, each: `slot`, `device`, `files` (files and links, not folders), `bytes` (each hard-linked file once) |
 | `same` | `files` and `bytes` that are the same in both |
 | `folders` | every folder down to the depth recab chooses (three names below `/`), each with its whole size on both sides: `path`, `running_bytes`, `other_bytes`. The maps are drawn from this |
 | `own` | paths that differ by design, because each system names its own partition; not counted as differences |
 | `differences` | one per path: `path`, `change`, `running_bytes`, `other_bytes`, and `detail` for `metadata`. A folder that only one system has stands for all it holds |
 | `more` | how many differences were left out of the list, if it was cut |
+| `hidden_settings` | settings in this computer's `/etc` that hide what the booted root ships; the window does not read it |
 
 `change` is `only-running`, `only-other`, `content` (the content differs) or
 `metadata` (same content; owner, mode, links or attributes differ, said in
@@ -366,7 +367,7 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
 
 | Setting | What | Default |
 |---|---|---|
-| `RECUPDATE_BIN` | the program that is `recupdate` | `recupdate` |
+| `RECUPDATE_BIN` | the program that is `recupdate` | `/usr/bin/recupdate` |
 | `RECUPDATE_STATE_DIR` | where `available.json` is | `/var/lib/recupdate` |
 | `RECUPDATE_RELEASE_FILE` | the release the system runs | `/usr/lib/levitate/release.json` |
 | `LEVITATE_AB` | `1`: an A/B system, `0`: a mutable one; unset: whether recab's marker `/usr/lib/recab/immutable` or record `/var/lib/recab/installation.json` exists (every base carries `/usr/bin/recab`) | unset |

@@ -361,8 +361,8 @@ Needs the Qt 6 base and SVG development files (`qt6-qtbase-devel`,
 
 | Setting | What | Default |
 |---|---|---|
-| `RECIPE_GUI_RECIPE` | the `recipe` to run | `recipe` on `PATH` |
-| `RECIPE_GUI_ROOT_HELPER` | what changes are run through; empty runs them directly | `pkexec` |
+| `RECIPE_GUI_RECIPE` | the `recipe` to run | `/usr/bin/recipe` (`/usr/local/bin/recipe` next) |
+| `RECIPE_GUI_ROOT_HELPER` | what changes are run through; empty runs them directly | `/usr/bin/pkexec` |
 | `RECIPE_GUI_RECIPES_PATH` | the collection to list and install from | Recipe's own choice |
 | `RECIPE_GUI_PACKAGE_ROOT` | when set, even to nothing: one explicit store and nothing else, so no choice of place | unset: the two places |
 | `RECIPE_GUI_SYSTEM_ROOT` | the store whose sources `list`, `refresh` and `source add` use (software for everyone is not read from it) | `/var/lib/recipe` |

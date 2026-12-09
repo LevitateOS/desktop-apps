@@ -40,16 +40,16 @@ only "Copy for agent" on a failure.
 | `recupdate apply --json` | install or finish, through the root helper; JSON lines on standard output |
 | `reboot` | Restart now, through the root helper |
 
-Privileged: `pkexec recupdate apply --json` and `pkexec reboot`. `data/org.levitateos.updater.policy` has one
+Privileged: `/usr/bin/pkexec /usr/bin/recupdate apply --json` and `/usr/bin/pkexec /sbin/reboot`. `data/org.levitateos.updater.policy` has one
 action, **`org.levitateos.updater.run`**, for `/usr/bin/recupdate`.
 
 | Setting | What | Default |
 |---|---|---|
-| `RECUPDATE_BIN` | the program that is `recupdate` | `recupdate` |
+| `RECUPDATE_BIN` | the program that is `recupdate` | `/usr/bin/recupdate` |
 | `RECUPDATE_STATE_DIR` | where `available.json` is | `/var/lib/recupdate` |
 | `RECUPDATE_RELEASE_FILE` | the release the system runs | `/usr/lib/levitate/release.json` |
-| `UPDATER_GUI_ROOT_HELPER` | what runs apply and the restart as root; empty: as the person | `pkexec` |
-| `UPDATER_GUI_REBOOT` | the restart | `reboot` |
+| `UPDATER_GUI_ROOT_HELPER` | what runs apply and the restart as root; empty: as the person | `/usr/bin/pkexec` |
+| `UPDATER_GUI_REBOOT` | the restart | `/sbin/reboot` (`/usr/sbin/reboot` next) |
 
 ## Build
 

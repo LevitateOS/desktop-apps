@@ -315,8 +315,8 @@ QLayout *sideTitle(const QString &title, const QString &what, const Side &side)
 Comparison Comparison::fromJson(const QJsonObject &object, QString *error)
 {
     Comparison c;
-    if (object["schema_version"].toInt() != 1) {
-        *error = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 1).")
+    if (object["schema_version"].toInt() != 2) {
+        *error = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 2).")
                      .arg(object["schema_version"].toInt());
         return c;
     }
@@ -461,8 +461,8 @@ SystemsState SystemsState::fromJson(const QJsonObject &object)
 {
     SystemsState s;
     const int schema = object["schema_version"].toInt();
-    if (schema != 11) {
-        s.problem = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 11).").arg(schema);
+    if (schema != 12) {
+        s.problem = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 12).").arg(schema);
         return s;
     }
     s.booted = object["booted"].toString();

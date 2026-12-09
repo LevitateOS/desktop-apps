@@ -70,7 +70,7 @@ struct SystemsState {
     // Changes whenever the roots swap: a comparison made under another key is out of date.
     QString key;
 
-    // Reads `recab status --json` (schema 11).
+    // Reads `recab status --json` (schema 12).
     static SystemsState fromJson(const QJsonObject &object);
 };
 

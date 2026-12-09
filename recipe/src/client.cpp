@@ -1,4 +1,5 @@
 #include "client.h"
+#include "progpath.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -10,8 +11,8 @@
 
 RecipeClient::RecipeClient(QObject *parent)
     : QObject(parent)
-    , program_(qEnvironmentVariable("RECIPE_GUI_RECIPE", "recipe"))
-    , rootHelper_(qEnvironmentVariable("RECIPE_GUI_ROOT_HELPER", "pkexec"))
+    , program_(toolPath("RECIPE_GUI_RECIPE", {"/usr/bin/recipe", "/usr/local/bin/recipe"}))
+    , rootHelper_(toolPath("RECIPE_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , recipesPath_(qEnvironmentVariable("RECIPE_GUI_RECIPES_PATH"))
     , packageRoot_(qEnvironmentVariable("RECIPE_GUI_PACKAGE_ROOT"))
     , systemRoot_(qEnvironmentVariable("RECIPE_GUI_SYSTEM_ROOT", "/var/lib/recipe"))

@@ -4,6 +4,7 @@
 #include "disk.h"
 #include "frame.h"
 #include "pages.h"
+#include "progpath.h"
 #include "refresh.h"
 #include "rules.h"
 #include "run.h"
@@ -30,8 +31,8 @@
 Window::Window(QWidget *parent)
     : QMainWindow(parent)
     , home_(qEnvironmentVariable("DISK_GUI_HOME", QDir::homePath()))
-    , recab_(qEnvironmentVariable("DISK_GUI_RECAB", "recab"))
-    , rootHelper_(qEnvironmentVariable("DISK_GUI_ROOT_HELPER", "pkexec"))
+    , recab_(toolPath("DISK_GUI_RECAB", {"/usr/bin/recab", "/usr/local/bin/recab"}))
+    , rootHelper_(toolPath("DISK_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , kept_(qEnvironmentVariable("DISK_GUI_KEPT",
                                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/comparison.json"))
     , lsblk_(qEnvironmentVariable("DISK_GUI_LSBLK", "lsblk"))

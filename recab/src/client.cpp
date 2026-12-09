@@ -1,12 +1,13 @@
 #include "client.h"
+#include "progpath.h"
 
 #include <QJsonDocument>
 
 RecabClient::RecabClient(QObject *parent)
     : QObject(parent)
-    , program_(qEnvironmentVariable("RECAB_GUI_RECAB", "recab"))
-    , rootHelper_(qEnvironmentVariable("RECAB_GUI_ROOT_HELPER", "pkexec"))
-    , reboot_(qEnvironmentVariable("RECAB_GUI_REBOOT", "reboot"))
+    , program_(toolPath("RECAB_GUI_RECAB", {"/usr/bin/recab", "/usr/local/bin/recab"}))
+    , rootHelper_(toolPath("RECAB_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
+    , reboot_(toolPath("RECAB_GUI_REBOOT", {"/sbin/reboot", "/usr/sbin/reboot"}))
 {
 }
 
@@ -119,5 +120,5 @@ Run *RecabClient::reboot()
 
 QString RecabClient::commandWords(const QStringList &arguments) const
 {
-    return QStringLiteral("recab ") + arguments.join(QLatin1Char(' '));
+    return program_ + QStringLiteral(" ") + arguments.join(QLatin1Char(' '));
 }

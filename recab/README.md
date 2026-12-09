@@ -133,7 +133,7 @@ has "Copy for agent" and "Try again". The window opens at the size it had.
 | `recupdate check --json` | Check for updates, as the person |
 | `reboot` | Restart now, through the root helper |
 
-The root helper is `pkexec` (`RECAB_GUI_ROOT_HELPER`; empty runs the command as
+The root helper is `/usr/bin/pkexec` (`RECAB_GUI_ROOT_HELPER`; empty runs the command as
 the person). `data/org.levitateos.recab.policy` has one action, `org.levitateos.recab.run`, for `/usr/bin/recab`:
 polkit names a program, not its arguments, so it covers every recab command and flag above (the policy's
 comment lists them); nothing between the window and pkexec narrows the arguments.
@@ -155,10 +155,10 @@ RECAB_STANDIN_STATE=$S/state.json RECAB_GUI_RECAB=$F/recab RECAB_GUI_REBOOT=$F/r
 
 | Setting | What | Default |
 |---|---|---|
-| `RECAB_GUI_RECAB` | the program that is `recab` | `recab` |
-| `RECAB_GUI_ROOT_HELPER` | what runs recab and the restart as root; empty: as the person | `pkexec` |
-| `RECAB_GUI_REBOOT` | the restart | `reboot` |
-| `RECUPDATE_BIN`, `RECUPDATE_STATE_DIR`, `RECUPDATE_RELEASE_FILE` | the check for updates and the files it reads (kit `release.*`) | `recupdate`, `/var/lib/recupdate`, `/usr/lib/levitate/release.json` |
+| `RECAB_GUI_RECAB` | the program that is `recab` | `/usr/bin/recab` (`/usr/local/bin/recab` next) |
+| `RECAB_GUI_ROOT_HELPER` | what runs recab and the restart as root; empty: as the person | `/usr/bin/pkexec` |
+| `RECAB_GUI_REBOOT` | the restart | `/sbin/reboot` (`/usr/sbin/reboot` next) |
+| `RECUPDATE_BIN`, `RECUPDATE_STATE_DIR`, `RECUPDATE_RELEASE_FILE` | the check for updates and the files it reads (kit `release.*`) | `/usr/bin/recupdate`, `/var/lib/recupdate`, `/usr/lib/levitate/release.json` |
 
 ### The stand-ins (`fixtures/`)
 

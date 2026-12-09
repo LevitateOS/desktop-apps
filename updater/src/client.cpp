@@ -1,12 +1,13 @@
 #include "client.h"
+#include "progpath.h"
 
 #include "release.h"
 
 UpdaterClient::UpdaterClient(QObject *parent)
     : QObject(parent)
     , program_(ReleaseCheck::program()) // RECUPDATE_BIN
-    , rootHelper_(qEnvironmentVariable("UPDATER_GUI_ROOT_HELPER", "pkexec"))
-    , reboot_(qEnvironmentVariable("UPDATER_GUI_REBOOT", "reboot"))
+    , rootHelper_(toolPath("UPDATER_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
+    , reboot_(toolPath("UPDATER_GUI_REBOOT", {"/sbin/reboot", "/usr/sbin/reboot"}))
 {
 }
 
@@ -29,5 +30,5 @@ Run *UpdaterClient::reboot()
 
 QString UpdaterClient::commandWords(const QStringList &arguments) const
 {
-    return QStringLiteral("recupdate ") + arguments.join(QLatin1Char(' '));
+    return program_ + QStringLiteral(" ") + arguments.join(QLatin1Char(' '));
 }

@@ -5,7 +5,7 @@ of the CLI that window uses and nothing else:
   recab status --json
   recab compare --json --machine-events
 
-as tools/recab does (status schema 11, docs/status.schema.json; comparison schema 1,
+as tools/recab does (status schema 12, docs/status.schema.json; comparison schema 2,
 docs/comparison.schema.json; the events are `plan`, `step` and `done`, with no
 `progress`, as the real compare sends). It reads no disk.
 
@@ -128,7 +128,7 @@ def status():
         sys.exit(21)
     booted, other = ("B", "A") if STORY == "booted-b" else ("A", "B")
     print(json.dumps({
-        "schema_version": 11, "booted": booted, "other": other, "other_mount": "/run/recab/other",
+        "schema_version": 12, "booted": booted, "other": other, "other_mount": "/run/recab/other",
         "other_bootable": True, "boot_default": booted, "next_boot_once": None,
     }, indent=2))
 
@@ -168,7 +168,7 @@ def main():
         facts["files"] = same_files + len(in_place) + sum(1 for d in found if d["change"] == "only-" + side)
         facts["bytes"] = whole[side + "_bytes"]
     answer = {
-        "schema_version": 1,
+        "schema_version": 2,
         "running": running,
         "other": other,
         "same": {"files": same_files, "bytes": same_bytes},
@@ -176,6 +176,7 @@ def main():
         "folders": tree,
         "differences": found,
         "more": 0,
+        "hidden_settings": [],
     }
     emit(event="step", step="compare", status="done")
     emit(event="done")

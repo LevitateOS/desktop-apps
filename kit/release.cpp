@@ -1,5 +1,6 @@
 #include "release.h"
 
+#include "progpath.h"
 #include "run.h"
 #include "words.h"
 
@@ -80,7 +81,7 @@ ReleaseCheck::ReleaseCheck(QObject *parent)
 
 QString ReleaseCheck::program()
 {
-    return qEnvironmentVariable("RECUPDATE_BIN", "recupdate");
+    return toolPath("RECUPDATE_BIN", {"/usr/bin/recupdate", "/usr/local/bin/recupdate"});
 }
 
 QString ReleaseCheck::filePath()
