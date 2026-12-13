@@ -677,7 +677,7 @@ void Window::resetSetting(const QString &path, bool askFirst)
     c.title = tr("Reset %1?").arg(shown);
     c.happensTitle = tr("What happens");
     c.happens << tr("At the next restart your change to %1 is taken away, and what the root ships is used again.").arg(shown);
-    c.happens << tr("Your version is not deleted: it is set aside in /var/lib/recab/etc/set-aside/.");
+    c.happens << tr("Your version is not deleted: it is set aside in /var/lib/recab/etc/set-aside/. Only the newest few set-aside copies are kept; older ones are removed.");
     c.happens << tr("Nothing changes before the next restart. It takes effect at the next restart, whichever root starts.");
     c.happens << (client_.asksPassword() ? tr("You are asked for the administrator password.")
                                          : tr("It runs as you, so no password is asked."));
@@ -714,7 +714,7 @@ void Window::restoreSettings(const QString &name, bool askFirst)
                                        .arg(version, path));
     c.happens << tr("You give up every change to settings made since that update. A password changed after it is the old one again.");
     c.happens << tr("The settings you have now are not deleted: at that restart they are set aside in "
-                    "/var/lib/recab/etc/set-aside/, where they can be read.");
+                    "/var/lib/recab/etc/set-aside/, where they can be read. Only the newest few set-aside copies are kept; older ones are removed.");
     c.happens << tr("Nothing changes before the next restart. It takes effect at the next restart, whichever root starts.");
     c.happens << (client_.asksPassword() ? tr("You are asked for the administrator password.")
                                          : tr("It runs as you, so no password is asked."));

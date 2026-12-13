@@ -30,7 +30,11 @@ Run *RecabClient::asChanging(const QString &program, const QStringList &argument
 Run *RecabClient::read(bool root)
 {
     const QStringList arguments{"status", "--json"};
-    return root ? asRoot(program_, arguments) : new Run(program_, arguments, this);
+    Run *run = root ? asRoot(program_, arguments) : new Run(program_, arguments, this);
+    // Bounded, so a hung status cannot wedge the window forever. Through
+    // pkexec the limit also covers the password prompt, so it is generous.
+    run->setTimeLimit(root ? 300 : 60);
+    return run;
 }
 
 bool RecabClient::understand(Run *finished, bool ok, Status *into, QString *error, bool *permission)
@@ -87,12 +91,16 @@ QStringList RecabClient::bootOtherArguments(bool cancel, bool unchecked)
 
 Run *RecabClient::bootOther(bool cancel, bool unchecked)
 {
-    return asRoot(program_, bootOtherArguments(cancel, unchecked) + QStringList{"--json"});
+    Run *run = asRoot(program_, bootOtherArguments(cancel, unchecked) + QStringList{"--json"});
+    run->setTimeLimit(300);
+    return run;
 }
 
 Run *RecabClient::keep()
 {
-    return asRoot(program_, {"keep"});
+    Run *run = asRoot(program_, {"keep"});
+    run->setTimeLimit(300);
+    return run;
 }
 
 Run *RecabClient::update(bool reinstall, bool discardChanges)
@@ -102,12 +110,16 @@ Run *RecabClient::update(bool reinstall, bool discardChanges)
 
 Run *RecabClient::settingsReset(const QString &path)
 {
-    return asRoot(program_, {"settings", "reset", path});
+    Run *run = asRoot(program_, {"settings", "reset", path});
+    run->setTimeLimit(300);
+    return run;
 }
 
 Run *RecabClient::settingsRestore(const QString &name)
 {
-    return asRoot(program_, {"settings", "restore", name, "--yes"});
+    Run *run = asRoot(program_, {"settings", "restore", name, "--yes"});
+    run->setTimeLimit(300);
+    return run;
 }
 
 bool RecabClient::changedByHand(int exitCode, const QString &said)

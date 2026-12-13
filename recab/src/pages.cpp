@@ -309,8 +309,9 @@ void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
                                    + (s.settingsReason.isEmpty() ? QString() : QLatin1Char(' ') + s.settingsReason),
                                true));
     else if (s.settings == QLatin1String("locked"))
-        column->addWidget(text(s.settingsReason.isEmpty() ? tr("Locked: they cannot be changed at this boot.")
-                                                          : tr("Locked: %1").arg(s.settingsReason),
+        column->addWidget(text((s.settingsReason.isEmpty() ? tr("Locked: they cannot be changed at this boot.")
+                                                           : tr("Locked: %1.").arg(s.settingsReason))
+                               + tr(" The users and passwords you created are not here: this boot uses the accounts the root shipped with."),
                                true));
     else
         column->addWidget(text(tr("This boot did not say how they are kept."), true));

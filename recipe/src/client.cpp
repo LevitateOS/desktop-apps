@@ -564,7 +564,9 @@ Run *RecipeClient::refresh(const QString &source)
     QStringList arguments{"refresh"};
     if (!source.isEmpty())
         arguments << source;
-    return new Run(program_, arguments + store(), this);
+    Run *run = new Run(program_, arguments + store(), this);
+    run->setTimeLimit(300);
+    return run;
 }
 
 Run *RecipeClient::addSource(const QString &addressOrFolder)

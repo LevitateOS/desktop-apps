@@ -152,6 +152,7 @@ void ReleaseCheck::check()
     state_ = ReleaseState();
     state_.kind = ReleaseState::Checking;
     run_ = new Run(program(), {"check", "--json"}, this);
+    run_->setTimeLimit(120);
     connect(run_, &Run::finished, this, [this](bool ok) {
         Run *run = run_;
         run_ = nullptr;
