@@ -38,6 +38,13 @@ QPushButton *primary(const QString &words)
 }
 
 // "A, B and C": the shown names of programs, in a sentence.
+// A reason as one sentence: it ends with a full stop.
+QString sentence(QString reason)
+{
+    reason = reason.trimmed();
+    return reason.endsWith(QLatin1Char('.')) ? reason : reason + QLatin1Char('.');
+}
+
 QString namesList(const QStringList &names)
 {
     if (names.size() <= 1)
@@ -806,6 +813,19 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
             now = recipe.installedVersion.isEmpty() ? tr("Installed.") : tr("Installed, version %1.").arg(recipe.installedVersion);
             break;
         }
+        // `recipe list` speaks for the store it was asked of: software held only for me, or only in the
+        // running system, is installed all the same, and the held list says so.
+        if (recipe.state != State::Installed) {
+            QStringList heldWords;
+            for (const InstalledItem *item : held) {
+                if (item->place == Place::Other)
+                    continue;
+                heldWords << (catalog.twoPlaces ? tr("Installed %1, version %2.").arg(item->place == Place::Me ? tr("for me") : tr("for everyone"), item->version)
+                                                : tr("Installed, version %1.").arg(item->version));
+            }
+            if (!heldWords.isEmpty())
+                now = heldWords.join(QLatin1Char(' '));
+        }
         statePanel->column()->addWidget(text(now, true));
         if (disk.total() > 0) {
             QStringList parts;
@@ -1212,6 +1232,8 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     system_ = system;
     answer_ = QJsonObject();
     marks_.clear();
+    planned_.clear();
+    stepMessage_.clear();
     lines_.clear();
     log_.clear();
     doneWords_ = done;
@@ -1324,12 +1346,15 @@ void RunPage::beginAll(const Catalog &catalog, const QStringList &forEveryone, c
     mine_ = forMe;
     results_.clear();
     marks_.clear();
+    planned_.clear();
+    stepMessage_.clear();
     lines_.clear();
     log_.clear();
     recipeFailure_.clear();
     phaseNames_.clear();
+    stepsTotal_ = stepsStarted_ = 0;
     concluded_ = false;
-    anyFailed_ = false;
+    anyFailed_ = anyUpdated_ = false;
     answer_ = QJsonObject();
     catalog_ = catalog;
     run_ = nullptr;
@@ -1449,7 +1474,7 @@ void RunPage::startAllPhase(const QString &title, Run *run)
     connect(run, &Run::output, this, [this, run](const QString &line) {
         if (run != run_)
             return;
-        phaseStarted_ = true;
+        // Not a sign that the run began: a refused password prints a line of its own and nothing else.
         output_->appendPlainText(line);
         lines_ << line;
         if (lines_.size() > 400)
@@ -1470,8 +1495,12 @@ void RunPage::startAllPhase(const QString &title, Run *run)
 void RunPage::endAllPhase(Run *run, bool ok)
 {
     answer_ = QJsonDocument::fromJson(run->answer()).object();
+    // The run began once it sent its first event; a line of output is not that (a password turned
+    // down prints one and exits 126 or 127).
     const bool started = phaseStarted_;
     const bool stopped = run->stopped();
+    const int exitCode = run->exitCode();
+    const QString problem = run->problem();
     const QStringList names = phaseNames_;
     if (bar_)
         bar_->hide();
@@ -1482,7 +1511,25 @@ void RunPage::endAllPhase(Run *run, bool ok)
     for (StepMark *stepMark : marks_)
         if (stepMark->state() == StepMark::Running)
             stepMark->setState(ok ? StepMark::Done : StepMark::Failed);
-    recordPhase(names, ok);
+    // The person's own run follows the one for everyone, unless that one never started (the
+    // password was turned down) or was stopped (Stop ends the whole update): then nothing else
+    // starts. When only the person's own programs were updated, there was no first phase for
+    // everyone.
+    const bool more = phase_ == 1 && place_ != Place::Me && !mine_.isEmpty();
+    if (started) {
+        recordPhase(names, stopped, problem);
+    } else {
+        const bool refused = place_ != Place::Me && (exitCode == 126 || exitCode == 127);
+        if (refused) {
+            results_ << tr("The administrator password was not given; nothing was updated.");
+        } else {
+            results_ << tr("Nothing in this place was updated: the run did not start.");
+            if (!problem.isEmpty())
+                results_ << problem;
+        }
+        recordNotStarted(names, QString());
+        anyFailed_ = true;
+    }
     if (state_) {
         if (!started)
             state_->setText(tr("It did not start."));
@@ -1492,23 +1539,46 @@ void RunPage::endAllPhase(Run *run, bool ok)
             state_->setText(ok ? tr("Done.") : tr("It did not finish."));
     }
     run_ = nullptr;
-    // The person's own run follows the one for everyone, unless that one never started (the
-    // password was turned down) or was stopped (Stop ends the whole update): then nothing else
-    // starts. When only the person's own programs were updated, there was no first phase for
-    // everyone.
-    if (phase_ == 1 && place_ != Place::Me && !mine_.isEmpty() && started && !stopped) {
+    if (more && started && !stopped) {
         emit status(tr("Updating the programs of your own store"));
         emit nextPhase();
         return;
     }
+    if (more)
+        recordNotStarted(mine_, started ? tr("the run for everyone was stopped first") : tr("the run for everyone did not start"));
     finishAll();
 }
 
-void RunPage::recordPhase(const QStringList &names, bool ok)
+void RunPage::recordNotStarted(const QStringList &names, const QString &why)
 {
-    QStringList updated, failed, unreached;
+    if (names.isEmpty())
+        return;
+    QStringList shown;
     for (const QString &name : names) {
-        bool any = false, failedStep = false, pending = false;
+        const Recipe *recipe = catalog_.recipe(name);
+        shown << (recipe ? recipe->shown() : name);
+    }
+    results_ << (why.isEmpty() ? tr("Not started: %1.").arg(namesList(shown))
+                               : tr("Not started: %1, because %2.").arg(namesList(shown), why));
+    anyFailed_ = true;
+}
+
+// Each program of the run is named with its fate, from what the command itself said: its
+// `outcomes` (one entry per name, with `ok`, and `changed` and `version`, or `error`; `not_in_release` and
+// its `reason` for one kept as it is). A run that was stopped prints its answer too (`stopped: true`, the
+// finished names `ok`, the others `ok: false, stopped: true`); the step marks are read only when it printed none.
+void RunPage::recordPhase(const QStringList &names, bool stopped, const QString &problem)
+{
+    QMap<QString, QJsonObject> outcomes;
+    for (const QJsonValue &value : answer_["outcomes"].toArray()) {
+        const QJsonObject outcome = value.toObject();
+        outcomes.insert(outcome["name"].toString(), outcome);
+    }
+    QStringList updated, current, stoppedNames, notReached;
+    for (const QString &name : names) {
+        const Recipe *recipe = catalog_.recipe(name);
+        const QString shown = recipe ? recipe->shown() : name;
+        bool failedStep = false, pending = false, any = false;
         for (auto it = marks_.cbegin(); it != marks_.cend(); ++it) {
             if (!it.key().startsWith(name + QLatin1Char(':')))
                 continue;
@@ -1517,43 +1587,66 @@ void RunPage::recordPhase(const QStringList &names, bool ok)
             failedStep = failedStep || state == StepMark::Failed;
             pending = pending || state == StepMark::Pending || state == StepMark::Running;
         }
-        const Recipe *recipe = catalog_.recipe(name);
-        const QString shown = recipe ? recipe->shown() : name;
-        if (failedStep) {
-            const QString reason = recipeFailure_.value(name);
-            results_ << (reason.isEmpty() ? tr("%1 did not update.") : tr("%1 did not update: %2.").arg(shown, reason));
+        auto failed = [&](const QString &why) {
+            results_ << (why.isEmpty() ? tr("%1 did not update.").arg(shown) : tr("%1 did not update: %2.").arg(shown, why));
             anyFailed_ = true;
-            continue;
-        }
-        if (!any || pending) {
-            // Recipe named this program in a failure without a step (it could not start at all).
-            if (recipeFailure_.contains(name)) {
-                results_ << tr("%1 did not update: %2.").arg(shown, recipeFailure_.value(name));
-                anyFailed_ = true;
+        };
+        if (outcomes.contains(name)) {
+            const QJsonObject outcome = outcomes.value(name);
+            if (!outcome["ok"].toBool()) {
+                if (outcome["stopped"].toBool())
+                    stoppedNames << shown;
+                else
+                    failed(outcome["error"].toString());
+            } else if (outcome["not_in_release"].toBool()) {
+                const QString reason = outcome["reason"].toString();
+                results_ << (reason.isEmpty() ? tr("%1 was not changed.").arg(shown)
+                                              : tr("%1 was not changed: %2").arg(shown, sentence(reason)));
+            } else if (!outcome["changed"].toBool()) {
+                current << shown;
             } else {
-                unreached << shown;
+                updated << shown;
             }
             continue;
         }
-        updated << shown;
+        if (stopped) {
+            // No answer was printed (the command went away): what was finished is what its marks say.
+            if (!system_ && any && !pending && !failedStep)
+                updated << shown;
+            else
+                stoppedNames << shown;
+            continue;
+        }
+        // No outcome for it: Recipe's own words, as the run's events gave them.
+        if (failedStep || recipeFailure_.contains(name)) {
+            failed(!recipeFailure_.value(name).isEmpty() ? recipeFailure_.value(name)
+                   : !stepMessage_.value(name).isEmpty() ? stepMessage_.value(name) : problem);
+            continue;
+        }
+        notReached << shown;
     }
-    if (!updated.isEmpty())
+    if (!updated.isEmpty()) {
         results_ << tr("Updated %1.").arg(namesList(updated));
-    if (!unreached.isEmpty()) {
-        results_ << tr("Not reached: %1.").arg(namesList(unreached));
+        anyUpdated_ = true;
+    }
+    if (!current.isEmpty())
+        results_ << tr("Already up to date: %1.").arg(namesList(current));
+    if (!stoppedNames.isEmpty()) {
+        results_ << tr("Stopped before they finished: %1.").arg(namesList(stoppedNames));
         anyFailed_ = true;
     }
-    if (phase_ == 1 && system_ && ok) {
-        // Where the change went, as the command's answer says.
+    if (!notReached.isEmpty()) {
+        results_ << tr("Not reached: %1.").arg(namesList(notReached));
+        anyFailed_ = true;
+    }
+    // What was really written into the root, as the command's answer says: not whether it ended well.
+    if (system_ && !answer_["packages"].toArray().isEmpty()) {
         const QString other = answer_["other_root"].toString();
         if (!other.isEmpty())
             results_ << tr("Written into the other root (%1). It becomes active when root %1 is started.").arg(other);
         else
             results_ << tr("Written into the system. It is active at once; programs that are already running may need a restart.");
-    }
-    if (!ok && !phaseStarted_) {
-        results_ << tr("Nothing in this place was updated: the run did not start.");
-        anyFailed_ = true;
+        anyUpdated_ = true;
     }
 }
 
@@ -1570,8 +1663,9 @@ void RunPage::finishAll()
 
     auto *verdict = anyFailed_ ? static_cast<Panel *>(new Verdict) : new Panel;
     verdict->setFrameShape(QFrame::NoFrame);
-    verdict->column()->addWidget(strong(anyFailed_ ? tr("Updated what it could; the programs below did not update")
-                                                  : tr("Everything that could be updated is updated")));
+    verdict->column()->addWidget(strong(!anyFailed_ ? tr("Everything that could be updated is updated")
+                                        : anyUpdated_ ? tr("Updated what it could; the programs below did not update")
+                                                      : tr("Nothing was updated")));
     if (results_.isEmpty())
         verdict->column()->addWidget(text(tr("Nothing was updated."), true));
     for (const QString &line : results_)
@@ -1606,6 +1700,9 @@ void RunPage::addPlanRow(const QString &recipe, const QStringList &steps)
     QLabel *name = recipe == name_ ? strong(found ? found->shown() : recipe) : dim(text(effects));
     name->setMinimumWidth(110);
     plan_->addWidget(name, row, 0);
+    planned_.insert(recipe);
+    if (steps.isEmpty())
+        plan_->addWidget(dim(text(tr("no steps to run"))), row, 1, 1, 6);
     int column = 1;
     for (int index = 0; index < steps.size(); ++index) {
         auto *stepMark = new StepMark(index + 1);
@@ -1621,7 +1718,7 @@ void RunPage::addPlanRow(const QString &recipe, const QStringList &steps)
 StepMark *RunPage::mark(const QString &recipe, const QString &step)
 {
     // A `recipe` that sends no plan still gets its rows, as its steps appear.
-    if (!marks_.contains(recipe + ':' + step) && !marks_.contains(recipe + QStringLiteral(":download"))
+    if (!planned_.contains(recipe) && !marks_.contains(recipe + ':' + step) && !marks_.contains(recipe + QStringLiteral(":download"))
         && !marks_.contains(recipe + QStringLiteral(":build")) && !marks_.contains(recipe + QStringLiteral(":install")))
         addPlanRow(recipe, {"download", "build", "install", "cleanup"});
     return marks_.value(recipe + ':' + step);
@@ -1640,7 +1737,9 @@ void RunPage::onEvent(const QJsonObject &event)
             QStringList steps;
             for (const QJsonValue &step : value.toObject()["steps"].toArray())
                 steps << step.toString();
-            addPlanRow(value.toObject()["name"].toString(), steps);
+            // Several names send one plan with all, then each recipe's own again: merged, one row each.
+            if (!planned_.contains(value.toObject()["name"].toString()))
+                addPlanRow(value.toObject()["name"].toString(), steps);
         }
         // One recipe's own plan, once its checks have run: the steps it does
         // not name are not needed this time.
@@ -1657,6 +1756,11 @@ void RunPage::onEvent(const QJsonObject &event)
     } else if (kind == QLatin1String("step")) {
         const QString step = event["step"].toString();
         const QString outcome = event["status"].toString();
+        // The cause of the run as a whole (no recipe's own): the page has no step for it.
+        if (recipe.isEmpty())
+            return;
+        if (outcome.contains("fail") && !event["msg"].toString().isEmpty())
+            stepMessage_.insert(recipe, event["msg"].toString());
         if (step != QLatin1String("download") && step != QLatin1String("build") && step != QLatin1String("install")
             && step != QLatin1String("cleanup"))
             return;
@@ -1762,6 +1866,23 @@ QString RunPage::pageText() const
     return words.join(QLatin1Char('\n'));
 }
 
+QString RunPage::unchangedWords() const
+{
+    const QJsonArray fates = answer_["outcomes"].toArray();
+    if (fates.size() != 1)
+        return QString();
+    const QJsonObject fate = fates.first().toObject();
+    if (!fate["ok"].toBool() || fate["changed"].toBool())
+        return QString();
+    const Recipe *found = catalog_.recipe(name_);
+    const QString shown = found ? found->shown() : name_;
+    if (fate["not_in_release"].toBool())
+        return fate["reason"].toString().isEmpty()
+                   ? tr("%1 was not changed: the release this system was made from does not carry a newer one.").arg(shown)
+                   : tr("%1 was not changed: %2").arg(shown, sentence(fate["reason"].toString()));
+    return updatingFrom_.isEmpty() ? QString() : tr("%1 already is at the version its recipe names.").arg(shown);
+}
+
 void RunPage::onFinished(bool ok)
 {
     emit status(QString());
@@ -1780,7 +1901,14 @@ void RunPage::onFinished(bool ok)
                         : updatingFrom_.isEmpty() ? tr("Installed %1").arg(shown)
                                                   : tr("Updated %1").arg(shown));
         const bool nothingWritten = system_ && answer_["packages"].toArray().isEmpty();
-        if (answer_.contains("other_root"))
+        // The run's own word for this program, when it changed nothing: kept as it is (not in the release the
+        // system was made from) or already at the version the recipe names.
+        const QString unchanged = unchangedWords();
+        if (!unchanged.isEmpty()) {
+            title_->setText(answer_["outcomes"].toArray().first().toObject()["not_in_release"].toBool() ? tr("Nothing to change")
+                                                                                                           : tr("Already up to date"));
+            state_->setText(unchanged);
+        } else if (answer_.contains("other_root"))
             state_->setText(nothingWritten
                                 ? tr("Nothing needed writing: %1 holds it already. Reading what is installed now…").arg(catalog_.otherWords())
                                 : tr("Written into the other root (%1). It becomes active when root %1 is started. Reading what is installed now…")
@@ -2311,12 +2439,17 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     // "Update all" and what it leaves out. One run for everyone, then one for the person; a program
     // whose newer recipe asks for more than the installed one is left out by name, and one whose
     // changes Recipe does not know is included and named as such.
-    QStringList forEveryone, forMe, leftOut, unknown;
+    QStringList forEveryone, forMe, leftOut, unknown, cannotRun;
     for (const UpdateItem &update : catalog.updates) {
         if (update.place != Place::Me && update.place != Place::Computer)
             continue;
         const Recipe *recipe = catalog.recipe(update.name);
         const QString shown = recipe ? recipe->shown() : update.name;
+        // This system cannot run the newer recipe: it is not updated, and not left out silently.
+        if (!catalog.unavailable(update.name).isEmpty()) {
+            cannotRun << shown;
+            continue;
+        }
         if (update.changesKnown && update.asksMore()) {
             leftOut << shown;
             continue;
@@ -2342,10 +2475,14 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     if (!leftOut.isEmpty())
         note(tr("Left out of Update all: %1. The newer recipe asks for more than the installed one; open each and press Update there.")
                  .arg(namesList(leftOut)));
+    if (!cannotRun.isEmpty())
+        note(tr("Left out of Update all: %1. This system cannot run the newer recipe; each program's page says why.")
+                 .arg(namesList(cannotRun)));
     if (!unknown.isEmpty())
         note(tr("Recipe does not know what changed for %1; Update all includes it.").arg(namesList(unknown)));
     if (!catalog.systemUpdatesProblem.isEmpty())
-        note(tr("What can be updated for everyone could not be read: %1").arg(catalog.systemUpdatesProblem));
+        note(tr("What can be updated for everyone could not be read: %1. No mark for the system's software is shown, and Update all leaves it out.")
+                 .arg(catalog.systemUpdatesProblem));
     auto *check = new QPushButton(tr("Check for updates"));
     check->setToolTip(tr("Asks upstream, over the network, for each program's newest version. Nothing is installed."));
     connect(check, &QPushButton::clicked, this, &InstalledPage::checkUpstream);

@@ -236,9 +236,9 @@ stand-in for `recupdate`); the stand-in recab can answer them for a run by hand.
 - The sentence before a copy and before an update now says that changes made there by
   hand are lost and that programs waiting only in the other root are written into it again
   at the next system change (brief 8 of `tools/recweb/PLAN.md`). The story was run offscreen
-  against the stand-in on 2026-12-13 (no root helper): exit 1, and every failure it named was
-  the window's size (`760 x 560` on this offscreen display, not the `760 x 720` it checks);
-  the check of the words the window must never use passes with the new sentence.
+  against the stand-in (with and without the root helper); the window opens at `760 x 720` and
+  the story checks that size. The check of the words the window must never use removes only
+  the sentence of brief 8.2 before it looks for `next system`.
 - Not run on a real A/B computer, with real recab, polkit or a real restart; checked
   offscreen against stand-ins only.
 - Coming back to the window after twenty seconds (the other way to read again) is not

@@ -58,7 +58,7 @@ int takeShots(Window &window, const QString &folder)
     auto save = [&](const QString &name) {
         settle(200);
         expect(QStringLiteral("%1 fits the window (%2 x %3)").arg(name).arg(window.width()).arg(window.height()),
-               window.width() == 760 && window.height() == 560);
+               window.width() == 760 && window.height() == 720);
         ok &= window.grab().save(QDir(folder).filePath(name + ".png"));
     };
     auto idle = [&] {
@@ -92,7 +92,7 @@ int takeShots(Window &window, const QString &folder)
     window.show();
     // A picture run that is not told of its stand-ins refuses to start.
     guardRefuses(expect, folder, "RECAB_GUI_RECAB");
-    expect(QStringLiteral("the window is 760 x 560"), window.width() == 760 && window.height() == 560);
+    expect(QStringLiteral("the window is 760 x 720"), window.width() == 760 && window.height() == 720);
 
     // ---- Loading: the window says it is reading before recab has answered.
     expect(QStringLiteral("while recab is asked, the page says so (%1)").arg(words().left(80)),
@@ -385,21 +385,17 @@ int takeShots(Window &window, const QString &folder)
 
     // ---- Changed by hand: the copy refuses, and discarding is its own choice.
     scene("changed");
-    expect(QStringLiteral("the other root says it was changed by hand"),
-           words().contains(QStringLiteral("Changed by hand since recab or Recipe last wrote it.")));
-    window.rootsPage()->copyButton()->click();
-    settle(300);
-    expect(QStringLiteral("the copy question says recab stops before it overwrites those changes"),
-           window.showingBefore() && words().contains(QStringLiteral("was changed by hand after recab or Recipe last wrote it")));
-    buttonNamed(window.beforePage(), QStringLiteral("Cancel"))->click();
-    settle(200);
+    // recab's status does not say it (its flag is only what recab recorded itself), so nothing is claimed
+    // before recab refuses.
+    expect(QStringLiteral("before any refusal the other root is not said to be changed by hand"),
+           !words().contains(QStringLiteral("Changed by hand since recab or Recipe last wrote it.")));
     window.copyOther(false);
     idle();
     said = words();
     QPushButton *discard = buttonNamed(window.outputPage(), QStringLiteral("Discard the changes"));
     expect(QStringLiteral("the refused copy says why and offers \"Discard the changes\" (%1)").arg(said.left(200)),
            window.showingOutput() && said.contains(QStringLiteral("The copy stopped")) && discard != nullptr
-               && standIn()["other_changed"].toBool());
+               && standIn()["_changed"].toBool());
     save("r19-copy-refused-changed");
     if (discard)
         discard->click();
@@ -409,11 +405,51 @@ int takeShots(Window &window, const QString &folder)
            window.showingBefore() && said.contains(QStringLiteral("Discard the changes made to root B by hand?"))
                && said.contains(QStringLiteral("recab copy --discard-changes")) && said.contains(QStringLiteral("Those changes are lost.")));
     save("r20-before-discard");
+    // Cancelled: nothing runs, and the roots page keeps what the refusal said, which recab's status does not.
+    buttonNamed(window.beforePage(), QStringLiteral("Cancel"))->click();
+    settle(300);
+    expect(QStringLiteral("after the refusal the window remembers it: the roots page and the copy question say so"),
+           window.showingRoots() && words().contains(QStringLiteral("Changed by hand since recab or Recipe last wrote it.")));
+    // Someone copies into the other root in a terminal: recab's record of it differs, the refusal is no longer about
+    // this state and is forgotten.
+    {
+        QJsonObject state = standIn();
+        state["other_recorded"] = QStringLiteral("2026-12-22T08:00:00Z");
+        QFile file(scenarioFile());
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            file.write(QJsonDocument(state).toJson());
+        file.close();
+        window.refresh();
+        idle();
+        expect(QStringLiteral("after recab's record of the other root changed, the window no longer says it was changed by hand"),
+               window.showingRoots() && !words().contains(QStringLiteral("Changed by hand since recab or Recipe last wrote it.")));
+        state["other_recorded"] = QStringLiteral("2026-12-20T10:00:00Z");
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            file.write(QJsonDocument(state).toJson());
+        file.close();
+        window.refresh();
+        idle();
+        window.copyOther(false); // refused again: remembered again
+        idle();
+        buttonNamed(window.outputPage(), QStringLiteral("Back"))->click();
+        settle(300);
+    }
+    window.rootsPage()->copyButton()->click();
+    settle(300);
+    expect(QStringLiteral("the copy question says recab stops before it overwrites those changes"),
+           window.showingBefore() && words().contains(QStringLiteral("was changed by hand after recab or Recipe last wrote it")));
+    buttonNamed(window.beforePage(), QStringLiteral("Cancel"))->click();
+    settle(200);
+    window.copyOther(false);
+    idle();
+    if (QPushButton *again = buttonNamed(window.outputPage(), QStringLiteral("Discard the changes")))
+        again->click();
+    settle(300);
     if (QPushButton *yes = buttonNamed(window.beforePage(), QStringLiteral("Discard the changes and overwrite root B")))
         yes->click();
     idle();
     expect(QStringLiteral("then the copy ran with --discard-changes: done, and the flag is gone"),
-           window.showingOutput() && words().contains(QStringLiteral("It is done")) && !standIn()["other_changed"].toBool());
+           window.showingOutput() && words().contains(QStringLiteral("It is done")) && !standIn()["_changed"].toBool());
     buttonNamed(window.outputPage(), QStringLiteral("Back"))->click();
     idle();
 
@@ -469,9 +505,10 @@ int takeShots(Window &window, const QString &folder)
 
     // ---- Words that are not part of this window's concepts, anywhere it said anything. The sentence
     // before a copy and an update now says "at the next system change" (tools/recweb/PLAN.md, brief 8),
-    // so that phrase is taken out first: the old lifecycle's "next system" is what is forbidden.
+    // so exactly that sentence is taken out first (and nothing else): the old lifecycle's "next system" is what is forbidden.
     QString lifecycle = everything;
-    lifecycle.remove(QRegularExpression(QStringLiteral("next system change"), QRegularExpression::CaseInsensitiveOption));
+    lifecycle.remove(QRegularExpression(
+        QStringLiteral("Programs waiting only in root [AB] are written into it again at the next system change")));
     static const QRegularExpression never(QStringLiteral("trial|seal|candidate|commit|rollback|generation|adoption|prepar|finali[sz]e|next system|known-good"),
                                           QRegularExpression::CaseInsensitiveOption);
     const QRegularExpressionMatch bad = never.match(lifecycle);

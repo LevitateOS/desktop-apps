@@ -66,6 +66,7 @@ Window::Window(QWidget *parent)
             if (QPushButton *b = install_->addAction(tr("Reinstall %1").arg(again)))
                 connect(b, &QPushButton::clicked, this, [this, again] { runUpdate(true, again, true, false); });
         } else if (ok) {
+            handChanged_ = false;
             const QString root = updateRoot_.isEmpty() ? status_.other : updateRoot_;
             installedVersion_ = version;
             if (updateNextBoot_ == QLatin1String("choose-in-menu")) {
@@ -81,6 +82,8 @@ Window::Window(QWidget *parent)
             if (QPushButton *b = install_->addAction(tr("Keep this root")))
                 connect(b, &QPushButton::clicked, this, [this] { keepRoot(true); });
         } else if (RecabClient::changedByHand(updateExit_, updateSaid_)) {
+            handChanged_ = true;
+            handKey_ = handKey(status_);
             // recab would not overwrite a root changed by hand: discarding those changes is a choice of its own.
             const QString again = updateVersion_;
             const bool reinstall = updateReinstall_;
@@ -163,6 +166,11 @@ void Window::reload(std::function<void()> then)
             return;
         }
         status_ = status;
+        // The refusal was about the other root as it was then: a different holds, serial or written time (someone
+        // copied in a terminal) and it is no longer about this one.
+        if (handChanged_ && handKey(status_) != handKey_)
+            handChanged_ = false;
+        status_.otherChanged = status_.otherChanged || handChanged_;
         read_ = true;
         refresher_->fresh();
         const QString at = tr("Read at %1").arg(QLocale().toString(QTime::currentTime(), QLocale::ShortFormat));
@@ -227,6 +235,11 @@ void Window::work(Run *run, const QString &title, const QString &subtitle,
     run->start();
 }
 
+QString Window::handKey(const Status &s)
+{
+    return s.otherHolds + QLatin1Char('|') + QString::number(s.otherSerial) + QLatin1Char('|') + s.otherRecorded;
+}
+
 QStringList Window::otherRootFacts() const
 {
     QStringList facts;
@@ -249,6 +262,7 @@ void Window::copyOther(bool askFirst, bool discardChanges)
              tr("Root %1 is being overwritten. Root %2 is not changed.").arg(other, booted),
              [this, other](bool ok, const QString &said) {
                  if (ok) {
+                     handChanged_ = false;
                      output_->succeeded(said.isEmpty() ? tr("Root %1 is now a copy of the booted root.").arg(other) : said);
                      return;
                  }
@@ -265,6 +279,8 @@ void Window::copyOther(bool askFirst, bool discardChanges)
                      if (QPushButton *b = output_->offer(tr("Keep this root")))
                          connect(b, &QPushButton::clicked, this, [this] { keepRoot(true); });
                  // recab would not overwrite a root changed by hand: discarding those changes is a choice of its own.
+                 if (RecabClient::changedByHand(lastExit_, said))
+                     handChanged_ = true, handKey_ = handKey(status_);
                  if (RecabClient::changedByHand(lastExit_, said))
                      if (QPushButton *b = output_->offer(tr("Discard the changes")))
                          connect(b, &QPushButton::clicked, this, [this] { copyOther(true, true); });

@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QJsonObject>
 #include <QMap>
+#include <QSet>
 #include <QWidget>
 
 class QCheckBox;
@@ -122,6 +123,8 @@ public:
     // The run as the page shows it now, for a check.
     bool showsRunning() const;
     QString stateWords() const;
+    // What the single run said when it changed nothing (kept as it is, or already current); empty otherwise.
+    QString unchangedWords() const;
     // Everything the page shows now, whether or not the window has moved on to another page since:
     // its labels and buttons. For a check.
     QString pageText() const;
@@ -154,8 +157,11 @@ private:
     // That run ended: what each of its programs did, then the next phase or the result.
     void endAllPhase(Run *run, bool ok);
     void finishAll();
-    // Each program of the run that just ended, with what its own step marks and Recipe's words say.
-    void recordPhase(const QStringList &names, bool ok);
+    // Each program of the run that just ended, with what the command's `outcomes` say (or, for one
+    // name, its answer and its failure), and where its step marks are no more than a fallback.
+    void recordPhase(const QStringList &names, bool stopped, const QString &problem);
+    // Programs whose run never began: named with why.
+    void recordNotStarted(const QStringList &names, const QString &why);
 
     Catalog catalog_;
     QString name_, updatingFrom_, doneWords_, doingWords_, singleStep_;
@@ -180,11 +186,14 @@ private:
     // failed program's own message was.
     bool all_ = false;
     bool phaseStarted_ = false;
-    bool anyFailed_ = false;
+    bool anyFailed_ = false, anyUpdated_ = false;
     int phase_ = 0;
     QStringList everyone_, mine_, results_;
     QStringList phaseNames_;
     QMap<QString, QString> recipeFailure_;
+    // The `msg` of a step that failed, by recipe; and the recipes a `plan` named (with or without steps).
+    QMap<QString, QString> stepMessage_;
+    QSet<QString> planned_;
     QVBoxLayout *phaseColumn_ = nullptr;
 };
 

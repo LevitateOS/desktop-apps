@@ -347,8 +347,8 @@ void Window::startInstall(const QString &name, Place place)
         return;
     }
     const bool installed = catalog_.installedItem(name, place) != nullptr;
-    // A recipe this system cannot run is not installable: nothing starts, and one line says why.
-    if (!installed && !catalog_.unavailable(name).isEmpty()) {
+    // A recipe this system cannot run is neither installed nor updated: nothing starts, and one line says why.
+    if (!catalog_.unavailable(name).isEmpty()) {
         frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name), catalog_.unavailableLine(name)));
         return;
     }
@@ -366,6 +366,7 @@ void Window::startInstall(const QString &name, Place place)
     // the running root after the recipe has run, then the root's caches are rebuilt. The recipe's own
     // `done` is not the end of that run, the command's exit is.
     const bool system = !client_.places().one && place != Place::Me;
+    frame_->flash(QString());
     runPage_->begin(catalog_, name, run_, place, system);
     stack_->setCurrentWidget(runPage_);
     run_->start();
@@ -399,6 +400,7 @@ void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
             qualified << catalog_.qualified(name);
         return qualified;
     };
+    frame_->flash(QString()); // what an earlier run said is not about this one
     allEveryone_ = forEveryone;
     allMine_ = forMe;
     allUpdate_ = true;
@@ -488,6 +490,7 @@ void Window::runStep(const QString &name, Place place, const QString &step)
     }
     runDone_ = done;
     const bool system = step == QLatin1String("install") && !client_.places().one && place != Place::Me;
+    frame_->flash(QString());
     runPage_->begin(catalog_, name, run_, place, system, doing, done, step);
     stack_->setCurrentWidget(runPage_);
     run_->start();
@@ -514,7 +517,10 @@ void Window::runEnded(const QString &name, bool ok, bool stay)
         const QJsonObject answer = runPage_->answer();
         const QString other = answer["other_root"].toString();
         const bool system = !client_.places().one && runPlace_ != Place::Me;
-        if (!runDone_.isEmpty())
+        const QString unchanged = runPage_->unchangedWords();
+        if (!unchanged.isEmpty())
+            frame_->flash(unchanged);
+        else if (!runDone_.isEmpty())
             frame_->flash(runDone_);
         else if (stay)
             frame_->flash(tr("%1 is installed, but the system's caches could not be rebuilt. The page says more.").arg(shown));
@@ -528,7 +534,8 @@ void Window::runEnded(const QString &name, bool ok, bool stay)
     }
     reload([this, name, ok, stay] {
         // On failure the run page stays, with what went wrong.
-        if (ok && !stay)
+        // A run that changed nothing stays on its page, which says so.
+        if (ok && !stay && runPage_->unchangedWords().isEmpty())
             showRecipe(name);
     });
 }
@@ -947,6 +954,23 @@ QString desktopValue(const QString &path, const QString &key)
     return {};
 }
 
+// The file of a menu entry. The recipe names an entry by its title ("Krita"), the file by its own
+// name (krita.desktop): the file called so, whatever the case, else the one whose `Name=` is the title.
+QString menuFile(const QString &folder, const QString &entry)
+{
+    const QString exact = folder + QLatin1Char('/') + entry + QStringLiteral(".desktop");
+    if (QFileInfo::exists(exact))
+        return exact;
+    const QStringList files = QDir(folder).entryList({QStringLiteral("*.desktop")}, QDir::Files, QDir::Name);
+    for (const QString &file : files)
+        if (file.chopped(8).compare(entry, Qt::CaseInsensitive) == 0)
+            return folder + QLatin1Char('/') + file;
+    for (const QString &file : files)
+        if (desktopValue(folder + QLatin1Char('/') + file, QStringLiteral("Name")).compare(entry, Qt::CaseInsensitive) == 0)
+            return folder + QLatin1Char('/') + file;
+    return exact;
+}
+
 // The command a menu entry's Exec line says, without its field codes (%U, %f ...).
 QStringList execWords(const QString &exec)
 {
@@ -994,7 +1018,7 @@ void Window::open(const QString &name, Place place)
     QStringList command;
     QString terminalCommand, missing;
     for (const QString &entry : item->menu) {
-        const QString file = item->profile + QStringLiteral("/share/applications/") + entry + QStringLiteral(".desktop");
+        const QString file = menuFile(item->profile + QStringLiteral("/share/applications"), entry);
         const QStringList words = execWords(desktopValue(file, QStringLiteral("Exec")));
         if (words.isEmpty()) {
             if (missing.isEmpty())

@@ -79,6 +79,7 @@ private:
     // `recab update`, as asked: `version` is the release, `reinstall` and `discardChanges` its flags.
     void runUpdate(bool askFirst, const QString &version, bool reinstall, bool discardChanges);
     // The lines of the Before page that are true of the other root whatever is put into it.
+    static QString handKey(const Status &s);
     QStringList otherRootFacts() const;
     // `recab boot-other`, checked or not.
     void pickOther(bool unchecked);
@@ -98,6 +99,10 @@ private:
     Status status_;
     Run *run_ = nullptr, *reading_ = nullptr;
     bool read_ = false;    // the roots were read at least once
+    // recab's status never says a root was changed by hand (its flag is only what recab recorded itself); a
+    // refusal that says so is remembered here until a copy or an update of that root went through.
+    bool handChanged_ = false;
+    QString handKey_; // what the status said of the other root at that refusal; another answer forgets it
     bool asRoot_ = false;  // reading needs the administrator's rights here
     QString note_;         // what the last action did, said in the status line until the next read by hand
     Refresher *refresher_;

@@ -5,7 +5,7 @@ CLI the window uses and nothing else:
   recab status --json
   recab copy [--discard-changes]
   recab boot-other [--cancel | --unchecked] --json
-  recab keep
+  recab keep [--json]
   recab update [--reinstall] [--discard-changes] --json
   recab settings reset PATH
   recab settings restore before-SERIAL --yes
@@ -86,7 +86,9 @@ def fresh():
         "other_holds": "copy",
         "other_serial": None,
         "other_recorded": "2026-12-20T10:00:00Z",
-        "other_changed": SCENARIO == "changed",
+        "_changed": SCENARIO == "changed",   # the stand-in's own: recab's `other_changed` never says it (see changed_by_hand)
+        "other_changed": False,
+        "encryption": "none",
         "other_writing": None,
         "booted_is_default": True,
         "startup": "default",
@@ -147,7 +149,18 @@ def save(state):
             json.dump(state, f)
 
 
+OPERATION = None  # "copy" with --machine-events: the real recab frames the run with started/finished/failed events
+
+
+def operation_event(kind, message, code):
+    sys.stderr.write(json.dumps({"event": kind, "operation": OPERATION, "message": message, "code": code,
+                                 "schema_version": 1}) + "\n")
+    sys.stderr.flush()
+
+
 def fail(code, message, klass=None):
+    if OPERATION and not JSON:
+        operation_event("failed", message, code)
     if JSON:
         sys.stderr.write(json.dumps({"schema_version": 12, "class": klass, "code": code, "message": message}) + "\n")
     else:
@@ -196,25 +209,12 @@ def no_stop_zone():
         wait = float(seconds or 5)
     except ValueError:
         wait = 5
-    zone = {"event": "stoppable", "value": False, "part": part or "the last step", "seconds": wait}
-    if "--json" in sys.argv:
-        print(json.dumps(zone))
-        sys.stdout.flush()
-    else:
-        sys.stderr.write(json.dumps(zone) + "\n")
-        sys.stderr.flush()
+    # The real recab prints no `stoppable` event: the window cannot know of such a part.
     end = time.time() + wait
     while time.time() < end:
         if _stopped is not None and _stopped.is_set():
             break
         time.sleep(0.05)
-    done = {"event": "stoppable", "value": True}
-    if "--json" in sys.argv:
-        print(json.dumps(done))
-        sys.stdout.flush()
-    else:
-        sys.stderr.write(json.dumps(done) + "\n")
-        sys.stderr.flush()
     check_stopped()
 
 
@@ -231,7 +231,7 @@ def status():
         fail(13, "cannot read the boot entries: Permission denied (needs root)", "permission")
     state = load()
     if JSON:
-        print(json.dumps(state, indent=2))
+        print(json.dumps({key: value for key, value in state.items() if not key.startswith("_")}, indent=2))
         return
     print("Booted root (locked, read-only): %s" % state["booted"])
     print("Other root (unlocked): %s, %s" % (state["other"], "mounted at " + state["other_mount"] if state["other_mount"] else "not mounted"))
@@ -240,7 +240,7 @@ def status():
 
 
 def changed_by_hand(state):
-    if state.get("other_changed") and state.get("other_holds") in ("copy", "update") and "--discard-changes" not in sys.argv:
+    if state.get("_changed") and state.get("other_holds") in ("copy", "update") and "--discard-changes" not in sys.argv:
         return ("Root %s was changed after recab or Recipe last wrote it (recorded %s). 'recab compare' lists the "
                 "differences. '--discard-changes' overwrites root %s." % (state["other"], state["other_recorded"], state["other"]))
     return None
@@ -249,7 +249,7 @@ def changed_by_hand(state):
 def wrote_other(state, holds, serial=None):
     state["other_holds"] = holds
     state["other_serial"] = serial
-    state["other_changed"] = False
+    state["_changed"] = False
     state["other_recorded"] = "2026-12-21T09:30:00Z"
 
 
@@ -261,6 +261,10 @@ def not_kept(state):
 
 
 def copy():
+    global OPERATION
+    if "--machine-events" in sys.argv:
+        OPERATION = "copy"
+        operation_event("started", "Starting copy", None)
     if STOP:
         watch_stdin()
         no_stop_zone()
@@ -289,12 +293,16 @@ def copy():
     state["other_mount"] = "/run/recab/other"
     wrote_other(state, "copy")
     save(state)
+    if OPERATION:
+        operation_event("finished", "Completed copy", 0)
     print("Root %s is now a copy of root %s: 8734 MiB written in 4091 ranges, 12 entries removed, 3 metadata updates." % (other, booted))
 
 
 def boot_other():
     state = load()
     if "--cancel" in sys.argv:
+        if SCENARIO == "menu":
+            fail(20, "'/sys/firmware/efi' is missing: this machine did not start through UEFI", "backend_unavailable")
         state["next_boot_once"] = None
         save(state)
         if JSON:
@@ -338,6 +346,10 @@ def keep():
     if made:
         state["other_holds"] = "previous"
     save(state)
+    if JSON:
+        # docs/keep.schema.json: {schema_version, booted, previous, made_default}
+        print(json.dumps({"schema_version": 1, "booted": booted, "previous": other, "made_default": made}))
+        return
     if made:
         print("Root %s is now the boot default. Root %s is the previous system; 'recab copy' or 'recab update' will "
               "overwrite it." % (booted, other))

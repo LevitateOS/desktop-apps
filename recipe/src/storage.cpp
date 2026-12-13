@@ -31,6 +31,15 @@ QString whenWords(qint64 seconds)
     return QObject::tr("%1 at %2").arg(QLocale().toString(when.date(), QLocale::ShortFormat), time);
 }
 
+// Where a change for everyone went: "in root B" on an A/B computer, "in /path" for a root that is a
+// folder; the running root of one-root computer ("/") is where everything goes and is not said.
+QString rootWords(const QString &root)
+{
+    if (root.isEmpty() || root == QLatin1String("/"))
+        return {};
+    return root.contains(QLatin1Char('/')) ? QObject::tr("in %1").arg(root) : QObject::tr("in root %1").arg(root);
+}
+
 QString placeWords(Place place)
 {
     return place == Place::Me ? QObject::tr("for me") : QObject::tr("for everyone");
@@ -254,9 +263,12 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
             const QString sentence = historySentence(catalog, each.entry);
             lines_ << sentence;
             entries->addWidget(text(sentence, true), at, 0);
-            entries->addWidget(dim(text(catalog.twoPlaces ? tr("%1 · %2").arg(whenWords(each.entry.at), placeWords(each.place))
-                                                          : whenWords(each.entry.at))),
-                               at, 1);
+            QStringList where{whenWords(each.entry.at)};
+            if (catalog.twoPlaces)
+                where << placeWords(each.place);
+            if (const QString root = rootWords(each.entry.root); !root.isEmpty())
+                where << root;
+            entries->addWidget(dim(text(where.join(tr(" · ")))), at, 1);
             ++at;
         }
         history->column()->addLayout(entries);

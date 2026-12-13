@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for pkexec when the person turns the password down: notes that it was asked to run
+# something (in $HELPER_LOG), prints what pkexec prints for a dismissed dialog, and exits 126
+# without running anything.
+echo "$@" >> "${HELPER_LOG:-/dev/null}"
+echo "Error executing command as another user: Request dismissed" >&2
+exit 126

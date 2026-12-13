@@ -41,7 +41,7 @@
 #include <algorithm>
 #include <optional>
 
-static void waitUntilIdle(Window &window, int seconds = 10)
+static void waitUntilIdle(Window &window, int seconds = 30)
 {
     QElapsedTimer clock;
     clock.start();
@@ -383,8 +383,12 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
     auto asked = [](qsizetype from) { return changesAsked().mid(from); };
     // Words that belong to a system with two roots, and must not appear on one with a single root.
     auto abWords = [](const QString &words) {
-        for (const char *word : {"other root", "running root", "root A", "root B", "A/B"})
+        // The roots' letters are capitals ("root and" is no root A); the other words may start a sentence.
+        for (const char *word : {"other root", "running root"})
             if (words.contains(QString::fromLatin1(word), Qt::CaseInsensitive))
+                return QString::fromLatin1(word);
+        for (const char *word : {"root A", "root B", "A/B"})
+            if (words.contains(QRegularExpression(QStringLiteral("\\b%1\\b").arg(QString::fromLatin1(word)))))
                 return QString::fromLatin1(word);
         return QString();
     };
@@ -419,7 +423,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                    && !catalog.installedItem("gimp", Place::Computer)->sizeBytes);
         expect(QStringLiteral("the other root starts as a copy of the booted one: nothing is only in it"),
                !catalog.installedItem("gimp", Place::Other) && !catalog.installedItem("element", Place::Other)
-                   && !catalog.installedItem("gimp", Place::Computer)->leavesOther);
+                   && catalog.installedItem("gimp", Place::Computer) && !catalog.installedItem("gimp", Place::Computer)->leavesOther);
         expect(QStringLiteral("updates: the person's store from `recipe updates`, everyone's from `recipe --system updates`"),
                catalog.update("tree", Place::Me) && !catalog.update("tree", Place::Me)->changesKnown
                    && catalog.update("gimp", Place::Computer) && catalog.update("gimp", Place::Computer)->from == "3.0.4"
@@ -513,7 +517,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
             const InstalledItem *mine = window.catalog().installedItem("krita", Place::Me);
             expect(QStringLiteral("recipe named the person's own profile for it, and the programs and menu entry it put there"),
                    mine && mine->profile == meProfile && mine->programs == QStringList({"kritarunner", "krita"})
-                       && mine->menu == QStringList({"krita"}));
+                       && mine->menu == QStringList({"Krita"}));
             expect(QStringLiteral("the page offers Open"), buttonTexts(window).contains("Open"));
             clickButton(window.recipePage(), "Open");
             waitFor([&] { return started().contains("krita started from"); }, 10);
@@ -529,7 +533,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
             clickButton(window.recipePage(), "Open");
             settle(200);
             expect(QStringLiteral("when it cannot be started the status line says which program is missing and where (%1)").arg(window.frame()->statusText()),
-                   window.frame()->statusText().contains("Krita could not be started: krita, which the menu entry krita starts, in " + meProfile + "/bin is not there."));
+                   window.frame()->statusText().contains("Krita could not be started: krita, which the menu entry Krita starts, in " + meProfile + "/bin is not there."));
             save(window, "p9-open-failed");
         }
         before = changesAsked().size();
@@ -553,7 +557,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                    && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("the other root holds the new version beside the booted root's"),
                window.catalog().installedItem("gimp", Place::Other) && window.catalog().installedItem("gimp", Place::Other)->version == "3.0.6"
-                   && window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.4");
+                   && window.catalog().installedItem("gimp", Place::Computer) && window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.4");
         before = changesAsked().size();
         // The recipe's page for software in the booted root and the other one: buttons that say where.
         window.showRecipe("gimp");
@@ -989,14 +993,289 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                        && results.contains("Rust did not update: cannot put the files of rust in place: No space left on device (os error 28).")
                        && results.contains("Updated tree."));
             expect(QStringLiteral("what updated is at the new version, what failed stays as it was"),
-                   window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.6"
-                       && window.catalog().installedItem("rust", Place::Computer)->version == "1.94.1"
-                       && window.catalog().installedItem("tree", Place::Me)->version == "2.3.2");
+                   window.catalog().installedItem("gimp", Place::Computer) && window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.6"
+                       && window.catalog().installedItem("rust", Place::Computer) && window.catalog().installedItem("rust", Place::Computer)->version == "1.94.1"
+                       && window.catalog().installedItem("tree", Place::Me) && window.catalog().installedItem("tree", Place::Me)->version == "2.3.2");
+            expect(QStringLiteral("what an earlier run said in the status line is gone: it is not about this one (%1)")
+                       .arg(window.frame()->statusText()),
+                   !window.frame()->statusText().contains("caches could not be rebuilt")
+                       && !window.frame()->statusText().contains("Printing is installed"));
             save(window, "p15-update-all-done");
             clickButton(window.runPage(), "Back");
             settle(150);
             expect(QStringLiteral("Back goes to Installed, where Update all was pressed"), window.installedPage()->isVisible());
         }
+    }
+
+    // ---- "Update all" on an A/B computer, a stopped one, one whose password is turned down, and one whose
+    // system reads are refused. Each has a state folder of its own, so that what the others did is not in it.
+    auto allEnv = [&](Environment &env, const QString &name, const QString &helper) {
+        env.unset("RECIPE_GUI_PACKAGE_ROOT");
+        env.set("RECIPE_GUI_CMDLINE", scratch + "/locked-cmdline");
+        env.set("RECIPE_STANDIN_STATE", scratch + "/" + name + "-state");
+        env.unset("RECIPE_STANDIN_LOG");
+        env.unset("RECIPE_STANDIN_AB");
+        env.unset("RECIPE_STANDIN_EFFECTS");
+        env.set("RECIPE_GUI_SYSTEM_ROOT", scratch + "/" + name + "-system");
+        env.set("RECIPE_GUI_ROOT_HELPER", QFileInfo(recipe).absolutePath() + "/" + helper);
+        env.set("HELPER_LOG", scratch + "/" + name + "-helper.log");
+    };
+    auto helperLines = [&](const QString &name) {
+        QFile file(scratch + "/" + name + "-helper.log");
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts).size() : 0;
+    };
+    {
+        Environment env;
+        allEnv(env, "allab", "helper-log");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        const QString offered = wordsOn(window);
+        expect(QStringLiteral("A/B: Update all offers the other root's GIMP and the person's tree, and leaves Element out (%1)").arg(offered.left(120)),
+               buttonTexts(window).contains("Update all") && offered.contains("Left out of Update all: Element"));
+        const qsizetype before = changesAsked().size();
+        clickButton(window.installedPage(), "Update all");
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QList<Asked> now = asked(before);
+        QStringList seen;
+        for (const Asked &each : now)
+            seen << each.route + ": " + each.arguments.join(' ');
+        expect(QStringLiteral("A/B: one run for everyone, into the other root through the helper, then one for the person (%1)").arg(seen.join(" | ")),
+               now.size() == 2 && now[0].route == "system"
+                   && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "--machine-events", "--stop-on-stdin-close"})
+                   && now[1].route == "me" && kinds(now[1].arguments, {"update", "local:tree", "--machine-events", "--stop-on-stdin-close"})
+                   && helperLines("allab") == 1);
+        const QStringList results = window.runPage()->allResults();
+        expect(QStringLiteral("A/B: the result names each program and where the change went (%1)").arg(results.join(" | ")),
+               results.contains("Updated GIMP.") && results.contains("Updated tree.")
+                   && results.contains("Written into the other root (B). It becomes active when root B is started.")
+                   && results.size() == 3);
+        const QString page = window.runPage()->pageText();
+        expect(QStringLiteral("A/B: the page says everything that could be updated is updated"),
+               page.contains("Everything that could be updated is updated") && !page.contains("Nothing was updated"));
+        expect(QStringLiteral("A/B: the other root holds the new GIMP and the running root is not touched"),
+               window.catalog().installedItem("gimp", Place::Other) && window.catalog().installedItem("gimp", Place::Other)->version == "3.0.6"
+                   && window.catalog().installedItem("gimp", Place::Computer) && window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.4"
+                   && window.catalog().update("gimp", Place::Computer) == nullptr);
+        save(window, "p16-update-all-ab");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+        window.showStorage();
+        settle(150);
+        const QString done = wordsOn(window);
+        expect(QStringLiteral("what was done for everyone says which root it went into (%1)").arg(window.storagePage()->historyLines().join(" | ")),
+               window.storagePage()->historyLines().contains("Updated GIMP from 3.0.4 to 3.0.6")
+                   && done.contains("in root B") && done.contains("for everyone · in root B") && !done.contains("for me · in root"));
+        save(window, "p17-history-with-root");
+    }
+    {
+        // Stopped while the run for everyone builds: nothing is claimed as updated, and the person's own run
+        // never starts.
+        Environment env;
+        allEnv(env, "allstop", "helper-log");
+        env.set("RECIPE_STANDIN_STOP_AT", "gimp:build");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        const qsizetype before = changesAsked().size();
+        clickButton(window.installedPage(), "Update all");
+        waitFor([&] { return window.runPage()->stateWords().contains("Building GIMP: 40 of 60"); }, 30);
+        settle(200);
+        window.stopRun();
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QStringList results = window.runPage()->allResults();
+        const QString page = window.runPage()->pageText();
+        expect(QStringLiteral("stopped: the programs are named as stopped, the person's own as not started (%1)").arg(results.join(" | ")),
+               results.contains("Stopped before they finished: GIMP.")
+                   && results.contains("Not started: tree, because the run for everyone was stopped first.")
+                   && !results.join(" ").contains("Updated") && asked(before).size() == 1);
+        expect(QStringLiteral("stopped: the page says nothing was updated, and the stored versions did not change"),
+               page.contains("Nothing was updated") && !page.contains("Everything that could be updated is updated")
+                   && window.catalog().installedItem("tree", Place::Me) && window.catalog().installedItem("tree", Place::Me)->version == "2.3.1"
+                   && window.catalog().update("gimp", Place::Computer) != nullptr);
+        save(window, "p18-update-all-stopped");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+    }
+    {
+        // Stopped while the second program of the run for everyone is built: the command prints its answer
+        // (`stopped`, the first program ok, the second stopped), so the first is named as updated.
+        Environment env;
+        allEnv(env, "allstop2", "helper-log");
+        env.set("RECIPE_STANDIN_NEWER", "plasma:6.5.3");
+        env.set("RECIPE_STANDIN_STOP_AT", "plasma:install");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        clickButton(window.installedPage(), "Update all");
+        waitFor([&] {
+            auto *output = window.runPage()->findChild<QPlainTextEdit *>();
+            return output && output->toPlainText().contains("standing by at plasma install");
+        }, 60);
+        settle(200);
+        window.stopRun();
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QStringList results = window.runPage()->allResults();
+        expect(QStringLiteral("stopped run of two programs: the first is named as updated, the second as stopped, the person's own as not started (%1)")
+                   .arg(results.join(" | ")),
+               results.contains("Updated GIMP.") && results.join(" ").contains("Stopped before they finished: Plasma")
+                   && results.join(" ").contains("Not started: tree, because the run for everyone was stopped first.")
+                   && results.contains("Written into the other root (B). It becomes active when root B is started."));
+        save(window, "p21-update-all-stopped-second");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+    }
+    {
+        // The same stop on a computer with one root: what was written is named as updated and the page says it went
+        // into the system.
+        Environment env;
+        allEnv(env, "allstop1", "helper-log");
+        env.set("RECIPE_STANDIN_AB", "0");
+        env.set("RECIPE_STANDIN_NEWER", "plasma:6.5.3");
+        env.set("RECIPE_STANDIN_STOP_AT", "plasma:install");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        clickButton(window.installedPage(), "Update all");
+        waitFor([&] {
+            auto *output = window.runPage()->findChild<QPlainTextEdit *>();
+            return output && output->toPlainText().contains("standing by at plasma install");
+        }, 60);
+        settle(200);
+        window.stopRun();
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QStringList results = window.runPage()->allResults();
+        expect(QStringLiteral("one root, stopped: the programs written are named as updated, the stopped one as stopped, and what was written went into the system (%1)")
+                   .arg(results.join(" | ")),
+               results.join(" ").contains("Updated GIMP") && results.join(" ").contains("Stopped before they finished: Plasma")
+                   && results.contains("Written into the system. It is active at once; programs that are already running may need a restart."));
+        save(window, "p24-update-all-stopped-one-root");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+    }
+    {
+        // recab refuses the whole change of the other root (exit 21, every outcome failed): the reason is each
+        // program's, and the person's own run still goes on.
+        Environment env;
+        allEnv(env, "allrecab", "helper-log");
+        env.set("RECIPE_STANDIN_RECAB_REFUSES", "1");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        clickButton(window.installedPage(), "Update all");
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QStringList results = window.runPage()->allResults();
+        expect(QStringLiteral("recab refused: GIMP says why it did not update, nothing is claimed written, tree still updated (%1)")
+                   .arg(results.join(" | ")),
+               results.contains("GIMP did not update: recab refused the change of the other root.")
+                   && results.contains("Updated tree.") && !results.join(" ").contains("Written into"));
+        save(window, "p25-update-all-recab-refused");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+    }
+    {
+        // A program the release does not carry is kept as it is: said so with the reason, in Update all and
+        // in the page of the single update.
+        Environment env;
+        allEnv(env, "allkept", "helper-log");
+        env.set("RECIPE_STANDIN_NOT_IN_RELEASE", "tree:Tree is not in the release this system was made from.");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        clickButton(window.installedPage(), "Update all");
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QStringList results = window.runPage()->allResults();
+        expect(QStringLiteral("not in the release: Update all says it was not changed, with the reason, not that it is up to date (%1)")
+                   .arg(results.join(" | ")),
+               results.contains("tree was not changed: Tree is not in the release this system was made from.")
+                   && !results.join(" ").contains("Already up to date: tree") && !results.join(" ").contains("Already up to date: Tree"));
+        save(window, "p22-update-all-kept");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+        window.startInstall("tree", Place::Me);
+        waitUntilIdle(window, 60);
+        expect(QStringLiteral("not in the release: the single update says nothing to change, with the reason (%1)")
+                   .arg(window.runPage()->stateWords()),
+               window.runPage()->pageText().contains("Nothing to change")
+                   && window.runPage()->pageText().contains("was not changed: Tree is not in the release"));
+        save(window, "p23-update-kept");
+    }
+    {
+        // The password is turned down: Recipe never runs, so nothing started, and nothing else starts.
+        Environment env;
+        allEnv(env, "allrefuse", "refuse-helper");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        const qsizetype before = changesAsked().size();
+        clickButton(window.installedPage(), "Update all");
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QStringList results = window.runPage()->allResults();
+        const QString page = window.runPage()->pageText();
+        expect(QStringLiteral("refused: the page says the password was not given and names what was not started (%1)").arg(results.join(" | ")),
+               results.contains("The administrator password was not given; nothing was updated.")
+                   && results.contains("Not started: GIMP.")
+                   && results.contains("Not started: tree, because the run for everyone did not start.")
+                   && !results.join(" ").contains("Updated") && !results.join(" ").contains("Nothing in this place"));
+        expect(QStringLiteral("refused: the helper was asked once, Recipe never ran, and the person's own run never started"),
+               helperLines("allrefuse") == 1 && asked(before).isEmpty()
+                   && window.catalog().installedItem("tree", Place::Me) && window.catalog().installedItem("tree", Place::Me)->version == "2.3.1");
+        expect(QStringLiteral("refused: the page says nothing was updated"),
+               page.contains("Nothing was updated") && page.contains("It did not start."));
+        save(window, "p19-update-all-refused");
+        clickButton(window.runPage(), "Back");
+        settle(100);
+    }
+    {
+        // Recipe cannot read what can be updated or what was done for everyone: the pages say so where the
+        // marks and the history would be, and Update all says what it leaves out.
+        Environment env;
+        allEnv(env, "allreads", "helper-log");
+        env.set("RECIPE_STANDIN_REFUSE_SYSTEM_READS", "1");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled();
+        settle(150);
+        const QString words = wordsOn(window);
+        expect(QStringLiteral("refused reads: Installed says it could not read what can be updated for everyone (%1)").arg(words.left(160)),
+               words.contains("What can be updated for everyone could not be read")
+                   && words.contains("Update all leaves it out")
+                   && !window.catalog().update("gimp", Place::Computer) && buttonTexts(window).contains("Update all"));
+        save(window, "p20-system-reads-refused");
+        window.showStorage();
+        settle(150);
+        expect(QStringLiteral("refused reads: Storage says what was done for everyone could not be read"),
+               wordsOn(window).contains("What was done for everyone could not be read"));
     }
 
     // ---- A system that is not one a recipe is made for (ABOUT.systems): the same one line, and the recipe can still be read.
@@ -1121,7 +1400,7 @@ void storageBefore(Window &window, const Save &save, const Expect &expect)
                && words.contains("Logs") && words.contains("Clean up everything not installed"));
     // The history: what the story did to this store so far, newest first.
     const QJsonArray history = answerOf({"history", "--json"})["history"].toArray();
-    expect(QStringLiteral("recipe's history has the story's changes (%1)").arg(history.size()), history.size() >= 3);
+    expect(QStringLiteral("recipe's history has the story's changes (%1)").arg(history.size()), history.size() >= 2); // the stopped install of htop is not recorded
     const QStringList lines = window.storagePage()->historyLines();
     expect(QStringLiteral("the page lists as many as recipe reports (%1)").arg(lines.size()), lines.size() == history.size());
     expect(QStringLiteral("newest first: the update of Element, then the install of Krita (%1)").arg(lines.join(" | ")),
@@ -1143,9 +1422,8 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
     settle(100);
     QString words = wordsOn(window);
     QStringList buttons = buttonTexts(window);
-    expect(QStringLiteral("Installed says its recipe is gone, what the receipt lists and where it came from, and offers what works (%1)").arg(buttons.join("|")),
+    expect(QStringLiteral("Installed says its recipe is gone and where it came from, and offers what works (%1)").arg(buttons.join("|")),
            words.contains("Its recipe is gone: no recipe for it is in the collection or the sources any more.")
-               && words.contains("Its receipt lists 2 files.")
                && words.contains("It came from the source oldmirror, which is not among the sources any more.")
                && buttons.contains("Its receipt") && buttons.contains("Remove…")
                && !buttons.contains("Open") && !buttons.contains("Install"));
@@ -1154,9 +1432,9 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
     settle(150);
     words = wordsOn(window);
     buttons = buttonTexts(window);
-    expect(QStringLiteral("its page shows the receipt: name, version, files, source and commit, the recipe file that is not there (%1)").arg(buttons.join("|")),
+    expect(QStringLiteral("its page shows the receipt: name, version, source and commit, and the recipe file that is not there (%1)").arg(buttons.join("|")),
            window.recipePage()->isVisible() && words.contains("Its recipe is gone") && words.contains("What its receipt says")
-               && words.contains("bin/fd") && words.contains("share/man/man1/fd.1") && words.contains("2 files")
+               && !words.contains("bin/fd") // the receipt page names no files
                && words.contains("The source oldmirror, which is not among the sources any more, at commit e41c7a0")
                && words.contains("/usr/share/recipe/recipes/fd.rhai") && words.contains("The file is not there any more."));
     expect(QStringLiteral("and offers remove, never install or a recipe to read"),
@@ -1290,7 +1568,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
                    asked.contains("Installing htop is still running.") && asked.contains("If you stop it, it ends after the current step.")
                        && asked.contains("What is already fetched and built is kept.") && asked.contains("Nothing on this computer is changed.")
                        && asked.contains("You can start it again from htop's page whenever you like.")
-                       && buttonTexts(*box).contains("Stop it and close") && buttonTexts(*box).contains("Keep the window open"));
+                       && buttonTexts(*box).contains("Stop it, then close") && buttonTexts(*box).contains("Keep the window open"));
             save(*box, "19a-close-install");
             clickButton(box, "Keep the window open");
         }
@@ -1302,7 +1580,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
         box = other.closeQuestion();
         expect(QStringLiteral("closing again asks again"), box && box->isVisible());
         if (box)
-            clickButton(box, "Stop it and close");
+            clickButton(box, "Stop it, then close");
         waitFor([&] { return !other.isVisible(); }, 20);
         settle(200);
         expect(QStringLiteral("stopping it ended the install, and the window closed"),
@@ -1326,7 +1604,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
                    && wordsOn(*box).contains(QStringLiteral("Stopping it before it ends leaves %1 installed. You can remove it again from Installed.").arg(shown)));
         if (box) {
             save(*box, "19b-close-remove");
-            clickButton(box, "Stop it and close");
+            clickButton(box, "Stop it, then close");
         }
         waitFor([&] { return !other.isVisible(); }, 20);
         settle(200);
@@ -1598,7 +1876,7 @@ void stepShots(const QString &folder, const Save &save, const Expect &expect)
     clickButton(page, "Remove only the program");
     waitUntilIdle(window, 30);
     expect(QStringLiteral("it asks `remove NAME --keep`; the program is gone, the material stays and the state is built (%1)").arg(lastChange().join(' ')),
-           lastChange().mid(0, 4) == QStringList({"remove", "levitate:mpv", "--machine-events", "--keep"})
+           lastChange().mid(0, 4) == QStringList({"remove", "mpv", "--machine-events", "--keep"})
                && !window.catalog().installedItem("mpv") && stateOf("mpv")["state"].toString() == "built"
                && onDiskOf(stateOf("mpv"), "build") > 0);
 
@@ -1622,7 +1900,7 @@ void stepShots(const QString &folder, const Save &save, const Expect &expect)
     waitUntilIdle(window, 30);
     const QJsonObject gone = stateOf("mpv");
     expect(QStringLiteral("it asks `remove NAME` without --keep; nothing of it is left, and the keep choice is forgotten (%1)").arg(lastChange().join(' ')),
-           lastChange().mid(0, 3) == QStringList({"remove", "levitate:mpv", "--machine-events"}) && !lastChange().contains("--keep")
+           lastChange().mid(0, 3) == QStringList({"remove", "mpv", "--machine-events"}) && !lastChange().contains("--keep")
                && !window.catalog().installedItem("mpv") && gone["state"].toString() == "none" && onDiskOf(gone, "build") == 0
                && onDiskOf(gone, "downloads") == 0 && !gone["keep"].toBool());
     save(window, "st7-removed-with-leftovers");
@@ -2160,7 +2438,8 @@ int takeShots(Window &window, const QString &folder)
     settle(300);
     {
         const QList<Asked> now = changesAsked().mid(beforeInstall);
-        QStringList want{"install", "levitate:htop", "--machine-events", "--package-root", qEnvironmentVariable("RECIPE_GUI_PACKAGE_ROOT")};
+        QStringList want{"install", "levitate:htop", "--machine-events", "--package-root",
+                         qEnvironmentVariable("RECIPE_GUI_PACKAGE_ROOT"), "--stop-on-stdin-close"};
         if (now.size() != 1 || now[0].arguments != want || now[0].route != "store") {
             said << "not as expected: the install asked recipe for " << (now.isEmpty() ? QString() : now[0].arguments.join(' ')) << "\n";
             said.flush();

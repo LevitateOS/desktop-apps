@@ -277,8 +277,8 @@ static void readUpdates(const QJsonObject &updates, Catalog &fresh, Place place)
             item = &fresh.updates.last();
             item->sameVersion = o["reason"].toString() == QLatin1String("recipe");
         }
-        // Null: nothing was recorded when the installed version was installed.
-        item->changesKnown = o["changes"].isArray();
+        // `changes_known` is false when nothing was recorded when the installed version was installed.
+        item->changesKnown = o["changes_known"].toBool();
         for (const QJsonValue &change : o["changes"].toArray()) {
             const QJsonObject c = change.toObject();
             item->changes << Change{c["field"].toString(), c["before"].toString(), c["after"].toString(),
@@ -311,7 +311,8 @@ static void readStorage(const QJsonObject &storage, Catalog &fresh, Place place)
 }
 
 // What `recipe history --json` answers: `{"schema_version": 1, "history": [...]}`,
-// each entry `at`, `what`, `package`, `from`, `to`, `source`, newest first
+// each entry `at`, `what`, `package`, `from`, `to`, `source` (and `root` for what was done for everyone:
+// the slot's name on an A/B computer, else the root's path), newest first
 // (tools/recipe src/packages/history.rs `HistoryEntry`).
 static void readHistory(const QJsonObject &answer, Catalog &fresh, Place place)
 {
@@ -320,7 +321,7 @@ static void readHistory(const QJsonObject &answer, Catalog &fresh, Place place)
     for (const QJsonValue &value : answer["history"].toArray()) {
         const QJsonObject o = value.toObject();
         store.history << HistoryEntry{o["at"].toInteger(), o["what"].toString(), o["package"].toString(),
-                                      o["from"].toString(), o["to"].toString(), o["source"].toString()};
+                                      o["from"].toString(), o["to"].toString(), o["source"].toString(), o["root"].toString()};
     }
 }
 

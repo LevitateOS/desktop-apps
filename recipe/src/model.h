@@ -193,6 +193,7 @@ struct HistoryEntry {
     qint64 at = 0; // seconds since 1970
     QString what;  // install, update, remove
     QString package, from, to, source;
+    QString root; // only what was done for everyone: the A/B root's name, or the root's path
 };
 
 // One kind of what Recipe holds on disk (`recipe storage --json` `kinds`): installed, downloaded,
