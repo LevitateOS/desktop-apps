@@ -125,6 +125,8 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
     s.installedSerial = qint64(installed["serial"].toDouble());
     s.checkedAt = QDateTime::fromString(o["checked_at"].toString(), Qt::ISODate);
     s.automatic = o["automatic"].toBool(true);
+    s.supportEnd = o["support_end"].toString();
+    s.supportState = o["support_state"].toString();
     const QJsonValue interrupted = o["interrupted"];
     if (interrupted.isObject()) {
         s.interruptedVersion = interrupted.toObject()["version"].toString();
@@ -417,6 +419,15 @@ void ReleaseCard::draw()
         warning->setOpenExternalLinks(true);
         warning->setTextInteractionFlags(Qt::TextBrowserInteraction);
         inside->addWidget(warning);
+    }
+    if (s.supportState == QLatin1String("ending") || s.supportState == QLatin1String("ended")) {
+        const bool ended = s.supportState == QLatin1String("ended");
+        inside->addWidget(strong(ended ? tr("Support for this release line has ended")
+                                         : tr("Support for this release line is ending")));
+        inside->addWidget(dim(text(ended
+                                       ? tr("Support ended on %1. Update to the latest release to stay supported.").arg(s.supportEnd)
+                                       : tr("Support ends on %1. Update to the latest release to stay supported.").arg(s.supportEnd),
+                                   true)));
     }
     // The person turned the daily check off (`check = off` in /etc/recupdate.conf). The
     // button still asks now; what is gone is the system asking by itself.

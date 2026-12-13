@@ -58,6 +58,11 @@ struct ReleaseState {
     // the channel is fresh. A channel that downloaded and was refused
     // (`channel.error`) is a Failed answer instead.
     QString staleMessage;
+    // The support end of this release line (`support_end`/`support_state` in
+    // the answer): "ending" (30 days or less left) or "ended" draws a
+    // warning beside the stale-channel one. Empty when the variant declares
+    // no support end, or the answer predates the fields.
+    QString supportEnd, supportState;
 
     // "LevitateOS 1.0"; "release 1.0" when the system is not named.
     QString installedWords() const;
