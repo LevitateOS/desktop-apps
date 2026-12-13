@@ -14,7 +14,9 @@ only "Copy for agent" on a failure.
   second boot entry."
 - **Check for updates** runs `recupdate check --json` (kit `release.*`): checking, up to date, "Release 1.1
   is available" with its date, download size and a link to what is new, or the failure with "Copy for
-  agent". What the daily check wrote is read at start. With `check = off` in `/etc/recupdate.conf` the card
+  agent". A release that is only partly installed (`available.unfinished` names the programs an update from 1.0
+  leaves for a second one) says "Release 1.1 is partly installed", which programs still have to be updated,
+  and **Finish the update**, which asks first and runs the same `recupdate apply`. What the daily check wrote is read at start. With `check = off` in `/etc/recupdate.conf` the card
   adds "Automatic checks are off" with the line that turns it back on, and the old file's release is
   said to have been found by the automatic check before it was turned off; the button still asks.
 - **Install <version>** asks first (the Before page): the release is downloaded and checked before any file

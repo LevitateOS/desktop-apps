@@ -7,7 +7,9 @@
 //    `recupdate check --json` (no privileges) and replaces it.
 //  - `ReleaseCard` shows the answer: checking, up to date, a newer release
 //    (version, date, download size, link to the notes), or the failure with
-//    "Copy for agent". The app that can install adds one button to it. A stale
+//    "Copy for agent". The app that can install adds one button to it. The
+//    installed release that is only partly installed shows the same way, as
+//    "partly installed", and the button finishes it. A stale
 //    channel (not re-signed before its expiry, or older than one seen before)
 //    adds a warning with the link that explains it. A daily check the person
 //    turned off (`"automatic": false`) says "Automatic checks are off", with the
@@ -33,9 +35,13 @@ struct ReleaseState {
     QString os;                 // "levitateos"
     QString installedVersion;   // "1.0"
     qint64 installedSerial = 0;
-    // Set when a newer release exists.
+    // Set when a newer release exists, or when the installed one has to be finished.
     QString version, date, notes;
     qint64 serial = 0, downloadBytes = 0;
+    // The programs of the installed release that still have to be updated
+    // (`available.unfinished` in the answer): not empty when the release
+    // named above is the installed one, only partly installed.
+    QStringList unfinished;
     QDateTime checkedAt;        // invalid when the answer did not say
     bool fromFile = false;      // the daily check's answer, not one asked for now
     // The daily check runs (`"automatic"` in the answer). False when the person turned it
@@ -55,6 +61,8 @@ struct ReleaseState {
 
     // "LevitateOS 1.0"; "release 1.0" when the system is not named.
     QString installedWords() const;
+    // "These programs still have to be updated: desktop-libs, plasma and 3 more."
+    QString unfinishedWords() const;
 };
 
 class ReleaseCheck : public QObject {
@@ -75,6 +83,9 @@ public:
     // unless something newer is already known. Called at start, on F5 and when
     // the window comes back. `fileRead()` follows every time, whatever was found.
     void readFile();
+    // After an install: the answer known until now is not true any more, so the
+    // next `readFile()` is believed whatever its date.
+    void forget() { state_ = cached_ = ReleaseState(); }
     // The release this system runs, as the release file says it (empty version: unknown).
     const ReleaseState &installed() const { return installed_; }
     // What "Copy for agent" copies for a failed check.
@@ -113,7 +124,8 @@ public:
 
     // A button shown while a newer release is there (the app that installs puts
     // "Install 1.1 into the other root" on it); `words` containing %1 get the
-    // version. Empty `words` is no button.
+    // version. A release that is only partly installed has "Finish the update"
+    // on it. Empty `words` is no button.
     void setAction(const QString &words);
     // A plain line under the release, shown with it ("Installed from the Recab app.").
     void setNote(const QString &words);

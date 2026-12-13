@@ -31,6 +31,10 @@ qt_add_executable(updater-gui
     ../kit/windowsize.cpp
 )
 target_include_directories(updater-gui PRIVATE ../kit)
+# An update can give a system this program before its newer Qt (docs/release-engineering.md,
+# section 6, "Updating from 1.0 takes two steps"). Without Qt's version mark it starts with the
+# older one; so it calls nothing that is newer than the find_package version above.
+target_compile_definitions(updater-gui PRIVATE QT_NO_VERSION_TAGGING)
 target_compile_options(updater-gui PRIVATE -Wall -Wextra)
 target_link_libraries(updater-gui PRIVATE Qt6::Widgets Qt6::Svg)
 

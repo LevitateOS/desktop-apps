@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
@@ -70,6 +71,15 @@ QString ReleaseState::installedWords() const
         return QObject::tr("an unknown release");
     return name.isEmpty() ? QObject::tr("release %1").arg(installedVersion)
                           : QObject::tr("%1 %2").arg(name, installedVersion);
+}
+
+QString ReleaseState::unfinishedWords() const
+{
+    const int shown = unfinished.size() > 6 ? 5 : int(unfinished.size());
+    const QString names = unfinished.mid(0, shown).join(QStringLiteral(", "));
+    const int more = int(unfinished.size()) - shown;
+    return more > 0 ? QObject::tr("These programs still have to be updated: %1 and %2 more.").arg(names).arg(more)
+                    : QObject::tr("These programs still have to be updated: %1.").arg(names);
 }
 
 // ---------------------------------------------------------------- Check
@@ -139,6 +149,8 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
         s.date = a["date"].toString();
         s.notes = a["notes"].toString();
         s.downloadBytes = qint64(a["download_bytes"].toDouble());
+        for (const QJsonValue &name : a["unfinished"].toArray())
+            s.unfinished << name.toString();
     } else {
         s.kind = ReleaseState::UpToDate;
     }
@@ -226,11 +238,14 @@ void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &r
     if (!availableJson.isEmpty() && problem.isEmpty()) { // a damaged or unfinished file says nothing; the person can check
         file.fromFile = true;
         // A release the system runs already is not news: the file may be older than the last update.
-        if (file.kind == ReleaseState::Available && installed_.installedSerial > 0 && file.serial <= installed_.installedSerial) {
+        // One that is only partly installed is.
+        const bool partly = !file.unfinished.isEmpty() && file.serial == installed_.installedSerial;
+        if (file.kind == ReleaseState::Available && installed_.installedSerial > 0 && file.serial <= installed_.installedSerial && !partly) {
             file.kind = ReleaseState::UpToDate;
             file.version.clear();
             file.date.clear();
             file.notes.clear();
+            file.unfinished.clear();
             file.serial = file.downloadBytes = 0;
             file.installedVersion = installed_.installedVersion;
             file.installedSerial = installed_.installedSerial;
@@ -341,9 +356,14 @@ void ReleaseCard::draw()
         inside->addWidget(text(tr("This system runs %1, the newest release.").arg(s.installedWords()), true));
         break;
     case ReleaseState::Available: {
-        inside->addWidget(strong(tr("Release %1 is available").arg(s.version)));
+        const bool partly = !s.unfinished.isEmpty();
+        inside->addWidget(strong(partly ? tr("Release %1 is partly installed").arg(s.version)
+                                        : tr("Release %1 is available").arg(s.version)));
         QStringList facts;
-        facts << tr("This system runs %1.").arg(s.installedWords());
+        if (partly)
+            facts << tr("The system itself is updated.") << s.unfinishedWords();
+        else
+            facts << tr("This system runs %1.").arg(s.installedWords());
         if (!s.date.isEmpty())
             facts << tr("Released %1.").arg(dayWords(s.date));
         if (s.downloadBytes > 0)
@@ -378,7 +398,9 @@ void ReleaseCard::draw()
         // person turned the automatic check off, the file's release was still found by that
         // check, before the switch: say so rather than hide it.
         const ReleaseState &cached = model_->cached();
-        if (cached.kind == ReleaseState::Available) {
+        if (cached.kind == ReleaseState::Available && !cached.unfinished.isEmpty()) {
+            inside->addWidget(text(tr("Release %1 is partly installed. %2").arg(cached.version, cached.unfinishedWords()), true));
+        } else if (cached.kind == ReleaseState::Available) {
             const QString at = cached.checkedAt.isValid() ? tr(" on %1").arg(whenWords(cached.checkedAt)) : QString();
             inside->addWidget(dim(text(cached.automatic
                                            ? tr("The automatic check%1 found release %2.").arg(at, cached.version)
@@ -420,7 +442,9 @@ void ReleaseCard::draw()
     connect(check_, &QPushButton::clicked, model_, &ReleaseCheck::check);
     buttons->addWidget(check_);
     if (s.kind == ReleaseState::Available && !actionWords_.isEmpty() && !installedHere) {
-        action_ = new QPushButton(actionWords_.contains(QLatin1String("%1")) ? actionWords_.arg(s.version) : actionWords_);
+        action_ = new QPushButton(!s.unfinished.isEmpty()                        ? tr("Finish the update")
+                                  : actionWords_.contains(QLatin1String("%1")) ? actionWords_.arg(s.version)
+                                                                               : actionWords_);
         action_->setDefault(true);
         action_->setEnabled(!busy_);
         connect(action_, &QPushButton::clicked, this, &ReleaseCard::actionClicked);

@@ -66,6 +66,9 @@ download size, link to what is new) or the failure with "Copy for agent". With `
 `/etc/recupdate.conf` the card adds "Automatic checks are off" with the line that turns it back on,
 and the old file's release is said to have been found by the automatic check before it was turned
 off; the button still asks.
+When the release this computer runs is only partly installed (`available.unfinished` names the programs an
+update from 1.0 leaves for a second one), it says "Release 1.1 is partly installed", which programs still
+have to be updated, and **Finish the update**, which runs the same `recab update` as below.
 When a release is available there is "Install <version> into the other root". It asks first (the Before page: the
 other root is overwritten with a copy of the booted root and the release is installed into it,
 nothing on the booted root changes, the other root starts at the next boot once, and if it does not

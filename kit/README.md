@@ -132,7 +132,9 @@ connect(before_, &BeforePage::linkClicked, ...);
 `ReleaseCheck` runs `recupdate check --json` (`RECUPDATE_BIN`) as the person; `readFile()` reads, in a
 thread of its own, `RECUPDATE_STATE_DIR/available.json` (the daily check's answer, shown without
 network) and `RECUPDATE_RELEASE_FILE` (the installed release) and emits `fileRead()`. `ReleaseCard` shows
-the answer and takes one action button for the app that installs (`setAction("Install %1 ...")`). The
+the answer and takes one action button for the app that installs (`setAction("Install %1 ...")`); when
+`available.unfinished` names programs, the installed release is only partly installed: the card names them
+and the button is "Finish the update". The
 frame has the button and the page for Recipe and Recdirstat (`Frame::showRelease`); an app's F5 handler
 calls `Frame::refreshRelease()`. `releaseInstaller()` says which app installs (`LEVITATE_AB`, else whether recab's root
 marker `/usr/lib/recab/immutable` or its record `/var/lib/recab/installation.json` exists; never

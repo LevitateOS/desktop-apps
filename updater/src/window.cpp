@@ -48,8 +48,9 @@ Window::Window(QWidget *parent)
             QSettings(QStringLiteral("LevitateOS"), QStringLiteral("updater")).setValue("installed", true);
             if (restartNeeded)
                 restartFor_ = version;
+            updates_->forget();
         }
-        // The answer of a check made before the install is not true any more.
+        // recupdate brought its file up to date at the end of the install.
         updates_->readFile();
     });
     connect(before_, &BeforePage::cancelled, this, [this] {
@@ -137,15 +138,20 @@ void Window::install(bool askFirst)
     if (installing_ || release.kind != ReleaseState::Available)
         return;
     const QString version = release.version;
-    const QString first = release.downloadBytes > 0
+    const bool partly = !release.unfinished.isEmpty();
+    const QString first = partly ? tr("The system itself is release %1 already. %2 What is missing is downloaded and checked before "
+                                      "any file changes.")
+                                       .arg(version, release.unfinishedWords())
+                          : release.downloadBytes > 0
                               ? tr("Release %1 is downloaded (%2) and checked before any file changes.").arg(version, bytesText(release.downloadBytes))
                               : tr("Release %1 is downloaded and checked before any file changes.").arg(version);
     if (!askFirst) {
-        applyNow(version, false);
+        applyNow(version, partly);
         return;
     }
-    ask(installContent(tr("Install release %1?").arg(version), tr("Install %1").arg(version), first),
-        [this, version] { applyNow(version, false); });
+    ask(installContent(partly ? tr("Finish installing release %1?").arg(version) : tr("Install release %1?").arg(version),
+                       partly ? tr("Finish the update") : tr("Install %1").arg(version), first),
+        [this, version, partly] { applyNow(version, partly); });
 }
 
 void Window::finishInterrupted(bool askFirst)

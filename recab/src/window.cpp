@@ -603,6 +603,7 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
         return;
     }
     const ReleaseState &release = updates_->state();
+    const bool partly = release.kind == ReleaseState::Available && release.version == version && !release.unfinished.isEmpty();
     BeforePage::Content c;
     c.happensTitle = tr("What happens");
     if (discardChanges) {
@@ -614,8 +615,12 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
         c.title = tr("Reinstall release %1 into the other root?").arg(version);
         c.happens << tr("This computer already runs release %1. It is downloaded, checked and installed again.").arg(version);
     } else {
-        c.title = tr("Install release %1 into the other root?").arg(version);
-        if (release.kind == ReleaseState::Available && release.version == version && release.downloadBytes > 0)
+        c.title = partly ? tr("Finish installing release %1?").arg(version)
+                         : tr("Install release %1 into the other root?").arg(version);
+        if (partly)
+            c.happens << tr("The system itself is release %1 already. %2 What is missing is downloaded and checked.")
+                             .arg(version, release.unfinishedWords());
+        else if (release.kind == ReleaseState::Available && release.version == version && release.downloadBytes > 0)
             c.happens << tr("Release %1 is downloaded (%2) and checked.").arg(version, bytesText(release.downloadBytes));
         else
             c.happens << tr("Release %1 is downloaded and checked.").arg(version);
@@ -643,6 +648,7 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
     c.table = {{tr("Command"), client_.commandWords(RecabClient::updateArguments(reinstall, discardChanges))}};
     c.go = discardChanges ? tr("Discard the changes and install %1").arg(version)
            : reinstall    ? tr("Reinstall release %1").arg(version)
+           : partly       ? tr("Finish the update")
                           : tr("Install release %1").arg(version);
     askBefore(c, go);
 }

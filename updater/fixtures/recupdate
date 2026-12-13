@@ -17,6 +17,7 @@ Nothing is downloaded, verified or written. RECUPDATE_STANDIN_SCENARIO:
 
   available      serial 4 named by the channel, and installed serial 3 from the
                  release file (the default)
+  partly         the installed release is only partly installed
   up-to-date     nothing is available
   interrupted    as available, and an earlier apply of it did not finish
   channel-error  the channel could not be verified
@@ -41,7 +42,8 @@ STEPS = 5
 
 INSTALLED = {"os": "levitateos", "version": "1.0", "serial": 3, "date": "2026-11-01"}
 AVAILABLE = {"version": "1.1", "serial": 4, "date": "2026-12-01",
-             "notes": "https://levitateos.org/notes/1.1", "download_bytes": 913407001}
+             "notes": "https://levitateos.org/notes/1.1", "download_bytes": 913407001,
+             "unfinished": []}
 
 
 def installed():
@@ -80,6 +82,9 @@ def report():
     }
     if SCENARIO in ("available", "interrupted", "apply-fails", "apply-stops"):
         answer["available"] = dict(AVAILABLE)
+    if SCENARIO == "partly":
+        answer["available"] = dict(AVAILABLE, version=now["version"], serial=now["serial"],
+                                   download_bytes=0, unfinished=["desktop-libs", "polkit"])
     if SCENARIO == "interrupted":
         answer["interrupted"] = {"version": AVAILABLE["version"], "serial": AVAILABLE["serial"]}
     if SCENARIO == "channel-error":
@@ -113,8 +118,9 @@ def apply(args):
                "serial": installed()["serial"]})
         return 0
 
-    version = AVAILABLE["version"]
-    serial = AVAILABLE["serial"]
+    named = installed() if SCENARIO == "partly" else AVAILABLE
+    version = named["version"]
+    serial = named["serial"]
     steps = [
         (1, "Downloading and checking the release"),
         (2, "Recording the update before changing anything"),

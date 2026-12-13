@@ -176,13 +176,12 @@ void Run::drainOut()
 // Every complete line in `pending` is an event or a line of output.
 void Run::lines(QByteArray &pending)
 {
-    // Walk with a cursor and drop the consumed prefix once (removing per
-    // line made a chunk of N lines cost O(N^2) in memmoves).
-    int start = 0;
+    // A line leaves `pending` before it is told: what listens may open a
+    // dialog, and its event loop reads on into `pending` here again.
     int end;
-    while ((end = pending.indexOf('\n', start)) >= 0) {
-        const QByteArray line = pending.mid(start, end - start);
-        start = end + 1;
+    while ((end = pending.indexOf('\n')) >= 0) {
+        const QByteArray line = pending.left(end);
+        pending.remove(0, end + 1);
         const QJsonObject object = line.startsWith('{') ? QJsonDocument::fromJson(line).object() : QJsonObject();
         if (object.isEmpty()) {
             // `recipe` colours its lines even into a pipe.
@@ -229,5 +228,4 @@ void Run::lines(QByteArray &pending)
         else
             emit event(object);
     }
-    pending.remove(0, start);
 }
