@@ -298,6 +298,17 @@ void RootsPage::otherSection(QVBoxLayout *column, const Status &s)
         column->addWidget(dim(text(tr("Root %1: %2").arg(s.other, note), true)));
 }
 
+// The reason as a sentence: a full stop only where it does not end in one
+// already (also not inside a closing parenthesis: "(see above.)").
+static QString sentence(const QString &reason)
+{
+    const QString trimmed = reason.trimmed();
+    if (trimmed.isEmpty() || trimmed.endsWith(QLatin1Char('.')) || trimmed.endsWith(QLatin1Char('!'))
+        || trimmed.endsWith(QLatin1Char('?')) || trimmed.endsWith(QLatin1String(".)")))
+        return trimmed;
+    return trimmed + QLatin1Char('.');
+}
+
 void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
 {
     column->addSpacing(6);
@@ -310,7 +321,7 @@ void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
                                true));
     else if (s.settings == QLatin1String("locked"))
         column->addWidget(text((s.settingsReason.isEmpty() ? tr("Locked: they cannot be changed at this boot.")
-                                                           : tr("Locked: %1.").arg(s.settingsReason))
+                                                           : tr("Locked: %1").arg(sentence(s.settingsReason)))
                                + tr(" The users and passwords you created are not here: this boot uses the accounts the root shipped with."),
                                true));
     else

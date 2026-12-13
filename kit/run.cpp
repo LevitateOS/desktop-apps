@@ -46,8 +46,9 @@ Run::~Run()
     // (without Qt's warning), bounded so the window never hangs on close: the
     // closed standard input stops a privileged command at its next safe point,
     // while the person's own command is signalled. When it still runs after
-    // the wait, its QProcess is left (never deleted while running, which would
-    // block); the root command sees the closed pipe and ends on its own.
+    // the wait, its QProcess is let go (never deleted while running, which would
+    // block; see letGo()); the root command sees the closed pipe and ends on
+    // its own.
     if (!process_)
         return;
     QObject::disconnect(process_, nullptr, this, nullptr);
@@ -62,12 +63,22 @@ Run::~Run()
             process_->kill();
     }
     process_->waitForFinished(2000);
-    if (process_->state() != QProcess::NotRunning) {
-        // Leaked on purpose: see above. It ends with the app.
-        process_->setParent(nullptr);
-        process_->disconnect();
-        process_ = nullptr;
-    }
+    if (process_->state() != QProcess::NotRunning)
+        letGo();
+}
+
+// Lets go of a QProcess that still runs, so that nothing here depends on it
+// any more: no signal reaches this object, and the process is no child of it.
+// It is never deleted while running (that blocks); it deletes itself once it
+// has ended, or ends with the app.
+void Run::letGo()
+{
+    QProcess *process = process_;
+    process_ = nullptr;
+    QObject::disconnect(process, nullptr, this, nullptr);
+    process->setParent(nullptr);
+    process->disconnect();
+    QObject::connect(process, &QProcess::finished, process, &QObject::deleteLater);
 }
 
 QString Run::problem() const
@@ -112,20 +123,48 @@ void Run::stop()
 void Run::onTimeout()
 {
     timedOut_ = true;
-    if (!failure_.contains("reason"))
+    if (!failure_.contains("reason")) {
         failure_["reason"] = timedOutText_.isEmpty()
                                  ? tr("It gave no answer in %1 seconds.").arg(timeLimit_)
                                  : timedOutText_;
+        timeoutReason_ = true;
+    }
     stop();
-    // The person's own read (a time limit is only set on those) that does not
-    // answer to SIGTERM is killed.
+    // A command that does not answer to SIGTERM is killed after 5 s. When even
+    // that does not end it after 3 s more, it is a root command behind pkexec:
+    // once the password is accepted the process is root's, so our terminate()
+    // and kill() fail with EPERM, and one that does not watch its standard
+    // input never ends by itself. The run gives up on it then (giveUp()).
     killTimer_ = new QTimer(this);
     killTimer_->setSingleShot(true);
     connect(killTimer_, &QTimer::timeout, this, [this] {
-        if (process_ && process_->state() != QProcess::NotRunning)
-            process_->kill();
+        if (!running())
+            return;
+        if (killed_) {
+            giveUp();
+            return;
+        }
+        killed_ = true;
+        process_->kill();
+        killTimer_->start(3000);
     });
     killTimer_->start(5000);
+}
+
+// Ends the run as failed while its process still runs: the process could not
+// be ended from here. It may still be running and finish later; that is not
+// heard any more.
+void Run::giveUp()
+{
+    if (!running())
+        return;
+    if (killTimer_)
+        killTimer_->stop();
+    letGo();
+    stopped_ = false;
+    exitCode_ = -1;
+    // Last: what listens may delete this object (deleteLater or even at once).
+    emit finished(false);
 }
 
 void Run::onFinished(int code, int status)
@@ -143,6 +182,15 @@ void Run::onFinished(int code, int status)
     }
     exitCode_ = status == 0 ? code : -1;
     const bool ok = status == 0 && code == 0;
+    if (killTimer_)
+        killTimer_->stop();
+    if (ok) {
+        // It finished after the time limit fired, before it was given up on:
+        // a success, as it stands.
+        timedOut_ = false;
+        if (timeoutReason_)
+            failure_.remove("reason");
+    }
     if (stopping_ && !ok) {
         // "Stopped" only when the exit carries the stopped class: recipe's
         // `cancelled` failure, recab's and recupdate's `stopped` class or

@@ -31,8 +31,10 @@ Run *RecabClient::read(bool root)
 {
     const QStringList arguments{"status", "--json"};
     Run *run = root ? asRoot(program_, arguments) : new Run(program_, arguments, this);
-    // Bounded, so a hung status cannot wedge the window forever. Through
-    // pkexec the limit also covers the password prompt, so it is generous.
+    // Bounded, so a hung status cannot wedge the window forever: after the
+    // limit the Run ends as failed even when a root process cannot be
+    // signalled. Through pkexec the limit also covers the password prompt, so
+    // it is generous. A read, so the default text (it gave no answer) is true.
     run->setTimeLimit(root ? 300 : 60);
     return run;
 }
@@ -92,14 +94,24 @@ QStringList RecabClient::bootOtherArguments(bool cancel, bool unchecked)
 Run *RecabClient::bootOther(bool cancel, bool unchecked)
 {
     Run *run = asRoot(program_, bootOtherArguments(cancel, unchecked) + QStringList{"--json"});
-    run->setTimeLimit(300);
+    // Through pkexec the process is root's once the password is accepted: it
+    // cannot be signalled from here, so after the limit the Run gives up on it
+    // while it may still run. The text must not claim that nothing changed.
+    run->setTimeLimit(300, tr("`recab %1` gave no answer in 300 seconds. It may still be running and may "
+                              "finish. Refresh to see the current state before you try again.")
+                               .arg(QStringLiteral("boot-other")));
     return run;
 }
 
 Run *RecabClient::keep()
 {
     Run *run = asRoot(program_, {"keep"});
-    run->setTimeLimit(300);
+    // Through pkexec the process is root's once the password is accepted: it
+    // cannot be signalled from here, so after the limit the Run gives up on it
+    // while it may still run. The text must not claim that nothing changed.
+    run->setTimeLimit(300, tr("`recab %1` gave no answer in 300 seconds. It may still be running and may "
+                              "finish. Refresh to see the current state before you try again.")
+                               .arg(QStringLiteral("keep")));
     return run;
 }
 
@@ -111,14 +123,24 @@ Run *RecabClient::update(bool reinstall, bool discardChanges)
 Run *RecabClient::settingsReset(const QString &path)
 {
     Run *run = asRoot(program_, {"settings", "reset", path});
-    run->setTimeLimit(300);
+    // Through pkexec the process is root's once the password is accepted: it
+    // cannot be signalled from here, so after the limit the Run gives up on it
+    // while it may still run. The text must not claim that nothing changed.
+    run->setTimeLimit(300, tr("`recab %1` gave no answer in 300 seconds. It may still be running and may "
+                              "finish. Refresh to see the current state before you try again.")
+                               .arg(QStringLiteral("settings reset")));
     return run;
 }
 
 Run *RecabClient::settingsRestore(const QString &name)
 {
     Run *run = asRoot(program_, {"settings", "restore", name, "--yes"});
-    run->setTimeLimit(300);
+    // Through pkexec the process is root's once the password is accepted: it
+    // cannot be signalled from here, so after the limit the Run gives up on it
+    // while it may still run. The text must not claim that nothing changed.
+    run->setTimeLimit(300, tr("`recab %1` gave no answer in 300 seconds. It may still be running and may "
+                              "finish. Refresh to see the current state before you try again.")
+                               .arg(QStringLiteral("settings restore")));
     return run;
 }
 

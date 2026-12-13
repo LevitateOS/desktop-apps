@@ -222,6 +222,7 @@ void Window::work(Run *run, const QString &title, const QString &subtitle,
         run_ = nullptr;
         lastExit_ = run->exitCode();
         lastStopped_ = run->stopped();
+        lastTimedOut_ = run->timedOut();
         const QString said = ok ? QString::fromUtf8(run->answer()).trimmed() : run->problem();
         run->deleteLater();
         then(ok, said);
@@ -382,6 +383,11 @@ void Window::pickOther(bool unchecked)
                  return;
              }
              const QString reason = said.isEmpty() ? tr("recab stopped without saying why.") : said;
+             if (lastTimedOut_) {
+                 // No answer: the command may still finish, so no offer that would repeat it.
+                 output_->failed(failedHeading(QString()), reason);
+                 return;
+             }
              if (lastExit_ == 20) {
                  // The firmware variables cannot be changed here: recab's words say how to pick it in the boot menu.
                  output_->failed(tr("Root %1 cannot be picked from here").arg(other), reason);
@@ -396,7 +402,7 @@ void Window::pickOther(bool unchecked)
                      connect(b, &QPushButton::clicked, this, [this] { copyOther(true); });
                  return;
              }
-             output_->failed(tr("It stopped"), reason);
+             output_->failed(failedHeading(tr("It stopped")), reason);
          });
 }
 
@@ -412,7 +418,7 @@ void Window::keepRoot(bool askFirst)
                      output_->succeeded(said.isEmpty() ? tr("Root %1 is now the boot default.").arg(booted) : said);
                      note_ = tr("Root %1 is kept: it is the boot default.").arg(booted);
                  } else {
-                     output_->failed(tr("Root %1 was not kept").arg(booted),
+                     output_->failed(failedHeading(tr("Root %1 was not kept").arg(booted)),
                                      said.isEmpty() ? tr("recab stopped without saying why.") : said);
                  }
              });
@@ -451,7 +457,7 @@ void Window::doNotStartOther()
                  showRoots();
                  note_ = tr("The other root is not picked for the next boot.");
              } else {
-                 output_->failed(tr("It stopped"), said.isEmpty() ? tr("recab stopped without saying why.") : said);
+                 output_->failed(failedHeading(tr("It stopped")), said.isEmpty() ? tr("recab stopped without saying why.") : said);
              }
          });
 }
@@ -653,6 +659,13 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
     askBefore(c, go);
 }
 
+// The heading of a failed command: one that gave no answer in time may still
+// finish, so it is not said to have failed or stopped.
+QString Window::failedHeading(const QString &normal) const
+{
+    return lastTimedOut_ ? tr("recab gave no answer") : normal;
+}
+
 void Window::request(Run *run, const QString &title, const QString &note)
 {
     work(run, title, QString(), [this, note](bool ok, const QString &said) {
@@ -661,7 +674,7 @@ void Window::request(Run *run, const QString &title, const QString &note)
             output_->succeeded(said.isEmpty() ? later : tr("%1\n\n%2").arg(said, later));
             note_ = note;
         } else {
-            output_->failed(tr("It stopped"), said.isEmpty() ? tr("recab stopped without saying why.") : said);
+            output_->failed(failedHeading(tr("It stopped")), said.isEmpty() ? tr("recab stopped without saying why.") : said);
         }
     });
 }

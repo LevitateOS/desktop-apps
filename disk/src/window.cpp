@@ -38,7 +38,7 @@ Window::Window(QWidget *parent)
     , rootHelper_(toolPath("DISK_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , kept_(qEnvironmentVariable("DISK_GUI_KEPT",
                                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/comparison.json"))
-    , lsblk_(qEnvironmentVariable("DISK_GUI_LSBLK", "/usr/bin/lsblk"))
+    , lsblk_(toolPath("DISK_GUI_LSBLK", {"/usr/bin/lsblk", "/bin/lsblk"}))
     , files_(qEnvironmentVariable("DISK_GUI_FILES"))
     , apparent_(qEnvironmentVariable("DISK_GUI_APPARENT") == QLatin1String("1"))
 {

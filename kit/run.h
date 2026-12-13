@@ -42,7 +42,16 @@ public:
     // standard error, as `recipe` and `recab copy` write them.
     void setEventsOnStdout(bool on) { eventsOnStdout_ = on; }
     // Give up after this many seconds: the run is stopped (then killed after
-    // 5 s), and the finished run carries `timedOutText`. 0 (the default) waits
+    // 5 s), and the finished run carries `timedOutText`. When the process is
+    // still there 3 s after the kill (a command run as root through pkexec
+    // cannot be signalled by us, and one that does not watch its standard
+    // input never ends by itself), the run is ended as failed anyway
+    // (`finished(false)`, `timedOut()`), and the process is let go: it may
+    // still be running and finish, which is not heard. A command that changes
+    // something should therefore give a `timedOutText` that says it may still
+    // be running and that the state is to be read again before repeating it.
+    // A command that finishes successfully after the limit, before it is
+    // given up on, is a success (`timedOut()` false). 0 (the default) waits
     // without a limit. Set before `start()`.
     void setTimeLimit(int seconds, const QString &timedOutText = QString())
     {
@@ -92,6 +101,8 @@ private:
     void lines(QByteArray &pending);
     void onFinished(int code, int status);
     void onTimeout();
+    void giveUp();
+    void letGo();
 
     QProcess *process_;
     QByteArray pending_, pendingOut_, input_, answer_;
@@ -105,6 +116,6 @@ private:
     int stopSeconds_ = 0;
     int timeLimit_ = 0;
     QString timedOutText_;
-    bool timedOut_ = false;
+    bool timedOut_ = false, timeoutReason_ = false, killed_ = false;
     QTimer *killTimer_ = nullptr;
 };

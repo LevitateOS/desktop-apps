@@ -111,7 +111,10 @@ private:
     QString installedVersion_, installedNote_; // a release put into the other root, not running yet
     QList<HiddenSetting> hidden_;  // what the last update said hides files its release ships
     int lastExit_ = -1;            // the exit code of the last command run by `work`
+    bool lastTimedOut_ = false;    // it gave no answer in its time limit
     bool lastStopped_ = false;     // it ended carrying the stopped class
+    // The heading for a failed run: `normal`, or the timed-out/stopped wording.
+    QString failedHeading(const QString &normal) const;
     // The update that runs or ran last: its release and flags, and what it said (for the refusal).
     QString updateVersion_;
     bool updateReinstall_ = false;
