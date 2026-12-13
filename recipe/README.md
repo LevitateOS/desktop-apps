@@ -91,9 +91,9 @@ active at once; programs that are already running may need a restart."
 
 Each system package has `name`, `version`, `recipe`, `dependencies` and `sessions`.
 For software in the system the window shows only that: no size, no date,
-no programs and so no Open. It offers
-Update when the collection has another version (the window compares the version
-of the recipe with the one `--system installed` lists), and Remove.
+no programs and so no Open. It offers Update when Recipe says the root a system
+change goes to has another version (`recipe --system updates --json`, brief 7 of
+`tools/recweb/PLAN.md`; a Recipe without it says so on Installed), and Remove.
 
 - **The base.** The entry `{"name": "base", "release": true, "serial": N, ...}` is one
   row for the system itself ("LevitateOS 1.1, the base system"; the name is the
@@ -147,6 +147,17 @@ on the program's page, before the button:
 
 The page gives no download size or disk use: `recipe` reports neither before it
 has run.
+
+**Update all** (Installed) is the same one press for every program that can be
+updated: one run for everyone, then one for the person, shown on one run page
+(`recipe update NAME…`, brief 7 of `tools/recweb/PLAN.md`) that names each
+program and what happened to it when the last run ends. It leaves out, by name,
+the programs whose newer recipe adds or raises what it may use — the line beside
+the button says which, and each is updated from its page — and it includes the
+programs whose changes Recipe does not know, also named beside the button. The
+run for everyone comes first: if its password is turned down, nothing else
+starts. No `--keep`/`--no-keep` is sent, so each program keeps the choice Recipe
+remembers for it.
 
 A recipe that this system cannot run is not offered: one line says why. The cause is
 `ABOUT.libc` (this system's C library cannot run it) or `ABOUT.systems` (it is made
@@ -310,10 +321,12 @@ F5 or Ctrl+R, and when the person comes back to the window after 20 seconds or
 more. That fetches nothing from the network.
 
 A read is `list`, then for each place that has a store `installed`, `updates`,
-`storage` and `history`, and `--system installed --json` for the A/B computer's
-root. `state NAME --json` is read when a program's page needs it. Upstream is never asked
+`storage` and `history`, `--system installed --json`, and — brief 7 of
+`tools/recweb/PLAN.md` — `--system updates --json` and `--system history --json`
+for the root system changes go to. `state NAME --json` is read when a program's page needs it. Upstream is never asked
 by a read: only the "Check for updates" buttons do (`recipe updates --upstream`). When `updates` fails the catalog is not shown and the page says why; when
-`storage` or `history` fails only the sizes or the history are missing.
+`storage` or `history` fails only the sizes or the history are missing, and a Recipe without the
+two `--system` reads leaves the rest of the page and says what it does not know.
 
 ## What it asks of `recipe`
 
@@ -332,6 +345,8 @@ Reads (JSON on stdout, `"schema_version": 1`):
 | `recipe storage --json` | `total_bytes` and the seven `kinds`, each with `bytes`, `removable`, `remove`, `programs`, `path` |
 | `recipe history --json` | `history`, each with `at`, `what`, `package`, `from`, `to`, `source` |
 | `recipe --system installed --json` | on both kinds of computer. A/B: `booted`, `other`, `not_done`; one root: `root`, `packages`. Per package `name`, `version`, `dependencies`, `sessions`; for the base `release` and `serial` |
+| `recipe --system updates --json` | the shape of `updates --json`, for the root system changes go to (brief 7 of `tools/recweb/PLAN.md`): what can be updated for everyone, and `changes` null where nothing was recorded |
+| `recipe --system history --json` | the shape of `history --json`, for that root |
 | `recipe info NAME` | the line `Recipe: PATH`, to find the recipe's file |
 
 Changes, through the root helper unless they are for the person's own store, with
@@ -340,8 +355,10 @@ Changes, through the root helper unless they are for the person's own store, wit
 `cleanup [NAME] [--downloads|--build]`, `cleanup --logs`, `runtime remove`, with `--system` first for
 the ones that change software for everyone (not on the one explicit store a check names); `refresh`;
 `source add`, `source remove`. `--recipes-path` is added when `RECIPE_GUI_RECIPES_PATH` is set.
+Update all sends one `update NAME…` for everyone and one for the person, with no keep option.
 A finished run prints its result (section 8.6: `operation`, `state`, `steps`, `kept`, `freed_bytes`, ...)
-on standard output.
+on standard output; an update of several programs also carries `recipes`, one entry per program with
+its `status` (`updated` or `failed`), `from`, `to` and `error`.
 
 The events the run page reads, one JSON object per line on stderr; any other line
 is shown as output: `plan` (recipes and their steps), `step` (`recipe`, `step`, `status`:
@@ -392,7 +409,9 @@ Needs the Qt 6 base and SVG development files (`qt6-qtbase-devel`,
 from `fixtures/catalog.json` and a state folder (`RECIPE_STANDIN_STATE`). It
 downloads and installs nothing. It speaks section 8 of the recipe format and the commands of section 6.3:
 `list`, `installed`, `updates` (with `--upstream`, answered from `upstream_latest` in the catalog),
-`storage` (all seven kinds), `state`, the single steps with `--keep` and `--no-keep`, `remove` (`--keep`),
+`--system installed`, `--system updates`, `--system history`, `storage` (all seven kinds), `state`,
+the single steps with `--keep` and `--no-keep`, `update NAME…` for several programs at once (each in
+turn, one failure not stopping the others, `recipes` in the result), `remove` (`--keep`),
 `cleanup`, `cleanup --logs`, `runtime remove`, the finished-run JSON and the machine events; what each program
 holds (downloads, build, an unfinished run, the keep option) is a file beside the store. Its settings are listed at the top of the file:
 `RECIPE_STANDIN_AB=0|1` (an A/B computer, or one with one root whose `--system`
@@ -402,7 +421,8 @@ answers are `{root, packages}` and `root_route`'s result), `RECIPE_STANDIN_EFFEC
 (os-release ID, for `ABOUT.systems`), `RECIPE_STANDIN_NOT_DONE`,
 `RECIPE_STANDIN_HOST_LIBC`, `RECIPE_STANDIN_SPEED`, `RECIPE_STANDIN_STOP_AT`,
 `RECIPE_STANDIN_NO_STOP` (a `stoppable:false` zone, "part:seconds"),
-`RECIPE_STANDIN_FAIL`, `RECIPE_STANDIN_LOG` and others. `fixtures/as-root` stands
+`RECIPE_STANDIN_FAIL`, `RECIPE_STANDIN_UPDATE_FAIL` (a program of `update NAME…` fails; the others
+still update), `RECIPE_STANDIN_LOG` and others. `fixtures/as-root` stands
 in for `pkexec` with `sudo`; `fixtures/helper-log` notes what the helper is given;
 `fixtures/unsignalable` stands in for pkexec once it has run the command as root
 (signals never reach the command, closing standard input stops it).
@@ -435,7 +455,9 @@ windows of its own on a scratch command line, one for an A/B computer and one
 for a computer with one root (`RECIPE_STANDIN_AB=0`), and checks the exact arguments of every
 change (`--system` on both) and that "for me" never reaches the root helper. It also walks the
 system groups (no choice of place, the base row, "Needed by", the last desktop, the result
-sentences, the failed-caches page) and a system the recipes are not made for.
+sentences, the failed-caches page), "Update all" (`p14` and `p15`: what it leaves out and what it
+does not know, one run for everyone and then one for the person, one failing program not stopping
+the others, the result naming each) and a system the recipes are not made for.
 
 `--shots FOLDER --try NAME` runs against the real `recipe` instead: it shows the
 recipe, installs it into a test store, pictures each point and removes it again
@@ -500,8 +522,21 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
   The names in the answer are `kept_config`, `new_config_beside`, `accounts_created`
   and `var_seeded`; the plain names (`kept`, `beside`, `created`, `seeded`) are read too.
 - Whether a system group is offered an "Update" from the catalog between system releases
-  is not decided here: Update for such a package works as for any system software (the
-  collection's version against the listed one: `client.cpp`, `RecipeClient::load`).
+  is not decided here: Update for such a package works as for any system software, from
+  `recipe --system updates --json`, and Update all treats it like any other.
+- **Brief 8 of `tools/recweb/PLAN.md` was added on 2026-12-13 and run only against the
+  stand-in.** The window no longer compares versions itself: it reads `recipe --system
+  updates --json` and `recipe --system history --json` (brief 7 of the plan), says on
+  Installed when a Recipe without them cannot answer, has "Update all" (one run for
+  everyone, then one for the person, on one page naming each program), and lists what was
+  done for everyone on Storage. The stand-in answers the same commands, and its picture
+  mode walks Update all (`p14`, `p15`) and the reads for everyone. The real `recipe` in
+  this tree knows none of those commands yet, so nothing here met the real program's
+  answer; the old code path (`RecipeClient::load` comparing versions) is gone. The picture
+  mode still ends with `some flows did not end where they should` and exit 1, on older
+  expectations it carries (some change commands without `--stop-on-stdin-close`, the
+  highlighting checks, the one-root system-group sentence); before this brief it ended
+  with exit 139, and the A/B part now reads a scratch store instead of `/var/lib/recipe`.
 - Everything here ran offscreen against the stand-in. The real `recipe` was only
   read from (list, installed, updates, storage, history) on a hand-made store.
   Installing, system installs into a

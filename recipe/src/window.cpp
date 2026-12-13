@@ -123,7 +123,13 @@ Window::Window(QWidget *parent)
     connect(storage_, &StoragePage::cleanupLogs, this, &Window::cleanupLogsNow);
     connect(storage_, &StoragePage::removeBuildImage, this, &Window::removeBuildImageNow);
 
-    connect(runPage_, &RunPage::back, this, [this] { showBrowse(); });
+    connect(runPage_, &RunPage::back, this, [this] {
+        // After "Update all" the page to return to is Installed, where it was pressed.
+        if (runPage_->followingAll())
+            showInstalled(installedChoice_, installedPlace_);
+        else
+            showBrowse();
+    });
     connect(runPage_, &RunPage::retry, this, [this](const QString &name) {
         if (const auto again = stepAgain_)
             again();
@@ -134,6 +140,9 @@ Window::Window(QWidget *parent)
     // Installed, but the system's caches could not be rebuilt: the page stays to say so.
     connect(runPage_, &RunPage::succeededWithoutCaches, this, [this](const QString &name) { runEnded(name, true, true); });
     connect(runPage_, &RunPage::failed, this, [this](const QString &name) { runEnded(name, false); });
+    // "Update all": a second run for the person, then one result page naming each program.
+    connect(runPage_, &RunPage::nextPhase, this, &Window::updateAllNext);
+    connect(runPage_, &RunPage::allEnded, this, &Window::updateAllEnded);
     connect(runPage_, &RunPage::status, this, [this](const QString &words) {
         buildingWords_ = words;
         updateStatus();
@@ -146,6 +155,7 @@ Window::Window(QWidget *parent)
     connect(storage_, &StoragePage::openInstalled, this, [this] { showInstalled(installedChoice_, installedPlace_); });
     connect(installed_, &InstalledPage::remove, this, &Window::askRemove);
     connect(installed_, &InstalledPage::update, this, &Window::updateFromRow);
+    connect(installed_, &InstalledPage::updateAll, this, &Window::updateAll);
     connect(installed_, &InstalledPage::selected, this, [this](const QString &name, Place place) {
         installedChoice_ = name;
         installedPlace_ = int(place);
@@ -350,6 +360,7 @@ void Window::startInstall(const QString &name, Place place)
     runStepName_.clear();
     runDone_.clear();
     stepAgain_ = nullptr;
+    allUpdate_ = false;
     run_ = installed ? client_.update(named, place, keepFor(name)) : client_.install(named, place, keepFor(name));
     // "For everyone" is a system change on both kinds of computer: written into the other root (A/B) or
     // the running root after the recipe has run, then the root's caches are rebuilt. The recipe's own
@@ -366,6 +377,79 @@ Keep Window::keepFor(const QString &name) const
     if (found == keepChoice_.constEnd())
         return Keep::Default;
     return found.value() ? Keep::Keep : Keep::NoKeep;
+}
+
+// "Update all": one run for everyone, then one for the person, both on the update-all run page.
+// The run for everyone comes first: if its password is turned down, the person's own never starts.
+// No `--keep`/`--no-keep`: each program keeps the choice Recipe remembers for it.
+void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
+{
+    if (run_ || changeRun_) {
+        frame_->flash(tr("One thing at a time: wait for the running one, or stop it."));
+        stack_->setCurrentWidget(run_ ? static_cast<QWidget *>(runPage_) : change_);
+        return;
+    }
+    if (forEveryone.isEmpty() && forMe.isEmpty()) {
+        frame_->flash(tr("There is nothing to update."));
+        return;
+    }
+    auto named = [this](const QStringList &names) {
+        QStringList qualified;
+        for (const QString &name : names)
+            qualified << catalog_.qualified(name);
+        return qualified;
+    };
+    allEveryone_ = forEveryone;
+    allMine_ = forMe;
+    allUpdate_ = true;
+    runName_.clear();
+    runStepName_.clear();
+    runDone_.clear();
+    stepAgain_ = nullptr;
+    runUpdate_ = true;
+    runPage_->beginAll(catalog_, forEveryone, forMe);
+    stack_->setCurrentWidget(runPage_);
+    if (forEveryone.isEmpty()) {
+        runPlace_ = Place::Me;
+        run_ = client_.updateAll(named(forMe), Place::Me);
+        runPage_->followPhase(run_, Place::Me, false);
+    } else {
+        runPlace_ = Place::Computer;
+        run_ = client_.updateAll(named(forEveryone), Place::Computer);
+        runPage_->followPhase(run_, Place::Computer, !client_.places().one);
+    }
+    run_->start();
+}
+
+void Window::updateAllNext()
+{
+    auto named = [this](const QStringList &names) {
+        QStringList qualified;
+        for (const QString &name : names)
+            qualified << catalog_.qualified(name);
+        return qualified;
+    };
+    runPlace_ = Place::Me;
+    run_ = client_.updateAll(named(allMine_), Place::Me);
+    runPage_->followPhase(run_, Place::Me, false);
+    run_->start();
+}
+
+// The last run of "Update all" ended: its page stays, naming each program, and the lists are read
+// again so the marks and the badge are right.
+void Window::updateAllEnded(bool failed)
+{
+    Q_UNUSED(failed);
+    run_ = nullptr;
+    allUpdate_ = false;
+    allEveryone_.clear();
+    allMine_.clear();
+    if (closeAfterStop_) {
+        closing_ = true;
+        close();
+        return;
+    }
+    reload([] {});
 }
 
 // One single step of one program ("One step at a time"): it has the run page, with its own title.
@@ -386,6 +470,7 @@ void Window::runStep(const QString &name, Place place, const QString &step)
     runName_ = name;
     runUpdate_ = false;
     runStepName_ = step;
+    allUpdate_ = false;
     stepAgain_ = [this, name, place, step] { runStep(name, place, step); };
     QString doing, done;
     if (step == QLatin1String("download")) {
@@ -985,6 +1070,9 @@ QString Window::closeWords() const
 {
     if (Run *run = runningRun(); run && run == changeRun_)
         return tr("%1 is still running.\n\n%2").arg(changeWords_.title, changeWords_.stopNote);
+    if (allUpdate_)
+        return tr("Updating the programs is still running.\n\nIf you stop it, it ends after the current step. What is "
+                  "already fetched and built is kept. The programs it already updated stay updated.");
     const QString shown = shownName(runName_);
     const InstalledItem *item = catalog_.installedItem(runName_, runPlace_);
     const bool single = runStepName_ == QLatin1String("download") || runStepName_ == QLatin1String("build");

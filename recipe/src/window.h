@@ -38,6 +38,8 @@ public:
     void startInstall(const QString &name, Place place = Place::Computer);
     // A list row's Update: at once, or the program's page when the update raises or adds what the recipe may use.
     void updateFromRow(const QString &name, Place place);
+    // "Update all" on Installed: one run for everyone, then one for the person, on one page.
+    void updateAll(const QStringList &forEveryone, const QStringList &forMe);
     void askRemove(const QString &name, Place place = Place::Computer);
     // "One step at a time": one single step (download, build or install) of one program, with its own run page.
     void runStep(const QString &name, Place place, const QString &step);
@@ -109,6 +111,9 @@ private:
     void changeEnded(bool ok);
     // `stay`: the software is in, but the system's caches could not be rebuilt; the run page stays.
     void runEnded(const QString &name, bool ok, bool stay = false);
+    // "Update all": the run for everyone ended; the person's own follows.
+    void updateAllNext();
+    void updateAllEnded(bool failed);
     // Closing while something runs: the question, what it says, and ending the run first.
     void askClose();
     void stopAndClose();
@@ -136,6 +141,9 @@ private:
     QString runDone_;
     std::function<void()> stepAgain_;
     QMap<QString, bool> keepChoice_;
+    // "Update all": the names of each place, while its two runs go.
+    QStringList allEveryone_, allMine_;
+    bool allUpdate_ = false;
     bool checking_ = false;
     QPointer<QMessageBox> closeBox_;
     QPointer<RemoveDialog> removeBox_;

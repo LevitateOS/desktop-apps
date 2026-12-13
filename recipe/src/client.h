@@ -54,6 +54,9 @@ public:
     Run *build(const QString &name, Place place, Keep keep = Keep::Default);
     Run *install(const QString &name, Place place, Keep keep = Keep::Default);
     Run *update(const QString &name, Place place, Keep keep = Keep::Default);
+    // "Update all": one run for several programs (`recipe update NAME…`, brief 7 of
+    // tools/recweb/PLAN.md). The keep option is not named, so each program keeps its own.
+    Run *updateAll(const QStringList &names, Place place);
     // `onlyProgram`: remove the program and keep its downloads and build material (`--keep`).
     Run *remove(const QString &name, Place place, bool onlyProgram = false);
     // Deletes a program's downloads and build material; the installed program stays. An empty name:

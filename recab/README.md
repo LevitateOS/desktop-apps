@@ -101,8 +101,9 @@ again with `--discard-changes`.
 **Three buttons**, each a plain button:
 
 - **Make the other root a copy of the booted root.** It asks first (the shared
-  Before page): the other root is overwritten and everything on it is lost,
-  including software Recipe installed into it; it cannot be started until the
+  Before page): the other root is overwritten, changes made there by hand are
+  lost, and programs waiting only in it are written into it again at the next
+  system change; it cannot be started until the
   copy has finished; the booted root is not changed; whether the administrator
   password is asked; the command, `recab copy --machine-events
   --stop-on-stdin-close`. "Overwrite root B" runs it, and
@@ -232,6 +233,12 @@ stand-in for `recupdate`); the stand-in recab can answer them for a run by hand.
 
 ## Not done
 
+- The sentence before a copy and before an update now says that changes made there by
+  hand are lost and that programs waiting only in the other root are written into it again
+  at the next system change (brief 8 of `tools/recweb/PLAN.md`). The story was run offscreen
+  against the stand-in on 2026-12-13 (no root helper): exit 1, and every failure it named was
+  the window's size (`760 x 560` on this offscreen display, not the `760 x 720` it checks);
+  the check of the words the window must never use passes with the new sentence.
 - Not run on a real A/B computer, with real recab, polkit or a real restart; checked
   offscreen against stand-ins only.
 - Coming back to the window after twenty seconds (the other way to read again) is not

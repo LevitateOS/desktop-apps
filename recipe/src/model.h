@@ -163,14 +163,11 @@ struct Change {
 };
 
 // "Update": the recipe as last fetched names another version, or is another file for the same
-// version. Known without asking upstream (`installed --json` `update`, `updates --json` `updates`).
-// Never mixed with `UpstreamItem`, "Newer upstream".
+// version. Known without asking upstream (`installed --json` `update`, `updates --json` `updates`,
+// and for the system `--system updates --json`). Never mixed with `UpstreamItem`, "Newer upstream".
 struct UpdateItem {
     QString name, from, to;
     Place place = Place::Computer;
-    // Made from the collection's version, not from `recipe`'s own mark (which
-    // cannot look at an A/B system's software).
-    bool fromCollection = false;
     QList<Change> changes;
     // False when `recipe` has not said what changed in what the recipe may use: `updates --json` is
     // not read yet for it, or nothing was recorded when the installed version was installed.
@@ -295,6 +292,10 @@ struct Catalog {
     bool twoPlaces = false;
     // The computer's own software could not be read; why. Empty otherwise.
     QString computerProblem;
+    // `recipe --system updates --json` and `recipe --system history --json` could not be read (a Recipe
+    // before brief 7 of tools/recweb/PLAN.md knows neither); why. Empty otherwise. The rest of the page
+    // is shown and says what is missing.
+    QString systemUpdatesProblem, systemHistoryProblem;
     // An A/B system: two roots, the booted one locked, the other unlocked. Their
     // names (A or B) as `recipe --system installed` says them. When `ab` is
     // false none of this applies and no A/B word is shown.

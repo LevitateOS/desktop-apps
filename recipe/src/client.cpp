@@ -174,7 +174,7 @@ static void readInstalled(const QJsonObject &installed, Catalog &fresh, Place pl
         fresh.installed << item;
         const QJsonObject update = o["update"].toObject();
         if (!update.isEmpty()) {
-            UpdateItem mark{item.name, item.version, update["to"].toString(), place, false, {}};
+            UpdateItem mark{item.name, item.version, update["to"].toString(), place, {}};
             mark.changesKnown = false; // until `updates --json` says
             mark.sameVersion = update["reason"].toString() == QLatin1String("recipe");
             fresh.updates << mark;
@@ -273,7 +273,7 @@ static void readUpdates(const QJsonObject &updates, Catalog &fresh, Place place)
             if (each.name == o["name"].toString() && each.place == place)
                 item = &each;
         if (!item) {
-            fresh.updates << UpdateItem{o["name"].toString(), o["from"].toString(), o["to"].toString(), place, false, {}};
+            fresh.updates << UpdateItem{o["name"].toString(), o["from"].toString(), o["to"].toString(), place, {}};
             item = &fresh.updates.last();
             item->sameVersion = o["reason"].toString() == QLatin1String("recipe");
         }
@@ -324,6 +324,22 @@ static void readHistory(const QJsonObject &answer, Catalog &fresh, Place place)
     }
 }
 
+// `recipe --system updates --json`: what the newer recipes may use that the installed ones may not,
+// for the root system changes go to. Its answer has the shape of `updates --json`. Each mark is put
+// where the window shows it, beside the booted root's software (`Place::Computer`), which is the row
+// that offers Update; a name that list does not hold is left out, so the rail's badge counts only
+// marks a row shows.
+static void readSystemUpdates(const QJsonObject &answer, Catalog &fresh)
+{
+    readUpdates(answer, fresh, Place::Computer);
+    const auto listed = [&fresh](const QString &name) {
+        return fresh.installedItem(name, Place::Computer) != nullptr;
+    };
+    for (qsizetype index = fresh.updates.size(); index-- > 0;)
+        if (fresh.updates[index].place == Place::Computer && !listed(fresh.updates[index].name))
+            fresh.updates.removeAt(index);
+}
+
 namespace {
 
 // One read: the arguments, and what to do with the answer. A read that is
@@ -343,27 +359,11 @@ void RecipeClient::load(Loaded done)
     auto finish = [this, done, fresh](bool ok, const QString &problem) {
         --loading_;
         if (ok) {
-            // `recipe updates` cannot look at the computer's system software (the route that
-            // lists it says only names and versions); the collection's own version says what is
-            // newer. Never for a recipe of the system's release (source "system"): those change
-            // only with a system release, and never for one Recipe says cannot be installed here.
             // What an installed program adds is what its recipe says it adds (ABOUT.adds).
             for (InstalledItem &item : fresh->installed) {
                 if (const Recipe *recipe = fresh->recipe(item.name)) {
                     item.programs = recipe->programs;
                     item.menu = recipe->menu;
-                }
-            }
-            for (const InstalledItem &item : fresh->installed) {
-                const Recipe *recipe = fresh->recipe(item.name);
-                // Not when the other root already holds the recipe's version.
-                const InstalledItem *other = fresh->installedItem(item.name, Place::Other);
-                const bool taken = other && recipe && other->version == recipe->version;
-                const bool own = recipe && recipe->runsHere && recipe->origin != QLatin1String("system");
-                if (item.place == Place::Computer && !item.inStore && own && recipe->version != item.version && !taken) {
-                    UpdateItem newer{item.name, item.version, recipe->version, Place::Computer, true, {}};
-                    newer.changesKnown = false;
-                    fresh->updates << newer;
                 }
             }
         }
@@ -393,6 +393,14 @@ void RecipeClient::load(Loaded done)
         store_(Place::Me);
         steps->append({QStringList{"--system", "installed", "--json"}, [fresh](const QJsonObject &a) { readSystem(a, *fresh); },
                        [fresh](const QString &why) { fresh->computerProblem = why; }});
+        // What can be updated and what was done for everyone. Recipe answers these from the root a
+        // system change goes to (PLAN.md, brief 7). A Recipe without them fails only this part: the
+        // rest of the page is shown and Installed or Storage says what is missing.
+        steps->append({QStringList{"--system", "updates", "--json"}, [fresh](const QJsonObject &a) { readSystemUpdates(a, *fresh); },
+                       [fresh](const QString &why) { fresh->systemUpdatesProblem = why; }});
+        steps->append({QStringList{"--system", "history", "--json"},
+                       [fresh](const QJsonObject &a) { readHistory(a, *fresh, Place::Computer); },
+                       [fresh](const QString &why) { fresh->systemHistoryProblem = why; }});
     }
 
     auto next = std::make_shared<std::function<void(int)>>();
@@ -488,6 +496,14 @@ Run *RecipeClient::install(const QString &name, Place place, Keep keep)
 Run *RecipeClient::update(const QString &name, Place place, Keep keep)
 {
     return step("update", name, place, keepArguments(keep));
+}
+
+// A run of several programs at once. No `--keep`/`--no-keep`: each program keeps the choice Recipe
+// remembers for it, which one flag for all of them would overwrite.
+Run *RecipeClient::updateAll(const QStringList &names, Place place)
+{
+    return changing(lead(place) + QStringList{"update"} + names + QStringList{"--machine-events"} + collection() + at(place),
+                    place);
 }
 
 Run *RecipeClient::remove(const QString &name, Place place, bool onlyProgram)

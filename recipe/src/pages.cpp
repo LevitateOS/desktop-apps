@@ -37,6 +37,14 @@ QPushButton *primary(const QString &words)
     return button;
 }
 
+// "A, B and C": the shown names of programs, in a sentence.
+QString namesList(const QStringList &names)
+{
+    if (names.size() <= 1)
+        return names.join(QString());
+    return QObject::tr("%1 and %2").arg(QStringList(names.mid(0, names.size() - 1)).join(QObject::tr(", ")), names.last());
+}
+
 // The top of a page about one recipe: its picture, name and one line, with
 // the page's buttons on the right.
 QHBoxLayout *recipeHeader(const Recipe &recipe, const QString &title, QLabel **titleOut = nullptr,
@@ -1195,6 +1203,7 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
 void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place place, bool system, const QString &doing,
                     const QString &done, const QString &step)
 {
+    all_ = false;
     singleStep_ = step;
     catalog_ = catalog;
     name_ = name;
@@ -1303,6 +1312,291 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     emit status(tr("Starting %1").arg(recipe.shown()));
 }
 
+// ---------------------------------------------------------------- Update all
+
+// "Update all": one run for everyone, then one for the person, on one page. Each phase has its own
+// plan and progress; the output is one box, read in the order the runs wrote it.
+void RunPage::beginAll(const Catalog &catalog, const QStringList &forEveryone, const QStringList &forMe)
+{
+    all_ = true;
+    phase_ = 0;
+    everyone_ = forEveryone;
+    mine_ = forMe;
+    results_.clear();
+    marks_.clear();
+    lines_.clear();
+    log_.clear();
+    recipeFailure_.clear();
+    phaseNames_.clear();
+    concluded_ = false;
+    anyFailed_ = false;
+    answer_ = QJsonObject();
+    catalog_ = catalog;
+    run_ = nullptr;
+    name_.clear();
+    singleStep_.clear();
+    updatingFrom_.clear();
+    doneWords_.clear();
+    doingWords_.clear();
+    system_ = false;
+    title_ = nullptr;
+    plan_ = nullptr;
+    bar_ = nullptr;
+    state_ = nullptr;
+    stop_ = nullptr;
+    stopNote_ = nullptr;
+
+    column_ = fresh();
+    QStringList parts;
+    if (!forEveryone.isEmpty())
+        parts << tr("%1 for everyone").arg(counted(forEveryone.size(), tr("%1 program"), tr("%1 programs")));
+    if (!forMe.isEmpty())
+        parts << tr("%1 for you").arg(counted(forMe.size(), tr("%1 program"), tr("%1 programs")));
+    auto *top = new QVBoxLayout;
+    top->setSpacing(1);
+    top->addWidget(heading(tr("Updating %1")
+                               .arg(counted(forEveryone.size() + forMe.size(), tr("%1 program"), tr("%1 programs")))));
+    QString line = parts.join(tr(", then ")) + QLatin1Char('.');
+    if (!forEveryone.isEmpty() && !forMe.isEmpty())
+        line += tr(" The run for everyone comes first: if its password is turned down, nothing else starts.");
+    top->addWidget(dim(text(line, true)));
+    column_->addLayout(top);
+
+    auto *phases = new QWidget;
+    phaseColumn_ = new QVBoxLayout(phases);
+    phaseColumn_->setContentsMargins(0, 0, 0, 0);
+    phaseColumn_->setSpacing(10);
+    column_->addWidget(phases);
+
+    outputTitle_ = strong(tr("Output"));
+    column_->addWidget(outputTitle_);
+    output_ = new QPlainTextEdit;
+    output_->setReadOnly(true);
+    output_->setMaximumBlockCount(5000);
+    output_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    column_->addWidget(output_, 1);
+
+    emit status(tr("Updating %1")
+                    .arg(counted(forEveryone.size() + forMe.size(), tr("%1 program"), tr("%1 programs"))));
+}
+
+void RunPage::followPhase(Run *run, Place place, bool system)
+{
+    run_ = run;
+    place_ = place;
+    system_ = system;
+    phaseStarted_ = false;
+    ++phase_;
+    phaseNames_ = place == Place::Me ? mine_ : everyone_;
+    const QString root = catalog_.otherRoot.isEmpty() ? tr("that root") : tr("root %1").arg(catalog_.otherRoot);
+    const QString title = place == Place::Me ? tr("For me · your own store, active at once")
+                          : catalog_.ab
+                              ? tr("For everyone · written into %1, active when %2 is started").arg(catalog_.otherWords(), root)
+                              : tr("For everyone · written into the system, active at once");
+    startAllPhase(title, run);
+}
+
+void RunPage::startAllPhase(const QString &title, Run *run)
+{
+    auto *panel = new Panel;
+    panel->column()->addWidget(strong(title));
+    plan_ = new QGridLayout;
+    plan_->setHorizontalSpacing(10);
+    plan_->setVerticalSpacing(10);
+    plan_->setColumnStretch(7, 1);
+    panel->column()->addLayout(plan_);
+    bar_ = new QProgressBar;
+    bar_->setRange(0, 0);
+    bar_->setTextVisible(false);
+    bar_->setFixedHeight(8);
+    panel->column()->addWidget(bar_);
+    state_ = dim(text(tr("Starting")));
+    panel->column()->addWidget(state_);
+    auto *row = new QHBoxLayout;
+    stopNote_ = dim(text(tr("Stopping keeps what is already fetched and built")));
+    stop_ = new QPushButton(tr("Stop"));
+    connect(stop_, &QPushButton::clicked, this, [this, run] {
+        stop_->setText(tr("Stopping…"));
+        stop_->setEnabled(false);
+        stopNote_->setText(tr("It stops after the current step. What is already fetched and built is kept."));
+        run->stop();
+    });
+    connect(run, &Run::stoppabilityChanged, this, [this, run] {
+        if (run != run_ || !stop_ || !stop_->isVisible() || stop_->text() == tr("Stopping…"))
+            return;
+        if (run->stoppable()) {
+            stop_->setEnabled(true);
+            stopNote_->setText(tr("Stopping keeps what is already fetched and built"));
+        } else if (!run->stopPart().isEmpty()) {
+            stop_->setEnabled(false);
+            stopNote_->setText(tr("%1 cannot be stopped once begun. It takes up to %2 s.")
+                                   .arg(run->stopPart())
+                                   .arg(run->stopSeconds()));
+        }
+    });
+    row->addWidget(stopNote_, 1);
+    row->addWidget(stop_, 0, Qt::AlignRight);
+    panel->column()->addLayout(row);
+    phaseColumn_->addWidget(panel);
+
+    connect(run, &Run::event, this, [this, run](const QJsonObject &event) {
+        if (run != run_)
+            return;
+        phaseStarted_ = true;
+        onEvent(event);
+    });
+    connect(run, &Run::output, this, [this, run](const QString &line) {
+        if (run != run_)
+            return;
+        phaseStarted_ = true;
+        output_->appendPlainText(line);
+        lines_ << line;
+        if (lines_.size() > 400)
+            lines_.removeFirst();
+        // `recipe` says where it keeps the log and the retained record of a run, in a plain line.
+        static const QRegularExpression where(QStringLiteral(R"(diagnostics:\s+(/\S.*?)\s*$)"));
+        const QRegularExpressionMatch found = where.match(line);
+        if (found.hasMatch())
+            log_ = found.captured(1);
+    });
+    connect(run, &Run::finished, this, [this, run](bool ok) {
+        if (run == run_)
+            endAllPhase(run, ok);
+        run->deleteLater();
+    });
+}
+
+void RunPage::endAllPhase(Run *run, bool ok)
+{
+    answer_ = QJsonDocument::fromJson(run->answer()).object();
+    const bool started = phaseStarted_;
+    const bool stopped = run->stopped();
+    const QStringList names = phaseNames_;
+    if (bar_)
+        bar_->hide();
+    if (stop_)
+        stop_->hide();
+    if (stopNote_)
+        stopNote_->hide();
+    for (StepMark *stepMark : marks_)
+        if (stepMark->state() == StepMark::Running)
+            stepMark->setState(ok ? StepMark::Done : StepMark::Failed);
+    recordPhase(names, ok);
+    if (state_) {
+        if (!started)
+            state_->setText(tr("It did not start."));
+        else if (stopped)
+            state_->setText(tr("Stopped."));
+        else
+            state_->setText(ok ? tr("Done.") : tr("It did not finish."));
+    }
+    run_ = nullptr;
+    // The person's own run follows the one for everyone, unless that one never started (the
+    // password was turned down) or was stopped (Stop ends the whole update): then nothing else
+    // starts. When only the person's own programs were updated, there was no first phase for
+    // everyone.
+    if (phase_ == 1 && place_ != Place::Me && !mine_.isEmpty() && started && !stopped) {
+        emit status(tr("Updating the programs of your own store"));
+        emit nextPhase();
+        return;
+    }
+    finishAll();
+}
+
+void RunPage::recordPhase(const QStringList &names, bool ok)
+{
+    QStringList updated, failed, unreached;
+    for (const QString &name : names) {
+        bool any = false, failedStep = false, pending = false;
+        for (auto it = marks_.cbegin(); it != marks_.cend(); ++it) {
+            if (!it.key().startsWith(name + QLatin1Char(':')))
+                continue;
+            any = true;
+            const StepMark::State state = it.value()->state();
+            failedStep = failedStep || state == StepMark::Failed;
+            pending = pending || state == StepMark::Pending || state == StepMark::Running;
+        }
+        const Recipe *recipe = catalog_.recipe(name);
+        const QString shown = recipe ? recipe->shown() : name;
+        if (failedStep) {
+            const QString reason = recipeFailure_.value(name);
+            results_ << (reason.isEmpty() ? tr("%1 did not update.") : tr("%1 did not update: %2.").arg(shown, reason));
+            anyFailed_ = true;
+            continue;
+        }
+        if (!any || pending) {
+            // Recipe named this program in a failure without a step (it could not start at all).
+            if (recipeFailure_.contains(name)) {
+                results_ << tr("%1 did not update: %2.").arg(shown, recipeFailure_.value(name));
+                anyFailed_ = true;
+            } else {
+                unreached << shown;
+            }
+            continue;
+        }
+        updated << shown;
+    }
+    if (!updated.isEmpty())
+        results_ << tr("Updated %1.").arg(namesList(updated));
+    if (!unreached.isEmpty()) {
+        results_ << tr("Not reached: %1.").arg(namesList(unreached));
+        anyFailed_ = true;
+    }
+    if (phase_ == 1 && system_ && ok) {
+        // Where the change went, as the command's answer says.
+        const QString other = answer_["other_root"].toString();
+        if (!other.isEmpty())
+            results_ << tr("Written into the other root (%1). It becomes active when root %1 is started.").arg(other);
+        else
+            results_ << tr("Written into the system. It is active at once; programs that are already running may need a restart.");
+    }
+    if (!ok && !phaseStarted_) {
+        results_ << tr("Nothing in this place was updated: the run did not start.");
+        anyFailed_ = true;
+    }
+}
+
+void RunPage::finishAll()
+{
+    concluded_ = true;
+    emit status(QString());
+    for (StepMark *stepMark : marks_)
+        if (stepMark->state() == StepMark::Running)
+            stepMark->setState(StepMark::Pending);
+    bar_->hide();
+    stop_->hide();
+    stopNote_->hide();
+
+    auto *verdict = anyFailed_ ? static_cast<Panel *>(new Verdict) : new Panel;
+    verdict->setFrameShape(QFrame::NoFrame);
+    verdict->column()->addWidget(strong(anyFailed_ ? tr("Updated what it could; the programs below did not update")
+                                                  : tr("Everything that could be updated is updated")));
+    if (results_.isEmpty())
+        verdict->column()->addWidget(text(tr("Nothing was updated."), true));
+    for (const QString &line : results_)
+        verdict->column()->addWidget(text(line, true));
+    column_->insertWidget(1, verdict);
+
+    auto *showOutput = new QPushButton(tr("Show the output"));
+    showOutput->setCheckable(true);
+    connect(showOutput, &QPushButton::toggled, this, [this](bool on) {
+        outputTitle_->setVisible(on);
+        output_->setVisible(on);
+    });
+    auto *leave = new QPushButton(tr("Back"));
+    connect(leave, &QPushButton::clicked, this, &RunPage::back);
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(showOutput);
+    buttons->addWidget(leave);
+    buttons->addStretch();
+    verdict->column()->addLayout(buttons);
+    outputTitle_->hide();
+    output_->hide();
+    column_->addStretch();
+    emit allEnded(anyFailed_);
+}
+
 void RunPage::addPlanRow(const QString &recipe, const QStringList &steps)
 {
     const int row = plan_->rowCount();
@@ -1404,7 +1698,8 @@ void RunPage::onEvent(const QJsonObject &event)
     } else if (kind == QLatin1String("done")) {
         // The recipe's last event. For a system change the writing into the root (and then the
         // rebuilding of its caches) is still to come: say so, and wait for the command to exit.
-        // Otherwise this is the end, whenever the command exits.
+        // "Update all" names one program after another: its last event is each program's, so it too
+        // waits for the command to exit. Otherwise this is the end, whenever the command exits.
         for (StepMark *stepMark : marks_)
             if (stepMark->state() == StepMark::Running)
                 stepMark->setState(StepMark::Done);
@@ -1413,19 +1708,26 @@ void RunPage::onEvent(const QJsonObject &event)
             if (effects) {
                 state_->setText(tr("Rebuilding the system's caches…"));
                 emit status(tr("Rebuilding the system's caches"));
+            } else if (all_) {
+                const QString into = catalog_.ab ? catalog_.otherWords() : tr("the system");
+                state_->setText(tr("The recipes are ready. Writing them into %1…").arg(into));
+                emit status(tr("Writing the programs into %1").arg(into));
             } else {
                 const QString into = catalog_.ab ? catalog_.otherWords() : tr("the system");
                 state_->setText(tr("%1 is ready. Writing it into %2…").arg(shown, into));
                 emit status(tr("Writing %1 into %2").arg(shown, into));
             }
-        } else {
+        } else if (!all_) {
             conclude(true);
         }
     } else if (kind == QLatin1String("failed")) {
         // `Run` has the reason and the step by now. A system change still says more (nothing was
         // written, or only the caches failed, which the effects recipe reports as its own `failed`),
-        // so its exit is waited for.
-        if (!system_)
+        // so its exit is waited for. "Update all" does the same: one program's failure does not end
+        // the run, and the others go on.
+        if (!recipe.isEmpty())
+            recipeFailure_.insert(recipe, event["reason"].toString());
+        if (!system_ && !all_)
             conclude(false);
     }
 }
@@ -2006,10 +2308,49 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
                                 true)));
     }
     headerRow->addLayout(top, 1);
+    // "Update all" and what it leaves out. One run for everyone, then one for the person; a program
+    // whose newer recipe asks for more than the installed one is left out by name, and one whose
+    // changes Recipe does not know is included and named as such.
+    QStringList forEveryone, forMe, leftOut, unknown;
+    for (const UpdateItem &update : catalog.updates) {
+        if (update.place != Place::Me && update.place != Place::Computer)
+            continue;
+        const Recipe *recipe = catalog.recipe(update.name);
+        const QString shown = recipe ? recipe->shown() : update.name;
+        if (update.changesKnown && update.asksMore()) {
+            leftOut << shown;
+            continue;
+        }
+        if (!update.changesKnown)
+            unknown << shown;
+        (update.place == Place::Me ? forMe : forEveryone) << update.name;
+    }
+    auto *side = new QVBoxLayout;
+    side->setSpacing(4);
+    if (!forEveryone.isEmpty() || !forMe.isEmpty()) {
+        // Not the window's default button: Enter must not start a change on a page of rows.
+        auto *all = new QPushButton(tr("Update all"));
+        all->setToolTip(tr("Updates every program whose recipe names a newer version: one run for everyone, then one for you. Nothing else is changed."));
+        connect(all, &QPushButton::clicked, this, [this, forEveryone, forMe] { emit updateAll(forEveryone, forMe); });
+        side->addWidget(all, 0, Qt::AlignRight);
+    }
+    auto note = [side](const QString &words) {
+        QLabel *label = dim(text(words, true));
+        label->setMaximumWidth(320);
+        side->addWidget(label, 0, Qt::AlignRight);
+    };
+    if (!leftOut.isEmpty())
+        note(tr("Left out of Update all: %1. The newer recipe asks for more than the installed one; open each and press Update there.")
+                 .arg(namesList(leftOut)));
+    if (!unknown.isEmpty())
+        note(tr("Recipe does not know what changed for %1; Update all includes it.").arg(namesList(unknown)));
+    if (!catalog.systemUpdatesProblem.isEmpty())
+        note(tr("What can be updated for everyone could not be read: %1").arg(catalog.systemUpdatesProblem));
     auto *check = new QPushButton(tr("Check for updates"));
     check->setToolTip(tr("Asks upstream, over the network, for each program's newest version. Nothing is installed."));
     connect(check, &QPushButton::clicked, this, &InstalledPage::checkUpstream);
-    headerRow->addWidget(check, 0, Qt::AlignBottom);
+    side->addWidget(check, 0, Qt::AlignRight);
+    headerRow->addLayout(side);
     column->addLayout(headerRow);
     if (catalog.installed.isEmpty()) {
         addNotDone(column, catalog);

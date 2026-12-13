@@ -218,16 +218,20 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
         body->addWidget(rooms);
     }
 
-    // What was done, newest first across the stores.
+    // What was done, newest first across the stores, and what was done for everyone
+    // (`recipe --system history`, brief 7 of tools/recweb/PLAN.md), which has no store of its own.
     struct Line {
         HistoryEntry entry;
         Place place;
     };
     QList<Line> done;
     bool known = false;
-    for (Place place : stores) {
-        known = known || catalog.stores[int(place)].historyKnown;
-        for (const HistoryEntry &entry : catalog.stores[int(place)].history)
+    for (Place place : {Place::Me, Place::Computer}) {
+        const Store &from = catalog.stores[int(place)];
+        if (!from.has && !from.historyKnown)
+            continue;
+        known = known || from.historyKnown;
+        for (const HistoryEntry &entry : from.history)
             done << Line{entry, place};
     }
     std::stable_sort(done.begin(), done.end(), [](const Line &a, const Line &b) { return a.entry.at > b.entry.at; });
@@ -257,6 +261,9 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
         }
         history->column()->addLayout(entries);
     }
+    if (!catalog.systemHistoryProblem.isEmpty())
+        history->column()->addWidget(
+            dim(text(tr("What was done for everyone could not be read: %1").arg(catalog.systemHistoryProblem), true)));
     body->addWidget(history);
     body->addStretch();
 

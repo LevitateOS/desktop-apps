@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""A stand-in for `recupdate` on a mutable install, for running recweb from a
+checkout against the stand-ins (tools/recweb/PLAN.md, brief 9).
+
+It answers the two commands the pages use, in the shapes of
+tools/recupdate/docs and docs/release-engineering.md section 10:
+
+  check --json     the daily check's answer: the installed release from
+                   RECUPDATE_RELEASE_FILE, and what RECUPDATE_STANDIN_SCENARIO
+                   says is available (exit 1 with the reason on stderr when the
+                   check itself failed)
+  apply --json     the five steps to stdout as JSON lines (`step`, `progress`,
+                   `done`, or `failed` and a non-zero exit), as
+                   tools/recupdate/src/apply.rs writes them
+
+Nothing is downloaded, verified or written. RECUPDATE_STANDIN_SCENARIO:
+
+  available      serial 4 named by the channel, and installed serial 3 from the
+                 release file (the default)
+  up-to-date     nothing is available
+  interrupted    as available, and an earlier apply of it did not finish
+  channel-error  the channel could not be verified
+  check-fails    `check` exits 1 with the reason on stderr
+  apply-fails    `apply` fails at step 3 (the release was recorded)
+  apply-stops    `apply` stops after step 2, as if the machine had gone away
+
+RECUPDATE_STANDIN_SPEED  seconds each step stays alive (default 0.4)
+RECUPDATE_STATE_DIR      where available.json is (as the real command; unused)
+RECUPDATE_RELEASE_FILE   the release the system runs (as the real command)
+
+The real `check` writes available.json only through `notice`; this does not.
+"""
+import json
+import os
+import sys
+import time
+
+SCENARIO = os.environ.get("RECUPDATE_STANDIN_SCENARIO", "available")
+SPEED = float(os.environ.get("RECUPDATE_STANDIN_SPEED", "0.4"))
+STEPS = 5
+
+INSTALLED = {"os": "levitateos", "version": "1.0", "serial": 3, "date": "2026-11-01"}
+AVAILABLE = {"version": "1.1", "serial": 4, "date": "2026-12-01",
+             "notes": "https://levitateos.org/notes/1.1", "download_bytes": 913407001}
+
+
+def installed():
+    path = os.environ.get("RECUPDATE_RELEASE_FILE", "/usr/lib/levitate/release.json")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return dict(INSTALLED)
+    if not isinstance(data, dict):
+        return dict(INSTALLED)
+    return {"os": data.get("os", INSTALLED["os"]),
+            "version": data.get("version", INSTALLED["version"]),
+            "serial": data.get("serial", INSTALLED["serial"]),
+            "date": data.get("date", INSTALLED["date"])}
+
+
+def checked_at():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def report():
+    now = installed()
+    answer = {
+        "schema": 1,
+        "os": now["os"],
+        "installed": {"version": now["version"], "serial": now["serial"]},
+        "available": None,
+        "interrupted": None,
+        "automatic": True,
+        "checked_at": checked_at(),
+        "channel": {"issued": "2026-12-01T00:00:00Z", "expires": "2027-03-01T00:00:00Z",
+                    "signer": "2026-11", "stale": None},
+        "revocations": "checked",
+        "revocation_list": {"date": "2026-12-01", "notes": []},
+    }
+    if SCENARIO in ("available", "interrupted", "apply-fails", "apply-stops"):
+        answer["available"] = dict(AVAILABLE)
+    if SCENARIO == "interrupted":
+        answer["interrupted"] = {"version": AVAILABLE["version"], "serial": AVAILABLE["serial"]}
+    if SCENARIO == "channel-error":
+        answer["available"] = None
+        answer["channel"] = {"error": "the signature does not verify"}
+    return answer
+
+
+def check_only(args):
+    if SCENARIO == "check-fails":
+        print("recupdate: cannot reach the update channel: Connection timed out", file=sys.stderr)
+        return 1
+    answer = report()
+    if "--json" in args:
+        print(json.dumps(answer))
+    else:
+        if answer["available"]:
+            print("Release %s is available." % answer["available"]["version"])
+        else:
+            print("This system runs the newest release.")
+    return 0
+
+
+def event(value):
+    print(json.dumps(value), flush=True)
+
+
+def apply(args):
+    if SCENARIO == "up-to-date":
+        event({"event": "done", "restart_needed": False, "version": installed()["version"],
+               "serial": installed()["serial"]})
+        return 0
+
+    version = AVAILABLE["version"]
+    serial = AVAILABLE["serial"]
+    steps = [
+        (1, "Downloading and checking the release"),
+        (2, "Recording the update before changing anything"),
+        (3, "Applying the release to this system (/usr/bin/recipe)"),
+        (4, "Installing the new kernel as the default boot entry"),
+        (5, "Removing the update record"),
+    ]
+    fail_at = 3 if SCENARIO == "apply-fails" else None
+    stop_after = 2 if SCENARIO == "apply-stops" else None
+    for n, text in steps:
+        event({"event": "step", "n": n, "of": STEPS, "text": text})
+        if n == fail_at:
+            event({"event": "failed", "error": "recipe --system apply-release failed: "
+                   "the base archive could not be unpacked"})
+            print("recupdate: recipe --system apply-release failed", file=sys.stderr)
+            return 1
+        if n in (1, 3):
+            total = 913407001
+            for part in range(1, 5):
+                event({"event": "progress", "done": total * part // 4, "total": total})
+                time.sleep(SPEED)
+        else:
+            time.sleep(SPEED)
+        if n == stop_after:
+            return 0
+    event({"event": "done", "restart_needed": True, "version": version, "serial": serial})
+    return 0
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--skip-") and not a.startswith("--trust-")]
+    if not args:
+        print("usage: recupdate check|apply|notice [--json]", file=sys.stderr)
+        return 2
+    command = args[0]
+    if command == "check":
+        return check_only(args)
+    if command == "apply":
+        return apply(args)
+    if command == "notice":
+        # The daily check wrote nothing: the pages read release.known, not this.
+        return 0
+    print("recupdate stand-in: %s is not one of the commands here" % command, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

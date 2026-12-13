@@ -106,6 +106,16 @@ public:
     // build, install), so a failure says only what is true of that step.
     void begin(const Catalog &catalog, const QString &name, Run *run, Place place = Place::Computer, bool system = false,
                const QString &doing = QString(), const QString &done = QString(), const QString &step = QString());
+    // "Update all": one run for everyone, then one for the person, on one page. `beginAll` draws the
+    // page; `followPhase` follows the run of one place; when that run ends and another place's run is
+    // to come, `nextPhase` is asked for, and the window starts it and follows it here. The page names
+    // each program's outcome when the last run ends.
+    void beginAll(const Catalog &catalog, const QStringList &forEveryone, const QStringList &forMe);
+    void followPhase(Run *run, Place place, bool system);
+    // What the page says each program did, for a check: one line per program.
+    QStringList allResults() const { return results_; }
+    // "Update all" follows the phases as they come: one for everyone, then one for the person.
+    bool followingAll() const { return all_; }
     // What the command printed on its standard output when it ended (`recipe --system install`
     // says which root it wrote into); empty before.
     QJsonObject answer() const { return answer_; }
@@ -124,6 +134,11 @@ signals:
     void succeededWithoutCaches(const QString &name);
     void failed(const QString &name);
     void status(const QString &words);
+    // "Update all": the run for everyone ended and the person's own is to follow. The window starts
+    // it and gives it to `followPhase`.
+    void nextPhase();
+    // The last phase of "Update all" ended. `failed`: one of the programs did not update.
+    void allEnded(bool failed);
 private:
     void onEvent(const QJsonObject &event);
     // The end of the run, once: from its last event, or from the command's exit.
@@ -133,6 +148,14 @@ private:
     void cachesFailed(const QJsonObject &answer);
     StepMark *mark(const QString &recipe, const QString &step);
     void addPlanRow(const QString &recipe, const QStringList &steps);
+    // One place's run of "Update all": its plan, progress, Stop and state, under its own heading. The
+    // output stays one box for the page, so both runs' lines are read in order.
+    void startAllPhase(const QString &title, Run *run);
+    // That run ended: what each of its programs did, then the next phase or the result.
+    void endAllPhase(Run *run, bool ok);
+    void finishAll();
+    // Each program of the run that just ended, with what its own step marks and Recipe's words say.
+    void recordPhase(const QStringList &names, bool ok);
 
     Catalog catalog_;
     QString name_, updatingFrom_, doneWords_, doingWords_, singleStep_;
@@ -153,6 +176,16 @@ private:
     // The run's output, and where `recipe` said it keeps its log.
     QStringList lines_;
     QString log_;
+    // "Update all": the names of each phase, the phase that runs, its results so far, and what each
+    // failed program's own message was.
+    bool all_ = false;
+    bool phaseStarted_ = false;
+    bool anyFailed_ = false;
+    int phase_ = 0;
+    QStringList everyone_, mine_, results_;
+    QStringList phaseNames_;
+    QMap<QString, QString> recipeFailure_;
+    QVBoxLayout *phaseColumn_ = nullptr;
 };
 
 // A short change that has no steps of its own: removing, adding or removing a
@@ -189,6 +222,18 @@ private:
     QLabel *stopNote_ = nullptr;
 };
 
+// Installed: what is installed, grouped by place (below), with Open, Update,
+// Remove and the rest on each row, and the size of each program and of what it
+// holds beside its files. Two marks sit in their own columns and are never
+// mixed: "Update" (the recipe as last fetched names another version, or is another
+// file, so `recipe update` would change something; known without the network, and
+// what the rail's badge counts) and "Newer upstream" (upstream has a version newer
+// than the recipe names). The second is known only after the person presses
+// "Check for updates", which asks upstream (`recipe updates --upstream`); it is a
+// read, not a run: no run page, nothing is installed, and there is nothing to
+// press for a newer upstream, because the recipe has to be updated first. Update
+// starts at once, from the row or from the program's page (see "Install and Update start at once"). The system's base is one row of its own,
+// and the libraries of system groups are shared parts (see "Where software goes").
 class InstalledPage : public Page {
     Q_OBJECT
 public:
@@ -206,6 +251,8 @@ signals:
     void openRelease();
     // "Check for updates": asks upstream for every installed program's newest version.
     void checkUpstream();
+    // "Update all": the programs of each place that can be updated, left out as the brief says.
+    void updateAll(const QStringList &forEveryone, const QStringList &forMe);
 };
 
 class RemoveDialog : public QDialog {

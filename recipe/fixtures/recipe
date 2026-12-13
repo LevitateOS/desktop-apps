@@ -16,6 +16,10 @@ tools/recipe/docs/recipe-format.md, section 8, and the commands of section 6.3:
   state NAME --json             the program's state and what it holds on disk
   download|build|install|update NAME [--keep|--no-keep]   the single steps; install and update do
                                 every step still missing, then cleanup unless the keep option is on
+  update NAME… [--keep|--no-keep]   one run for several programs (brief 7 of tools/recweb/PLAN.md).
+                                Each is done in turn; one that fails does not undo or stop the
+                                others, and the result carries `recipes`, one entry per name with its
+                                `status`. The exit is an error when one failed
   remove NAME [--keep]          the installed files and what is left of its material (`--keep`: only
                                 the installed files)
   cleanup [NAME] [--downloads|--build]   deletes downloads and build material; `cleanup --logs`
@@ -46,6 +50,12 @@ It tells the places software can be in apart the way the real `recipe` does
                                                {name, version, recipe, recipe_digest, dependencies,
                                                sessions}, and the base is {name: "base", version,
                                                serial, release: true, ...}
+  recipe --system updates --json               what a system change would update, for the root system
+                                               changes go to (the other root on A/B, the running one
+                                               otherwise): the shape of `updates --json`
+  recipe --system history --json               what was done to that root, the shape of `history --json`
+  recipe --system update NAME…                 several at once, as `update` for the person: each in
+                                               turn, one failure not stopping the others
   recipe ... --package-root DIR                one explicit store (installed.json)
   recipe ...                                   the person's own store (installed-me.json)
 
@@ -81,6 +91,9 @@ Environment:
                           cleanup, cleanup-logs, upstream) or step (download, build) fails with plain output
                           lines and recipe's own message, as a store that cannot be written to does. A failed
                           download leaves part of the download, a failed build an unfinished run
+  RECIPE_STANDIN_UPDATE_FAIL  "NAME" or "NAME,NAME": that program's update fails at its install step with
+                          recipe's own message. The other programs of the same `update NAME…` still update,
+                          as brief 7 of tools/recweb/PLAN.md says, and the exit is an error
 
 It keeps a profile for each store (`profile` in its answers, `<store>/profile`; for the person's own store
 `<state>/me/profile`): `bin/NAME` for every program an installed package lists, and `share/applications/NAME.desktop`
@@ -212,10 +225,23 @@ def history_path():
     return STATE + ".history.jsonl"
 
 
-def record(what, package=None, before=None, after=None, source=None):
-    """One line of the store's history, in the real fields (history.rs `HistoryEntry`)."""
+def system_history_path():
+    """Where `--system` records what was done to the root a system change goes to (the other root on
+    A/B, the running root otherwise)."""
+    return (SYSTEM if AB else ONE_ROOT) + ".history.jsonl"
+
+
+def read_history(path):
+    if not os.path.exists(path):
+        return []
+    lines = [json.loads(line) for line in open(path) if line.strip()]
+    return list(reversed(lines))
+
+
+def record(what, package=None, before=None, after=None, source=None, path=None):
+    """One line of a store's history, in the real fields (history.rs `HistoryEntry`)."""
     os.makedirs(STATE_DIR, exist_ok=True)
-    with open(history_path(), "a") as out:
+    with open(path or history_path(), "a") as out:
         out.write(json.dumps({"at": int(time.time()), "what": what, "package": package, "from": before,
                               "to": after, "source": source}) + "\n")
 
@@ -229,10 +255,7 @@ def remote_source(name):
 
 
 def history():
-    if not os.path.exists(history_path()):
-        return []
-    lines = [json.loads(line) for line in open(history_path()) if line.strip()]
-    return list(reversed(lines))
+    return read_history(history_path())
 
 
 # ---------------------------------------------------------------- sources
@@ -617,13 +640,14 @@ def storage():
                       "programs": [{"name": each, "bytes": size} for each, size in programs if size > 0], "path": path})
 
     kind("installed", [(each["name"], each.get("size_bytes") or 0) for each in items], "recipe remove NAME")
-    kind("downloaded", [(name, each["downloads"]) for name, each in sorted(material.items()) if name not in names],
+    kind("downloaded", [(name, each.get("downloads", 0)) for name, each in sorted(material.items()) if name not in names],
          "recipe cleanup NAME --downloads")
-    kind("built", [(name, each["build"]) for name, each in sorted(material.items()) if name not in names],
+    kind("built", [(name, each.get("build", 0)) for name, each in sorted(material.items()) if name not in names],
          "recipe cleanup NAME --build")
-    kind("kept", [(name, each["downloads"] + each["build"]) for name, each in sorted(material.items()) if name in names],
+    kind("kept", [(name, each.get("downloads", 0) + each.get("build", 0))
+                  for name, each in sorted(material.items()) if name in names],
          "recipe cleanup NAME")
-    kind("unfinished", [(name, each["unfinished"]) for name, each in sorted(material.items())],
+    kind("unfinished", [(name, each.get("unfinished", 0)) for name, each in sorted(material.items())],
          "recipe cleanup NAME --build")
     kind("build_image", [], "recipe runtime remove", os.path.join(os.path.dirname(STATE_DIR), "cache", "recipe", "images"),
          not other["system_image"], other["image"])
@@ -841,6 +865,134 @@ def run_command(command, name, keep_flag=None):
     linger()
 
 
+def update_fails(name):
+    """RECIPE_STANDIN_UPDATE_FAIL: programs whose update fails, leaving the others to go on."""
+    asked = [each.strip() for each in os.environ.get("RECIPE_STANDIN_UPDATE_FAIL", "").split(",") if each.strip()]
+    return name in asked
+
+
+def run_update(names, keep_flag=None):
+    """`recipe update NAME…` (brief 7 of tools/recweb/PLAN.md): each program in turn. One failure is
+    that program's failure and does not undo or stop the others; the result names every one with its
+    own outcome in `recipes`, and the exit is an error when one failed."""
+    global MAT
+    if STOP_ON_STDIN_CLOSE:
+        watch_stdin()
+        no_stop_zone()
+    MAT = load_material()
+    items = installed()
+    planned, outcomes = [], []
+    for name in names:
+        item = next((each for each in recipes() if each["name"] == name), None)
+        current = next((each for each in items if each["name"] == name), None)
+        if not item:
+            outcomes.append({"name": name, "status": "failed", "error": "no recipe named %s" % name})
+            continue
+        if not current:
+            outcomes.append({"name": name, "status": "failed", "error": "%s is not installed" % name})
+            continue
+        keep_now = held(name, MAT)["keep"] if keep_flag is None else keep_flag
+        MAT.setdefault(name, {})["keep"] = keep_now
+        wanted = [step for step in COMMAND_STEPS["update"] if step in item["steps"]]
+        if keep_now and "cleanup" in wanted:
+            wanted.remove("cleanup")
+        planned.append((item, current, keep_now, wanted))
+    logs = os.path.join(STATE_DIR, "logs", "update-%d" % int(time.time() * 1000))
+    os.makedirs(logs, exist_ok=True)
+    open(os.path.join(logs, "worker.log"), "w").write("the stand-in's worker log\n")
+    sys.stderr.write("recipe: diagnostics: %s\n" % logs)
+    emit(event="plan", recipes=[{"name": item["name"], "steps": wanted} for item, current, keep_now, wanted in planned])
+    # A name that cannot be updated at all fails here, before its steps; the others go on.
+    for each in outcomes:
+        emit(event="failed", recipe=each["name"], reason=each["error"])
+    freed = 0
+    for item, current, keep_now, wanted in planned:
+        name = item["name"]
+        mine = MAT.setdefault(name, {})
+        held_now = held(name, MAT)
+        done_steps = [{"step": step, "status": "none"} for step in COMMAND_STEPS["update"] if step not in item["steps"]]
+        # The sample story: the newer Element recipe reaches for a host it has not declared.
+        refused = ("203.0.113.9:443"
+                   if (name == "element" and os.environ.get("RECIPE_STANDIN_FIXED") != name)
+                   or name == os.environ.get("RECIPE_STANDIN_REFUSE_NEW")
+                   else None)
+        if refused:
+            sys.stderr.write("recipe: fetching %s %s from %s\n" % (name, item["version"], next(iter(item["sources"]))))
+            step_event(name, "download", "failed")
+            emit(event="failed", recipe=name, step="download", reason="connection refused by the sandbox",
+                 refused={"endpoint": refused, "declared": item["needs"]["network"]})
+            outcomes.append({"name": name, "from": current["version"], "to": item["version"],
+                             "status": "failed", "error": "connection refused by the sandbox"})
+            continue
+        if update_fails(name):
+            step = "install" if "install" in wanted else (wanted[-1] if wanted else "install")
+            reason = "cannot put the files of %s in place: No space left on device (os error 28)" % name
+            step_event(name, step, "failed")
+            emit(event="failed", recipe=name, step=step, reason=reason)
+            outcomes.append({"name": name, "from": current["version"], "to": item["version"],
+                             "status": "failed", "error": reason})
+            continue
+        for step in wanted:
+            already = ((step == "download" and (held_now["downloaded"] or held_now["built"]))
+                       or (step == "build" and held_now["built"]))
+            if already:
+                step_event(name, step, "already")
+                done_steps.append({"step": step, "status": "already"})
+                continue
+            step_event(name, step, "running")
+            play_step(item, step)
+            if step == "install":
+                about = item["about"].get("adds", {})
+                entry = {
+                    "name": name, "version": item["version"],
+                    "recipe": "/usr/share/recipe/recipes/%s.rhai" % name,
+                    "files": [{"path": "bin/" + program} for program in about.get("programs", [])]
+                             + [{"path": "share/applications/%s.desktop" % name} for _ in about.get("menu", [])[:1]],
+                    "installed_on": int(time.time()),
+                    "size_bytes": 62914560,
+                }
+                if remote_source(name):
+                    entry["source"] = remote_source(name)
+                    entry["commit"] = next(each["commit"] for each in listed_sources() if each["name"] == entry["source"])
+                if current:
+                    entry["size_bytes"] = current["size_bytes"]
+                    items.remove(current)
+                items.append(entry)
+                sync_profile([entry])
+                save(sorted(items, key=lambda each: each["name"]))
+                record("update", name, current["version"] if current else None, item["version"], remote_source(name))
+            elif step == "download":
+                mine.update(downloads=download_bytes(item), downloaded=True)
+            elif step == "build":
+                mine.update(build=build_bytes(item), built=True, unfinished=0)
+            elif step == "cleanup":
+                freed += mine.get("downloads", 0) + mine.get("build", 0) + mine.get("unfinished", 0)
+                mine.update(downloads=0, downloaded=False, build=0, built=False, unfinished=0)
+            step_event(name, step, "done")
+            done_steps.append({"step": step, "status": "done"})
+            flush()
+        emit(event="done", recipe=name)
+        outcomes.append({"name": name, "from": current["version"], "to": item["version"],
+                         "state": state_of(name, installed(), MAT), "status": "updated",
+                         "steps": done_steps})
+    flush()
+    first = planned[0][0] if planned else None
+    answer = run_answer("update", first, state=state_of(first["name"], installed(), MAT) if first else "none",
+                        activation={"profile": PROFILE, "bin": PROFILE + "/bin"} if first else None,
+                        freed_bytes=freed, dependencies=[])
+    if first:
+        answer["outputs"] = {"package": os.path.join(os.path.dirname(PROFILE), "store", first["name"])}
+    # Every recipe of the run, with its own outcome.
+    answer["recipes"] = outcomes
+    finish(answer)
+    if any(each["status"] == "failed" for each in outcomes):
+        sys.stderr.write("Error: one or more programs did not update; the result names them.\n")
+        sys.stderr.flush()
+        linger()
+        sys.exit(1)
+    linger()
+
+
 def remove(name, keep_material=False):
     """`recipe remove NAME`: the installed files, then what is left of its downloads and build; with `--keep`
     only the installed program."""
@@ -934,22 +1086,27 @@ def version_key(text):
     return [int(part) for part in "".join(ch if ch.isdigit() else "." for ch in text).split(".") if part]
 
 
+def update_list(items):
+    """What `updates --json` answers for one root's packages: the recipe as last fetched names another
+    version. `changes` is null where the stand-in keeps no record of what the installed recipe asked."""
+    found, problems = [], []
+    for each in items:
+        item = next((one for one in recipes() if one["name"] == each["name"]), None)
+        if not item:
+            problems.append({"name": each["name"],
+                             "problem": "no recipe for it is in the collection or the sources any more"})
+            continue
+        if item["version"] != each["version"]:
+            found.append({"name": each["name"], "source": recipes_source(each["name"]), "from": each["version"],
+                          "to": item["version"], "reason": "version",
+                          "changes": CATALOG["changes"].get(each["name"])})
+    return {"schema_version": 1, "updates": found, "problems": problems}
+
+
 def updates(upstream=None):
     """`recipe updates --json`: what `recipe update` would change, from the recipes as last fetched. With
     `--upstream` (optionally with names) Recipe also asks upstream; the two marks are separate lists."""
-    found = []
-    for each in installed():
-        if not any(item["name"] == each["name"] for item in recipes()):
-            continue  # the problems list says so, as the real `recipe updates` does
-        newer = recipe(each["name"])["version"]
-        if newer != each["version"]:
-            # As the real `recipe updates`: only the fields of NEEDS that differ,
-            # and null where nothing was recorded at install.
-            found.append({"name": each["name"], "source": recipes_source(each["name"]), "from": each["version"], "to": newer,
-                          "reason": "version", "changes": CATALOG["changes"].get(each["name"])})
-    answer = {"schema_version": 1, "upstream_checked": upstream is not None, "updates": found,
-              "problems": [{"name": each["name"], "problem": "no recipe for it is in the collection or the sources any more"}
-                           for each in installed() if not any(item["name"] == each["name"] for item in recipes())]}
+    answer = dict(update_list(installed()), upstream_checked=upstream is not None)
     if upstream is not None:
         breaks("upstream")
         pause(0.8)
@@ -974,6 +1131,15 @@ def updates(upstream=None):
                           "error": error})
         answer["upstream"] = asked
     return answer
+
+
+def system_updates():
+    """`recipe --system updates --json`: what a system change would update, for the root system changes go
+    to. On A/B that is the other root; with one root it is the running root."""
+    if AB:
+        packages = system_state()["other"]["packages"]
+        return update_list([{"name": name, "version": version} for name, version in packages.items()])
+    return update_list(installed())
 
 
 # ---------------------------------------------------------------- the system route
@@ -1054,41 +1220,94 @@ def end_system_change(effects):
     linger()
 
 
-def system_change(action, name):
+def system_failed_end(outcomes):
+    """One program of a system change did not change, while the others did: brief 7 of
+    tools/recweb/PLAN.md says one failure does not undo or stop the others, and the exit is an error."""
+    if any(each["status"] == "failed" for each in outcomes):
+        sys.stderr.write("Error: one or more programs did not change; the result names them.\n")
+        sys.stderr.flush()
+        linger()
+        sys.exit(1)
+
+
+def system_change(action, names):
+    """`recipe --system install|update|remove` on an A/B computer: the booted root is locked, the other
+    root is written. Several names at once: each in turn, one failure not stopping the others."""
     state = system_state()
     other = state["other"]["packages"]
-    if action in ("update", "remove") and name not in other:
-        fail("%s is not installed in the other root" % name)
-    if action == "install" and name in other:
-        fail("%s is already in the other root" % name)
-    written = [name]
-    if action != "remove":
+    outcomes, planned, to_play, seen, written = [], [], [], set(), []
+    for name in names:
+        before = other.get(name)
+        if action in ("update", "remove") and before is None:
+            outcomes.append({"name": name, "status": "failed", "error": "%s is not installed in the other root" % name})
+            continue
+        if action == "install" and before is not None:
+            outcomes.append({"name": name, "status": "failed", "error": "%s is already in the other root" % name})
+            continue
+        if action == "remove":
+            planned.append((name, None))
+            continue
+        if action == "install" and before is not None:
+            outcomes.append({"name": name, "status": "failed", "error": "%s is already in the other root" % name})
+            continue
+        if action == "update" and update_fails(name):
+            outcomes.append({"name": name, "status": "failed",
+                             "error": "cannot put the files of %s in place: No space left on device (os error 28)" % name})
+            continue
         item = recipe(name)
         # What it needs at run time and the other root lacks is written with it.
         needed = [recipe(dep) for dep in item["deps"] if dep not in other]
-        order = needed + [recipe(dep) for dep in item["build_deps"]] + [item]
-        emit(event="plan", recipes=[{"name": each["name"], "steps": each["steps"]} for each in order])
-        for each in order:
-            play(each)
-        # As the real recipe: the producer's own last event comes before the other root is written.
-        emit(event="done", recipe=name)
-        pause(0.6)
-        for each in needed:
-            other[each["name"]] = each["version"]
-        other[name] = item["version"]
-        written = [each["name"] for each in needed] + [name]
-    else:
+        for each in needed + [recipe(dep) for dep in item["build_deps"]] + [item]:
+            if each["name"] not in seen:
+                seen.add(each["name"])
+                to_play.append(each)
+        planned.append((name, item))
+    if to_play:
+        emit(event="plan", recipes=[{"name": each["name"], "steps": each["steps"]} for each in to_play])
+    for each in outcomes:
+        emit(event="failed", recipe=each["name"], reason=each["error"])
+    for name, item in planned:
+        if item is not None:
+            continue
+        before = other.get(name)
         pause(0.4)
         del other[name]
+        written.append(name)
+        record("remove", name, before, None, path=system_history_path())
+        outcomes.append({"name": name, "from": before, "status": "removed"})
+    for each in to_play:
+        play(each)
+    # As the real recipe: the producer's own last event comes before the other root is written.
+    for name, item in planned:
+        if item is not None:
+            emit(event="done", recipe=name)
+    if any(item is not None for name, item in planned):
+        pause(0.6)
+    for name, item in planned:
+        if item is None:
+            continue
+        before = other.get(name)
+        needed = [recipe(dep) for dep in item["deps"] if dep not in other]
+        for each in needed:
+            other[each["name"]] = each["version"]
+            written.append(each["name"])
+            record("install", each["name"], None, each["version"], path=system_history_path())
+        other[name] = item["version"]
+        written.append(name)
+        record("update" if before else "install", name, before, item["version"], path=system_history_path())
+        outcomes.append({"name": name, "from": before, "to": item["version"], "status": "updated"})
     write(SYSTEM, state)
-    effects = play_effects()
+    effects = play_effects() if written else {"status": "unchanged"}
+    first = planned[0][0] if planned else (names[0] if names else "")
     # The A/B answer carries what was written and how the caches ended, and nothing of the settings files,
     # accounts or state folders (tools/recipe system_route.rs, `change`).
-    print(json.dumps({"action": action, "package": name, "packages": written,
+    print(json.dumps({"action": action, "package": first, "packages": written,
                       "other_root": state["other"]["root"], "other_mount": OTHER_MOUNT,
                       "running_root": state["booted"]["root"], "active_now": False,
-                      "in_other_root": name in other, "effects": effects,
-                      "state": "none" if action == "remove" else "installed", "freed_bytes": 0}))
+                      "in_other_root": first in other, "effects": effects,
+                      "state": "none" if action == "remove" else "installed", "freed_bytes": 0,
+                      "recipes": outcomes}))
+    system_failed_end(outcomes)
     end_system_change(effects)
 
 
@@ -1097,57 +1316,93 @@ def one_root_view():
     return {"root": "/", "packages": summary({each["name"]: each["version"] for each in installed()})}
 
 
-def one_root_change(action, name):
+def one_root_change(action, names):
     """`recipe --system install|update|remove` on a computer with one root: written into the running root,
     active at once. The answer is `root_route`'s: what was written, what was already there, the settings files
-    left as they were and the new ones beside them, the accounts created, the state folders made, the effects."""
+    left as they were and the new ones beside them, the accounts created, the state folders made, the effects.
+    Several names at once: each in turn, one failure not stopping the others."""
     items = installed()
-    current = next((each for each in items if each["name"] == name), None)
     present, kept, beside, created, seeded = [], [], [], [], []
-    if action in ("update", "remove") and not current:
-        fail("%s is not installed in this system's root" % name)
-    if action == "install" and current:
-        fail("%s is already installed in this system's root" % name)
-    if action == "remove":
-        sys.stderr.write("recipe: removing %s %s\n" % (name, current["version"]))
-        pause(0.4)
-        items.remove(current)
-        written = [name]
-        record("remove", name, current["version"], None, None)
-    else:
+    outcomes, planned, to_play, seen, written = [], [], [], set(), []
+    for name in names:
+        current = next((each for each in items if each["name"] == name), None)
+        if action in ("update", "remove") and not current:
+            outcomes.append({"name": name, "status": "failed",
+                             "error": "%s is not installed in this system's root" % name})
+            continue
+        if action == "install" and current:
+            outcomes.append({"name": name, "status": "failed",
+                             "error": "%s is already installed in this system's root" % name})
+            continue
+        if action == "remove":
+            planned.append((name, None, current))
+            continue
+        if action == "update" and update_fails(name):
+            outcomes.append({"name": name, "status": "failed",
+                             "error": "cannot put the files of %s in place: No space left on device (os error 28)" % name})
+            continue
         item = recipe(name)
-        names = [each["name"] for each in items]
+        names_here = [each["name"] for each in items]
         # What it needs at run time that the root has already is skipped; the rest is written with it.
-        present = [dep for dep in item["deps"] if dep in names]
-        needed = [recipe(dep) for dep in item["deps"] if dep not in names]
-        order = needed + [recipe(dep) for dep in item["build_deps"]] + [item]
-        emit(event="plan", recipes=[{"name": each["name"], "steps": each["steps"]} for each in order])
+        present += [dep for dep in item["deps"] if dep in names_here]
+        order = ([recipe(dep) for dep in item["deps"] if dep not in names_here]
+                 + [recipe(dep) for dep in item["build_deps"]] + [item])
         for each in order:
+            if each["name"] not in seen:
+                seen.add(each["name"])
+                to_play.append(each)
+        planned.append((name, item, current))
+    if to_play:
+        emit(event="plan", recipes=[{"name": each["name"], "steps": each["steps"]} for each in to_play])
+    for each in outcomes:
+        emit(event="failed", recipe=each["name"], reason=each["error"])
+    if action == "remove":
+        for name, item, current in planned:
+            sys.stderr.write("recipe: removing %s %s\n" % (name, current["version"]))
+            pause(0.4)
+            items.remove(current)
+            written.append(name)
+            record("remove", name, current["version"], None, path=system_history_path())
+            outcomes.append({"name": name, "from": current["version"], "status": "removed"})
+    else:
+        for each in to_play:
             play(each)
         # As the real recipe: the producer's own last event comes before the root is written.
-        emit(event="done", recipe=name)
-        pause(0.6)
-        written = [each["name"] for each in needed] + [name]
-        for each in needed + [item]:
-            gone = next((old for old in items if old["name"] == each["name"]), None)
-            if gone:
-                items.remove(gone)
-            items.append({"name": each["name"], "version": each["version"], "recipe": "/usr/share/recipe/recipes/%s.rhai" % each["name"],
-                          "files": [], "installed_on": int(time.time()), "size_bytes": 1 << 20})
-        record("update" if action == "update" else "install", name, current["version"] if current else None, item["version"], None)
-        if item["about"]["kind"] == "system":
-            # What a group of the system's own software writes besides its files.
-            kept = ["etc/%s/%s.conf" % (name, name)]
-            beside = ["etc/%s/%s.conf" % (name, name)]
-            created = [{"package": name, "kind": "user", "name": name, "id": 990, "group": None}]
-            seeded = ["var/lib/%s" % name]
+        for name, item, current in planned:
+            emit(event="done", recipe=name)
+        if planned:
+            pause(0.6)
+        for name, item, current in planned:
+            names_here = [each["name"] for each in items]
+            needed = [recipe(dep) for dep in item["deps"] if dep not in names_here]
+            for each in needed + [item]:
+                gone = next((old for old in items if old["name"] == each["name"]), None)
+                if gone:
+                    items.remove(gone)
+                items.append({"name": each["name"], "version": each["version"],
+                              "recipe": "/usr/share/recipe/recipes/%s.rhai" % each["name"],
+                              "files": [], "installed_on": int(time.time()), "size_bytes": 1 << 20})
+                written.append(each["name"])
+            record("update" if action == "update" else "install", name,
+                   current["version"] if current else None, item["version"], path=system_history_path())
+            outcomes.append({"name": name, "from": current["version"] if current else None,
+                             "to": item["version"], "status": "updated"})
+            if item["about"]["kind"] == "system":
+                # What a group of the system's own software writes besides its files.
+                kept += ["etc/%s/%s.conf" % (name, name)]
+                beside += ["etc/%s/%s.conf" % (name, name)]
+                created += [{"package": name, "kind": "user", "name": name, "id": 990, "group": None}]
+                seeded += ["var/lib/%s" % name]
     save(sorted(items, key=lambda each: each["name"]))
-    effects = play_effects()
-    print(json.dumps({"action": action, "package": name, "packages": written, "root": "/",
+    effects = play_effects() if written else {"status": "unchanged"}
+    first = planned[0][0] if planned else (names[0] if names else "")
+    print(json.dumps({"action": action, "package": first, "packages": written, "root": "/",
                       "receipt": "/usr/lib/recipe/system.json", "kept_config": kept,
                       "new_config_beside": [path + ".recipe-new" for path in beside], "accounts_created": created,
                       "var_seeded": seeded, "present": present, "effects": effects,
-                      "state": "none" if action == "remove" else "installed", "freed_bytes": 0}))
+                      "state": "none" if action == "remove" else "installed", "freed_bytes": 0,
+                      "recipes": outcomes}))
+    system_failed_end(outcomes)
     end_system_change(effects)
 
 
@@ -1211,8 +1466,11 @@ def main(args):
         elif not arg.startswith("--"):
             words.append(arg)
     command = words[0] if words else ""
-    if command in ("install", "update", "remove", "download", "build", "state") and len(words) == 2:
-        words[1] = words[1].split(":", 1)[-1]  # SOURCE:NAME; the stand-in's names are unique
+    if command in ("install", "update", "remove"):
+        # SOURCE:NAME on each name; the stand-in's names are unique.
+        words = [command] + [word.split(":", 1)[-1] for word in words[1:]]
+    elif command in ("download", "build", "state") and len(words) == 2:
+        words[1] = words[1].split(":", 1)[-1]
     which = "downloads" if "--downloads" in args else "build" if "--build" in args else None
     if command == "installed" and system and not AB:
         if SLOW_READS > 0:
@@ -1224,8 +1482,16 @@ def main(args):
             time.sleep(SLOW_READS)
         print(json.dumps(system_view()))
         return
-    if system and command in ("install", "update", "remove") and len(words) == 2:
-        (one_root_change if not AB else system_change)(command, words[1])
+    if system and command == "updates":
+        if SLOW_READS > 0:
+            time.sleep(SLOW_READS)
+        print(json.dumps(system_updates()))
+        return
+    if system and command == "history":
+        print(json.dumps({"schema_version": 1, "history": read_history(system_history_path())}))
+        return
+    if system and command in ("install", "update", "remove") and len(words) >= 2:
+        (one_root_change if not AB else system_change)(command, words[1:])
         return
     if system and AB and command == "state" and len(words) == 2:
         # On an A/B system the program is in the other root or it is not: the system's software has no
@@ -1238,7 +1504,7 @@ def main(args):
                           "steps": item["steps"], "on_disk": {"downloads": 0, "build": 0, "unfinished": 0}}))
         return
     if system and command not in ("state",):
-        fail("--system supports install, update, remove, installed and state")
+        fail("--system supports install, update, remove, installed, updates, history and state")
     if command in ("list", "installed", "updates") and SLOW_READS > 0:
         time.sleep(SLOW_READS)
     if command == "info" and len(words) == 2:
@@ -1277,7 +1543,10 @@ def main(args):
         print(json.dumps(answer) if "--json" in args or not sys.stdout.isatty() else answer["state"])
     elif command == "history":
         print(json.dumps({"schema_version": 1, "history": history()}))
-    elif command in ("download", "build", "install", "update") and len(words) == 2:
+    elif command == "update" and len(words) >= 2:
+        # One program or several: brief 7 of tools/recweb/PLAN.md, one failure not stopping the others.
+        run_update(words[1:], keep)
+    elif command in ("download", "build", "install") and len(words) == 2:
         run_command(command, words[1], keep)
     elif command == "remove" and len(words) == 2:
         remove(words[1], "--keep" in args)

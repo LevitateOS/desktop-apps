@@ -286,8 +286,8 @@ void Window::copyOther(bool askFirst, bool discardChanges)
             c.happens << tr("Root %1 holds the previous system. After this there is no previous system to start.").arg(status_.other);
     } else {
         c.title = tr("Make root %1 a copy of root %2?").arg(status_.other, status_.booted);
-        c.happens << tr("Root %1 is overwritten with a fresh copy of root %2. Everything on root %1 is lost, including changes "
-                        "made there, such as software Recipe installed into it.")
+        c.happens << tr("Root %1 is overwritten with a fresh copy of root %2. Changes made there by hand are lost. "
+                        "Programs waiting only in root %1 are written into it again at the next system change.")
                          .arg(status_.other, status_.booted);
         c.happens << otherRootFacts();
     }
@@ -605,8 +605,8 @@ void Window::runUpdate(bool askFirst, const QString &version, bool reinstall, bo
             c.happens << tr("Release %1 is downloaded and checked.").arg(version);
     }
     c.happens << tr("Your settings in /etc are saved first, so they can be restored if the new release does not suit them.");
-    c.happens << tr("Root %1 is overwritten with a fresh copy of root %2, and release %3 is installed into it. Everything on root %1 "
-                    "is lost, including software Recipe installed there.")
+    c.happens << tr("Root %1 is overwritten with a fresh copy of root %2, and release %3 is installed into it. Changes made "
+                    "there by hand are lost. Programs waiting only in root %1 are written into it again at the next system change.")
                      .arg(other, booted, version);
     if (discardChanges) {
         if (status_.otherHolds == QLatin1String("previous"))

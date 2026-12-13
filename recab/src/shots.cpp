@@ -195,7 +195,9 @@ int takeShots(Window &window, const QString &folder)
     expect(QStringLiteral("the copy asks first, on the Before page, and says it overwrites the other root"),
            window.showingBefore() && said.contains(QStringLiteral("Nothing has started.")) && said.contains(QStringLiteral("Make root B a copy of root A?"))
                && said.contains(QStringLiteral("Root B is overwritten with a fresh copy of root A"))
-               && said.contains(QStringLiteral("Everything on root B is lost")) && said.contains(QStringLiteral("Root A is not changed."))
+               && said.contains(QStringLiteral("Changes made there by hand are lost"))
+               && said.contains(QStringLiteral("Programs waiting only in root B are written into it again at the next system change"))
+               && said.contains(QStringLiteral("Root A is not changed."))
                && said.contains(QStringLiteral("recab copy")) && !window.busy());
     expect(QStringLiteral("it says the truth about the password (%1)").arg(helper ? "asked" : "none asked"),
            helper ? said.contains(QStringLiteral("You are asked for the administrator password."))
@@ -465,10 +467,14 @@ int takeShots(Window &window, const QString &folder)
            words().contains(QStringLiteral("At the next restart: your change to /etc/fstab is taken away.")));
     save("r23-requests");
 
-    // ---- Words that are not part of this window's concepts, anywhere it said anything.
+    // ---- Words that are not part of this window's concepts, anywhere it said anything. The sentence
+    // before a copy and an update now says "at the next system change" (tools/recweb/PLAN.md, brief 8),
+    // so that phrase is taken out first: the old lifecycle's "next system" is what is forbidden.
+    QString lifecycle = everything;
+    lifecycle.remove(QRegularExpression(QStringLiteral("next system change"), QRegularExpression::CaseInsensitiveOption));
     static const QRegularExpression never(QStringLiteral("trial|seal|candidate|commit|rollback|generation|adoption|prepar|finali[sz]e|next system|known-good"),
                                           QRegularExpression::CaseInsensitiveOption);
-    const QRegularExpressionMatch bad = never.match(everything);
+    const QRegularExpressionMatch bad = never.match(lifecycle);
     expect(QStringLiteral("no word of the old lifecycle was said (%1)").arg(bad.hasMatch() ? bad.captured() : QString()), !bad.hasMatch());
     QString noCopyForAgent = everything;
     noCopyForAgent.remove(QStringLiteral("Copy for agent"));

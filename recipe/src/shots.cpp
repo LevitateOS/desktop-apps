@@ -396,7 +396,8 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         env.set("RECIPE_GUI_CMDLINE", scratch + "/locked-cmdline");
         env.set("RECIPE_STANDIN_STATE", scratch + "/locked-state");
         env.unset("RECIPE_STANDIN_LOG");
-        env.unset("RECIPE_GUI_SYSTEM_ROOT");
+        // The computer's own store, whose sources `list` reads: a folder of this check, not /var/lib/recipe.
+        env.set("RECIPE_GUI_SYSTEM_ROOT", scratch + "/locked-system");
         env.unset("RECIPE_STANDIN_AB");
         env.unset("RECIPE_STANDIN_NOT_DONE");
         // A helper that notes what it was given and runs it: only changes for everyone go through it.
@@ -419,9 +420,10 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         expect(QStringLiteral("the other root starts as a copy of the booted one: nothing is only in it"),
                !catalog.installedItem("gimp", Place::Other) && !catalog.installedItem("element", Place::Other)
                    && !catalog.installedItem("gimp", Place::Computer)->leavesOther);
-        expect(QStringLiteral("updates: the person's store by `recipe updates`, the booted root's from the collection's versions"),
-               catalog.update("tree", Place::Me) && !catalog.update("tree", Place::Me)->fromCollection
-                   && catalog.update("gimp", Place::Computer) && catalog.update("gimp", Place::Computer)->fromCollection);
+        expect(QStringLiteral("updates: the person's store from `recipe updates`, everyone's from `recipe --system updates`"),
+               catalog.update("tree", Place::Me) && !catalog.update("tree", Place::Me)->changesKnown
+                   && catalog.update("gimp", Place::Computer) && catalog.update("gimp", Place::Computer)->from == "3.0.4"
+                   && catalog.update("gimp", Place::Computer)->to == "3.0.6");
         expect(QStringLiteral("only the person's store has storage figures"),
                catalog.stores[int(Place::Me)].has && !catalog.stores[int(Place::Computer)].has);
         expect(QStringLiteral("Recipe said this system's C library, and the status line is not about a next system"),
@@ -749,7 +751,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         env.set("RECIPE_STANDIN_STATE", scratch + "/plain-state");
         env.unset("RECIPE_STANDIN_LOG");
         env.set("RECIPE_STANDIN_AB", "0");
-        env.unset("RECIPE_GUI_SYSTEM_ROOT");
+        env.set("RECIPE_GUI_SYSTEM_ROOT", scratch + "/plain-system");
         env.set("RECIPE_GUI_ROOT_HELPER", QFileInfo(recipe).absolutePath() + "/helper-log");
         env.set("HELPER_LOG", scratch + "/plain-helper.log");
 
@@ -949,6 +951,52 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                        && !said.contains("Written into this computer's root"));
             save(window, "p13b-installed-caches-failed-one-root");
         }
+
+        // "Update all": the programs whose newer recipe asks for nothing more, for everyone and then
+        // for the person. Element's update adds to what it may use, so it is left out by name; Rust
+        // is made to fail and the others still go; tree's changes Recipe does not know, so it is
+        // included and named as such beside the button.
+        {
+            Environment failing;
+            failing.set("RECIPE_STANDIN_UPDATE_FAIL", "rust");
+            window.refresh();
+            waitUntilIdle(window, 30);
+            window.showInstalled();
+            settle(150);
+            const QString offered = wordsOn(window);
+            expect(QStringLiteral("Installed offers Update all, names what it leaves out and what it does not know (%1)").arg(offered.left(120)),
+                   buttonTexts(window).contains("Update all")
+                       && offered.contains("Left out of Update all: Element")
+                       && offered.contains("Recipe does not know what changed for tree"));
+            save(window, "p14-update-all");
+            const qsizetype before = changesAsked().size();
+            clickButton(window.installedPage(), "Update all");
+            waitUntilIdle(window, 60);
+            settle(200);
+            const QList<Asked> now = asked(before);
+            QStringList asked_;
+            for (const Asked &each : now)
+                asked_ << each.route + ": " + each.arguments.join(' ');
+            expect(QStringLiteral("Update all: one run for everyone, then one for the person (%1)").arg(asked_.join(" | ")),
+                   now.size() == 2 && now[0].route == "system"
+                       && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "levitate:rust", "levitate:thunderbird",
+                                                   "--machine-events", "--stop-on-stdin-close"})
+                       && now[1].route == "me"
+                       && kinds(now[1].arguments, {"update", "local:tree", "--machine-events", "--stop-on-stdin-close"}));
+            const QStringList results = window.runPage()->allResults();
+            expect(QStringLiteral("the result names each program: what updated, what failed, and why (%1)").arg(results.join(" | ")),
+                   results.contains("Updated GIMP and Thunderbird.")
+                       && results.contains("Rust did not update: cannot put the files of rust in place: No space left on device (os error 28).")
+                       && results.contains("Updated tree."));
+            expect(QStringLiteral("what updated is at the new version, what failed stays as it was"),
+                   window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.6"
+                       && window.catalog().installedItem("rust", Place::Computer)->version == "1.94.1"
+                       && window.catalog().installedItem("tree", Place::Me)->version == "2.3.2");
+            save(window, "p15-update-all-done");
+            clickButton(window.runPage(), "Back");
+            settle(150);
+            expect(QStringLiteral("Back goes to Installed, where Update all was pressed"), window.installedPage()->isVisible());
+        }
     }
 
     // ---- A system that is not one a recipe is made for (ABOUT.systems): the same one line, and the recipe can still be read.
@@ -957,6 +1005,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         env.unset("RECIPE_GUI_PACKAGE_ROOT");
         env.set("RECIPE_GUI_CMDLINE", scratch + "/open-cmdline");
         env.set("RECIPE_STANDIN_STATE", scratch + "/other-os-state");
+        env.set("RECIPE_GUI_SYSTEM_ROOT", scratch + "/other-os-system");
         env.unset("RECIPE_STANDIN_LOG");
         env.set("RECIPE_STANDIN_AB", "0");
         env.unset("RECIPE_STANDIN_EFFECTS");
