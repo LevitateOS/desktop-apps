@@ -4,22 +4,30 @@
 
 #include <algorithm>
 #include <cstring>
-#include <set>
+#include <unordered_set>
 #include <utility>
 
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 namespace {
 
 const qint64 ownEntry = 1 << 20; // a file this big or bigger is shown by itself
 
+struct FileKeyHash {
+    size_t operator()(const std::pair<dev_t, ino_t> &k) const noexcept
+    {
+        return std::hash<uint64_t>{}(uint64_t(k.first)) ^ (std::hash<uint64_t>{}(uint64_t(k.second)) * 0x9e3779b97f4a7c15ULL);
+    }
+};
+
 struct Walk {
     bool apparent;
     dev_t device;
-    std::set<std::pair<dev_t, ino_t>> linked; // files with several names, counted once
+    std::unordered_set<std::pair<dev_t, ino_t>, FileKeyHash> linked; // files with several names, counted once
     std::atomic<qint64> *files, *bytes;
     QStringList *unreadable;
     const QThread *thread;
@@ -66,6 +74,7 @@ void walk(int fd, Node *node, const QString &path, Walk &w)
                 walk(below, child.get(), childPath, w);
             node->bytes += child->bytes;
             node->files += child->files;
+            node->lastUsed = std::max(node->lastUsed, child->lastUsed);
             node->children.push_back(std::move(child));
             continue;
         }
@@ -97,6 +106,7 @@ void walk(int fd, Node *node, const QString &path, Walk &w)
             smallUsed = std::max(smallUsed, used);
         }
         node->bytes += size;
+        node->lastUsed = std::max(node->lastUsed, used);
         ++node->files;
         ++*w.files;
         *w.bytes += size;
@@ -128,21 +138,26 @@ QString Node::path() const
 
 qint64 Node::newest() const
 {
-    qint64 latest = lastUsed;
-    for (const auto &child : children)
-        latest = std::max(latest, child->newest());
-    return latest;
+    return lastUsed;
 }
 
-Scanner::Scanner(const QStringList &roots, bool apparent, QObject *parent)
+Scanner::Scanner(const QStringList &roots, bool apparent, QObject *parent,
+                 std::function<void(Node *)> postProcess)
     : QThread(parent)
     , roots_(roots)
     , apparent_(apparent)
+    , postProcess_(std::move(postProcess))
 {
 }
 
 void Scanner::run()
 {
+    // Lower I/O priority to idle so background disk walks never starve desktop I/O.
+#ifdef SYS_ioprio_set
+    constexpr int ioprioWhoProcess = 1;
+    constexpr int ioprioClassIdle = 3;
+    syscall(SYS_ioprio_set, ioprioWhoProcess, 0, ioprioClassIdle << 13);
+#endif
     auto top = std::make_shared<Node>();
     top->dir = true;
     for (const QString &root : roots_) {
@@ -163,8 +178,11 @@ void Scanner::run()
         walk(fd, child.get(), root, w);
         top->bytes += child->bytes;
         top->files += child->files;
+        top->lastUsed = std::max(top->lastUsed, child->lastUsed);
         top->children.push_back(std::move(child));
     }
     sortBiggestFirst(top.get());
+    if (postProcess_ && !isInterruptionRequested())
+        postProcess_(top.get());
     tree_ = top;
 }

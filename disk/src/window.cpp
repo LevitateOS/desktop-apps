@@ -286,8 +286,29 @@ void Window::scan()
     if (scanner_)
         return;
     scanFiles_ = scanBytes_ = 0;
-    scanner_ = new Scanner(roots_, apparent_, this);
-    connect(scanner_, &QThread::finished, this, &Window::scanned);
+    const QString home = home_;
+    const QStringList never = never_;
+    auto workerFound = std::make_shared<QList<Finding>>();
+    auto workerNow = std::make_shared<qint64>(0);
+    scanner_ = new Scanner(roots_, apparent_, this, [home, never, workerFound, workerNow](Node *tree) {
+        *workerNow = QDateTime::currentSecsSinceEpoch();
+        *workerFound = findMess(tree, home, *workerNow, never);
+    });
+    connect(scanner_, &QThread::finished, this, [this, workerFound, workerNow] {
+        tick_->stop();
+        tree_ = scanner_->tree();
+        unreadable_ = int(scanner_->unreadable().size());
+        scanner_->deleteLater();
+        scanner_ = nullptr;
+        const qint64 now = *workerNow ? *workerNow : QDateTime::currentSecsSinceEpoch();
+        found_ = std::move(*workerFound);
+        mess_->show(tree_, found_, roots_, spaceAt(home_), home_, never_, now);
+        browse_->show(tree_, found_, home_, now);
+        frame_->setBadge(QStringLiteral("mess"), int(found_.size()));
+        frame_->setStatus(tr("Looked at the disk at %1")
+                              .arg(QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
+        drawDisk();
+    });
     mess_->showScanning(roots_);
     browse_->showLoading(tr("Looking at the disk"), tr("Reading %1. Nothing is changed.").arg(roots_.join(tr(", "))));
     frame_->setStatus(tr("Looking at the disk…"));
@@ -298,19 +319,7 @@ void Window::scan()
 
 void Window::scanned()
 {
-    tick_->stop();
-    tree_ = scanner_->tree();
-    unreadable_ = int(scanner_->unreadable().size());
-    scanner_->deleteLater();
-    scanner_ = nullptr;
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    found_ = findMess(tree_.get(), home_, now, never_);
-    mess_->show(tree_, found_, roots_, spaceAt(home_), home_, never_, now);
-    browse_->show(tree_, found_, home_, now);
-    frame_->setBadge(QStringLiteral("mess"), int(found_.size()));
-    frame_->setStatus(tr("Looked at the disk at %1")
-                          .arg(QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
-    drawDisk();
+    // Handled inline in Window::scan() with off-UI worker results.
 }
 
 QString Window::pickBiggestUnnamed()

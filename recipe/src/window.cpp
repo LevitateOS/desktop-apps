@@ -26,6 +26,7 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTime>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 
@@ -70,7 +71,11 @@ Window::Window(QWidget *parent)
             showStorage();
     });
 
-    connect(browse_->searchBox(), &QLineEdit::textChanged, this, [this] { showBrowse(category_); });
+    auto *searchDebounce = new QTimer(this);
+    searchDebounce->setSingleShot(true);
+    searchDebounce->setInterval(120);
+    connect(searchDebounce, &QTimer::timeout, this, [this] { showBrowse(category_); });
+    connect(browse_->searchBox(), &QLineEdit::textChanged, this, [searchDebounce] { searchDebounce->start(); });
     connect(browse_->categoryBox(), &QComboBox::activated, this,
             [this](int index) { showBrowse(browse_->categoryBox()->itemData(index).toString()); });
     connect(browse_->fromBox(), &QComboBox::activated, this,

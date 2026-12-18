@@ -8,6 +8,7 @@
 #include <QThread>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -38,7 +39,10 @@ class Scanner : public QThread {
 public:
     // `apparent` counts each file's length instead of the room it takes on
     // disk; a sample tree of empty-but-long files needs it.
-    Scanner(const QStringList &roots, bool apparent, QObject *parent = nullptr);
+    // Optional `postProcess` runs on the worker thread right after the walk
+    // finishes so expensive analysis (e.g. findMess) stays off the UI thread.
+    Scanner(const QStringList &roots, bool apparent, QObject *parent = nullptr,
+            std::function<void(Node *)> postProcess = {});
 
     // The tree, once finished: a nameless top with one child per root.
     std::shared_ptr<Node> tree() const { return tree_; }
@@ -52,6 +56,7 @@ protected:
 private:
     QStringList roots_;
     bool apparent_;
+    std::function<void(Node *)> postProcess_;
     std::shared_ptr<Node> tree_;
     QStringList unreadable_;
     std::atomic<qint64> files_{0}, bytes_{0};

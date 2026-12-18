@@ -401,28 +401,41 @@ void RecipeClient::load(Loaded done)
         done(ok, *fresh, problem);
     };
 
-    // What is read, in order. The collection first; then each place's
-    // software, updates and storage. Queries run in parallel and are applied
-    // in step order once all finish.
+    // What is read, in order. Collapse list + installed + updates + storage +
+    // history into a single `recipe snapshot --include-storage --json` call
+    // instead of spawning 5 separate processes.
     auto steps = std::make_shared<QList<Step>>();
     const bool one = explicit_;
     fresh->twoPlaces = !one;
-    steps->append({QStringList{"list", "--json"} + collection() + store(), [fresh](const QJsonObject &list) { readList(list, *fresh); }, nullptr});
-    auto store_ = [&](Place place) {
-        steps->append({QStringList{"installed", "--json"} + at(place), [fresh, place](const QJsonObject &a) { readInstalled(a, *fresh, place); }, nullptr});
-        steps->append({QStringList{"updates", "--json"} + collection() + at(place), [fresh, place](const QJsonObject &a) { readUpdates(a, *fresh, place); }, nullptr});
-        // What the store takes is said beside the list; the list does not wait on it failing.
-        steps->append({QStringList{"storage", "--json"} + at(place), [fresh, place](const QJsonObject &a) { readStorage(a, *fresh, place); },
-                       [](const QString &) {}});
-        // What was done to the store; like storage, its absence only leaves the history out.
-        steps->append({QStringList{"history", "--json"} + at(place), [fresh, place](const QJsonObject &a) { readHistory(a, *fresh, place); },
-                       [](const QString &) {}});
+    auto readSnapshot = [fresh](const QJsonObject &snap, Place place, bool withList) {
+        if (withList && snap["list"].isObject())
+            readList(snap["list"].toObject(), *fresh);
+        if (snap["installed"].isObject())
+            readInstalled(snap["installed"].toObject(), *fresh, place);
+        if (snap["updates"].isObject())
+            readUpdates(snap["updates"].toObject(), *fresh, place);
+        if (snap["storage"].isObject())
+            readStorage(snap["storage"].toObject(), *fresh, place);
+        if (snap["history"].isObject())
+            readHistory(snap["history"].toObject(), *fresh, place);
     };
     if (one) {
-        store_(Place::Computer);
+        steps->append({QStringList{"snapshot", "--include-storage", "--json"} + collection() + store(),
+                       [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Computer, true); },
+                       nullptr});
     } else {
-        // The computer's own software is read the same way on both kinds of computer.
-        store_(Place::Me);
+        const bool customSystemRoot = qEnvironmentVariableIsSet("RECIPE_GUI_SYSTEM_ROOT");
+        if (customSystemRoot) {
+            steps->append({QStringList{"list", "--json"} + collection() + store(),
+                           [fresh](const QJsonObject &list) { readList(list, *fresh); }, nullptr});
+        }
+        // User store: single snapshot invocation for list (when using default
+        // system root), installed, updates, storage, and history.
+        steps->append({QStringList{"snapshot", "--include-storage", "--json"} + collection(),
+                       [readSnapshot, customSystemRoot](const QJsonObject &snap) {
+                           readSnapshot(snap, Place::Me, !customSystemRoot);
+                       },
+                       nullptr});
         steps->append({QStringList{"--system", "installed", "--json"}, [fresh](const QJsonObject &a) { readSystem(a, *fresh); },
                        [fresh](const QString &why) { fresh->computerProblem = why; }});
         // What can be updated and what was done for everyone. Recipe answers these from the root a
