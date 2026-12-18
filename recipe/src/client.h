@@ -40,8 +40,8 @@ public:
     // Read again every time: a check swaps the command line file between passes.
     Places places() const;
 
-    // Reads the catalog from `list`, `installed`, `updates`, `storage` and `history`, one after the
-    // other, without holding the window up. `done` gets the catalog, or the
+    // Reads the catalog from `list`, `installed`, `updates`, `storage` and `history` in parallel,
+    // without holding the window up. `done` gets the catalog, or the
     // problem when it could not be read.
     using Loaded = std::function<void(bool ok, const Catalog &catalog, const QString &problem)>;
     void load(Loaded done);
@@ -85,7 +85,7 @@ public:
 
 private:
     using Answered = std::function<void(const QJsonObject &answer, const QString &problem)>;
-    Run *startQuery(const QStringList &arguments, std::function<bool()> current, Answered then);
+    Run *startQuery(const QStringList &arguments, std::function<bool(Run *)> current, Answered then);
     void query(const QStringList &arguments, Answered then);
     void stopLoad();
     // `place`: the person's own store runs without the root helper.

@@ -80,7 +80,7 @@ QStringList RecipeClient::at(Place place) const
 // 300 s, each overridable for the stories with RECIPE_GUI_QUERY_SECONDS.
 // Reads never go through the root helper, so they are the window's own to
 // end; a question asked again stops the one still running first.
-Run *RecipeClient::startQuery(const QStringList &arguments, std::function<bool()> current, Answered then)
+Run *RecipeClient::startQuery(const QStringList &arguments, std::function<bool(Run *)> current, Answered then)
 {
     auto *run = new Run(program_, arguments, this);
     int limit = qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS");
@@ -94,7 +94,7 @@ Run *RecipeClient::startQuery(const QStringList &arguments, std::function<bool()
                                  .arg(limit));
     connect(run, &Run::finished, this, [run, current, asked, then](bool ok) {
         run->deleteLater();
-        if (!current())
+        if (!current(run))
             return; // asked again since: the newer question answers
         if (!ok) {
             then({}, tr("%1 failed: %2").arg(asked, run->problem()));
@@ -124,12 +124,10 @@ void RecipeClient::query(const QStringList &arguments, Answered then)
         queryRun_->stop();
     ++queryGen_;
     const int gen = queryGen_;
-    QPointer<Run> run;
-    run = startQuery(
+    queryRun_ = startQuery(
         arguments,
-        [this, gen, &run]() { return gen == queryGen_ && run == queryRun_; },
+        [this, gen](Run *run) { return gen == queryGen_ && run == queryRun_; },
         std::move(then));
-    queryRun_ = run;
 }
 
 void RecipeClient::stopLoad()
@@ -443,7 +441,7 @@ void RecipeClient::load(Loaded done)
         const Step &step = steps->at(index);
         Run *run = startQuery(
             step.arguments,
-            [this, gen]() { return gen == loadGen_; },
+            [this, gen](Run *) { return gen == loadGen_; },
             [steps, results, remaining, finish, index](const QJsonObject &answer, const QString &problem) {
                 (*results)[index] = qMakePair(answer, problem);
                 if (--(*remaining) > 0)
