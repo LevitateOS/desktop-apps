@@ -424,17 +424,13 @@ void RecipeClient::load(Loaded done)
                        [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Computer, true); },
                        nullptr});
     } else {
-        const bool customSystemRoot = qEnvironmentVariableIsSet("RECIPE_GUI_SYSTEM_ROOT");
-        if (customSystemRoot) {
-            steps->append({QStringList{"list", "--json"} + collection() + store(),
-                           [fresh](const QJsonObject &list) { readList(list, *fresh); }, nullptr});
-        }
-        // User store: single snapshot invocation for list (when using default
-        // system root), installed, updates, storage, and history.
+        // Keep `list --json + collection() + store()` separate so system sources
+        // under `/var/lib/recipe` are always loaded regardless of custom roots,
+        // while collapsing the 4 user-store queries into one `snapshot` spawn.
+        steps->append({QStringList{"list", "--json"} + collection() + store(),
+                       [fresh](const QJsonObject &list) { readList(list, *fresh); }, nullptr});
         steps->append({QStringList{"snapshot", "--include-storage", "--json"} + collection(),
-                       [readSnapshot, customSystemRoot](const QJsonObject &snap) {
-                           readSnapshot(snap, Place::Me, !customSystemRoot);
-                       },
+                       [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Me, false); },
                        nullptr});
         steps->append({QStringList{"--system", "installed", "--json"}, [fresh](const QJsonObject &a) { readSystem(a, *fresh); },
                        [fresh](const QString &why) { fresh->computerProblem = why; }});
