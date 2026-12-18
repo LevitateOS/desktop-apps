@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QDir>
+#include <QPair>
 #include <QRegularExpression>
 
 RecipeClient::RecipeClient(QObject *parent)
@@ -79,10 +80,8 @@ QStringList RecipeClient::at(Place place) const
 // 300 s, each overridable for the stories with RECIPE_GUI_QUERY_SECONDS.
 // Reads never go through the root helper, so they are the window's own to
 // end; a question asked again stops the one still running first.
-void RecipeClient::query(const QStringList &arguments, Answered then)
+Run *RecipeClient::startQuery(const QStringList &arguments, std::function<bool()> current, Answered then)
 {
-    if (queryRun_ && queryRun_->running())
-        queryRun_->stop();
     auto *run = new Run(program_, arguments, this);
     int limit = qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS");
     if (limit <= 0)
@@ -93,12 +92,9 @@ void RecipeClient::query(const QStringList &arguments, Answered then)
                                 "where it waits.")
                                  .arg(asked)
                                  .arg(limit));
-    ++queryGen_;
-    const int gen = queryGen_;
-    queryRun_ = run;
-    connect(run, &Run::finished, this, [this, run, gen, asked, arguments, then](bool ok) {
+    connect(run, &Run::finished, this, [run, current, asked, then](bool ok) {
         run->deleteLater();
-        if (gen != queryGen_ || run != queryRun_)
+        if (!current())
             return; // asked again since: the newer question answers
         if (!ok) {
             then({}, tr("%1 failed: %2").arg(asked, run->problem()));
@@ -119,6 +115,35 @@ void RecipeClient::query(const QStringList &arguments, Answered then)
         then(object, QString());
     });
     run->start();
+    return run;
+}
+
+void RecipeClient::query(const QStringList &arguments, Answered then)
+{
+    if (queryRun_ && queryRun_->running())
+        queryRun_->stop();
+    ++queryGen_;
+    const int gen = queryGen_;
+    QPointer<Run> run;
+    run = startQuery(
+        arguments,
+        [this, gen, &run]() { return gen == queryGen_ && run == queryRun_; },
+        std::move(then));
+    queryRun_ = run;
+}
+
+void RecipeClient::stopLoad()
+{
+    ++loadGen_;
+    if (loadInFlight_) {
+        loadInFlight_ = false;
+        --loading_;
+    }
+    for (const QPointer<Run> &run : std::as_const(loadRuns_)) {
+        if (run && run->running())
+            run->stop();
+    }
+    loadRuns_.clear();
 }
 
 static void readList(const QJsonObject &list, Catalog &fresh)
@@ -355,10 +380,17 @@ struct Step {
 
 void RecipeClient::load(Loaded done)
 {
+    stopLoad();
     ++loading_;
+    loadInFlight_ = true;
+    const int gen = loadGen_;
     auto fresh = std::make_shared<Catalog>();
-    auto finish = [this, done, fresh](bool ok, const QString &problem) {
+    auto finish = [this, done, fresh, gen](bool ok, const QString &problem) {
+        if (gen != loadGen_ || !loadInFlight_)
+            return;
+        loadInFlight_ = false;
         --loading_;
+        loadRuns_.clear();
         if (ok) {
             // What an installed program adds is what its recipe says it adds (ABOUT.adds).
             for (InstalledItem &item : fresh->installed) {
@@ -372,7 +404,8 @@ void RecipeClient::load(Loaded done)
     };
 
     // What is read, in order. The collection first; then each place's
-    // software, updates and storage.
+    // software, updates and storage. Queries run in parallel and are applied
+    // in step order once all finish.
     auto steps = std::make_shared<QList<Step>>();
     const bool one = explicit_;
     fresh->twoPlaces = !one;
@@ -404,24 +437,32 @@ void RecipeClient::load(Loaded done)
                        [fresh](const QString &why) { fresh->systemHistoryProblem = why; }});
     }
 
-    auto next = std::make_shared<std::function<void(int)>>();
-    *next = [this, steps, next, finish, fresh](int index) {
-        if (index >= steps->size())
-            return finish(true, QString());
+    auto results = std::make_shared<QList<QPair<QJsonObject, QString>>>(steps->size());
+    auto remaining = std::make_shared<int>(steps->size());
+    for (int index = 0; index < steps->size(); ++index) {
         const Step &step = steps->at(index);
-        query(step.arguments, [steps, next, finish, index](const QJsonObject &answer, const QString &problem) {
-            const Step &step = steps->at(index);
-            if (!problem.isEmpty()) {
-                if (!step.failed)
-                    return finish(false, problem);
-                step.failed(problem);
-            } else {
-                step.read(answer);
-            }
-            (*next)(index + 1);
-        });
-    };
-    (*next)(0);
+        Run *run = startQuery(
+            step.arguments,
+            [this, gen]() { return gen == loadGen_; },
+            [steps, results, remaining, finish, index](const QJsonObject &answer, const QString &problem) {
+                (*results)[index] = qMakePair(answer, problem);
+                if (--(*remaining) > 0)
+                    return;
+                for (int i = 0; i < steps->size(); ++i) {
+                    const Step &s = steps->at(i);
+                    const auto &res = results->at(i);
+                    if (!res.second.isEmpty()) {
+                        if (!s.failed)
+                            return finish(false, res.second);
+                        s.failed(res.second);
+                    } else {
+                        s.read(res.first);
+                    }
+                }
+                finish(true, QString());
+            });
+        loadRuns_.append(run);
+    }
 }
 
 void RecipeClient::recipeFile(const QString &qualifiedName,

@@ -85,7 +85,9 @@ public:
 
 private:
     using Answered = std::function<void(const QJsonObject &answer, const QString &problem)>;
+    Run *startQuery(const QStringList &arguments, std::function<bool()> current, Answered then);
     void query(const QStringList &arguments, Answered then);
+    void stopLoad();
     // `place`: the person's own store runs without the root helper.
     Run *change(const QStringList &arguments, Place place);
     // A changing command (download, build, install, update, remove, cleanup):
@@ -104,7 +106,10 @@ private:
     QString program_, rootHelper_, recipesPath_, packageRoot_, systemRoot_;
     bool explicit_ = false;
     int loading_ = 0;
+    bool loadInFlight_ = false;
     // The read still going, if any: asking again stops it first.
     QPointer<Run> queryRun_;
     int queryGen_ = 0;
+    QList<QPointer<Run>> loadRuns_;
+    int loadGen_ = 0;
 };
