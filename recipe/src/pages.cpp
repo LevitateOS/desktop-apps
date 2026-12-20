@@ -503,13 +503,13 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
         connect(link, &ClickLabel::clicked, this, [this, name] { emit openRecipe(name); });
         words->addStretch();
         words->addWidget(link, 0, Qt::AlignLeft);
-        words->addWidget(dim(text(recipe.description)));
+        words->addWidget(dim(new ElidedLabel(recipe.description)));
         // What a person should know before the button: proprietary, or not runnable here.
         const QString unavailable = catalog.unavailable(recipe.name);
         if (recipe.proprietary())
             words->addWidget(tinted(text(tr("Proprietary software")), Mood::Warn));
         if (!unavailable.isEmpty())
-            words->addWidget(dim(text(catalog.unavailableLine(recipe.name)))); // the C library or ABOUT.systems: one line either way
+            words->addWidget(dim(new ElidedLabel(catalog.unavailableLine(recipe.name)))); // the C library or ABOUT.systems: one line either way
         words->addStretch();
         grid->addLayout(words, row, 1);
         const Origin *its = catalog.origin(recipe.origin);
