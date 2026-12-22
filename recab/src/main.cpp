@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setApplicationName("recab-gui");
     QApplication::setApplicationDisplayName(QObject::tr("Recab"));
-    QApplication::setApplicationVersion("0.1");
+    QApplication::setApplicationVersion("0.2");
     QApplication::setDesktopFileName("org.levitateos.recab");
     QApplication::setWindowIcon(QIcon::fromTheme("org.levitateos.recab", QIcon::fromTheme("system-software-update")));
 
