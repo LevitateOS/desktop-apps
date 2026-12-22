@@ -99,6 +99,8 @@ public:
 signals:
     // The person chose an app entry.
     void chosen(const QString &key);
+    // Recab only: "Check for updates" was pressed; the app shows its own page.
+    void updatesAsked();
 
 protected:
     void showEvent(QShowEvent *event) override;

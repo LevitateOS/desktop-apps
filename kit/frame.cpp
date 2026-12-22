@@ -271,7 +271,13 @@ Frame::Frame(App app, QWidget *parent)
     releaseButton_->setAutoRaise(true);
     releaseButton_->setToolTip(tr("Ask whether a newer release of the whole system exists. "
                                   "The updates of single programs are marked on Installed in Recipe."));
-    connect(releaseButton_, &QToolButton::clicked, this, &Frame::showRelease);
+    // The Recab window installs releases itself, so it shows its own page.
+    connect(releaseButton_, &QToolButton::clicked, this, [this] {
+        if (app_ == Recab)
+            emit updatesAsked();
+        else
+            showRelease();
+    });
     status->addWidget(releaseButton_);
     outer->addWidget(line);
 
@@ -505,7 +511,8 @@ void Frame::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     // The first time this person opens this app: the page before the app's own.
     // The app has been reading since it was made; nothing here waits for it.
-    if (!firstRunChecked_) {
+    // The Recab window opens on A and B as they are: it has no such page by itself.
+    if (!firstRunChecked_ && app_ != Recab) {
         firstRunChecked_ = true;
         if (FirstRunPage::wanted(app_))
             showFirstRun();

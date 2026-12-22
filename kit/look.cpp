@@ -30,14 +30,14 @@ void applyLook(const QString &look)
     // in its brown.
     struct Colours {
         const char *surface, *raised, *sunken, *text, *secondary, *muted, *rule, *hairline, *accent, *onAccent,
-            *highlight, *button, *bevel, *deep, *shadow;
+            *highlight, *button, *bevel, *deep, *shadow, *band;
     };
     static const Colours levitate = {"#14221A", "#1D2D24", "#0D1711", "#F2EEE4", "#BAC5B7", "#9AA89D", "#3A4B40",
                                      "#2A3B31", "#C7D9BA", "#14221A", "#E4CBA6", "#1D2D24", "#4A5E51", "#0A120D",
-                                     "#050A07"};
+                                     "#050A07", "#214438"};
     static const Colours acornDark = {"#1F1711", "#2B2019", "#150F0A", "#F2EEE4", "#CDBFAE", "#A89886", "#4D3D30",
                                  "#382B21", "#E4CBA6", "#1F1711", "#C7D9BA", "#2B2019", "#5E4B3B", "#0F0A07",
-                                 "#070402"};
+                                 "#070402", "#644532"};
     const Colours &c = acorn ? acornDark : levitate;
 
     QPalette p;
@@ -64,6 +64,8 @@ void applyLook(const QString &look)
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(QPalette::Disabled, role, QColor(c.muted));
     QApplication::setPalette(p);
+    // The OS's band colour, which no palette role carries (`[look.dark] band`).
+    qApp->setProperty("levitate.band", QColor(c.band));
 }
 
 void settle(int milliseconds)

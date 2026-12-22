@@ -1,6 +1,6 @@
 # kit
 
-What `recipe/`, `recab/` and `disk/` share (Recab uses the page base, the Before page, the run, the refresher and the window size; the frame, Help and the first page are for Recipe and Recdirstat). Each app lists the kit
+What `recipe/`, `recab/` and `disk/` share (Recab has the frame and Help but no first page, and no Before page). Each app lists the kit
 sources it uses in its own `CMakeLists.txt` (`../kit/frame.cpp` and so on) and
 adds `../kit` to its include path. Colours come from the desktop's palette
 only: no stylesheet.
@@ -125,7 +125,7 @@ connect(before_, &BeforePage::linkClicked, ...);
   `choiceNames()`, `chosen()`, `choose(key)`. A page drawn just now is shown
   once the event loop has run, so a check settles before clicking its button.
 - The Recipe app is the first user (`recipe/src/beforewords.*` has its
-  words); Recab (the copy, the restart) and Recdirstat (the comparison) list `before.cpp` in their `CMakeLists.txt` to use it.
+  words); Recdirstat (the comparison) lists `before.cpp` in its `CMakeLists.txt` to use it.
 
 ## Check for updates
 
@@ -136,10 +136,11 @@ the answer and takes one action button for the app that installs (`setAction("In
 `available.unfinished` names programs, the installed release is only partly installed: the card names them
 and the button is "Finish the update". The
 frame has the button and the page for Recipe and Recdirstat (`Frame::showRelease`); an app's F5 handler
-calls `Frame::refreshRelease()`. `releaseInstaller()` says which app installs (`LEVITATE_AB`, else whether recab's root
+calls `Frame::refreshRelease()`. In the Recab window the same button emits `updatesAsked` and the window
+shows a page of its own, because it installs the release itself. `releaseInstaller()` says which app installs (`LEVITATE_AB`, else whether recab's root
 marker `/usr/lib/recab/immutable` or its record `/var/lib/recab/installation.json` exists; never
 `/usr/bin/recab`, which every base carries). `InstallPage::follow(run, words)` follows a run whose events are on standard
-output (`Run::setEventsOnStdout`). The Recab app and the Updater use `release.*` and `install.*`.
+output (`Run::setEventsOnStdout`). The Recab app and the Updater use `release.*`; `install.*` is the Updater's.
 
 ## The size of a window
 
@@ -158,8 +159,7 @@ so the first page can take Help's ideas. In order:
 1. What the app is for in a few sentences, and what it never does by itself.
 2. "The ideas you need": a short heading and two or three sentences each. Recipe:
    recipes, what a recipe may use, the two places software goes.
-   Recdirstat: mess. (The Recab app has no frame, so it has no Help page; `helpText`
-   keeps a short text for `Frame::Recab` that nothing shows.)
+   Recab: locked and open, changes made by hand. Recdirstat: mess.
 3. "How do I…": what the app can do, each row ending in "Go to PAGE", a link
    (underlined, in the palette's link colour) to the page where it is done.
 4. "When something is wrong": Recipe: an install or update stopped; Recdirstat has
