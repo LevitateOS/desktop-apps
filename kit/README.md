@@ -157,7 +157,7 @@ so the first page can take Help's ideas. In order:
 
 1. What the app is for in a few sentences, and what it never does by itself.
 2. "The ideas you need": a short heading and two or three sentences each. Recipe:
-   recipes, the sandbox and what a recipe may use, the two places software goes.
+   recipes, what a recipe may use, the two places software goes.
    Recdirstat: mess. (The Recab app has no frame, so it has no Help page; `helpText`
    keeps a short text for `Frame::Recab` that nothing shows.)
 3. "How do I…": what the app can do, each row ending in "Go to PAGE", a link

@@ -127,15 +127,16 @@ again with `--discard-changes`.
 **Reading.** The roots are read without holding the window up: the page says
 "Reading the two roots" with a moving bar first. F5, Ctrl+R, "Read again" in the
 status bar and coming back to the window after twenty seconds read them again. If
-`recab status` is refused for lack of rights, the page says so and, when there is a
-root helper, offers "Read it as administrator". Any read that fails says why and
-has "Copy for agent" and "Try again". The window opens at the size it had.
+`recab status` is refused for lack of rights and there is a root helper, the page is no
+error: it says what Recab shows and that it asks for the administrator password, with
+"Read the two systems"; closing the password dialog comes back to it. Any other read that
+fails says why and has "Copy for agent" and "Try again". The window opens at the size it had.
 
 ## What it asks of recab
 
 | Command | When |
 |---|---|
-| `recab status --json` | to read (schema 12 only: `booted`, `other`, `other_mount`, `other_bootable`, `boot_default`, `next_boot_once`, `settings`, `settings_reason`, `settings_set_aside`, `settings_saved`, `settings_requests`, `other_holds`, `other_serial`, `other_recorded`, `other_changed`); as the person, and through the root helper after "Read it as administrator". The app ships with its recab, so another schema is refused with a plain sentence |
+| `recab status --json` | to read (schema 12 only: `booted`, `other`, `other_mount`, `other_bootable`, `boot_default`, `next_boot_once`, `settings`, `settings_reason`, `settings_set_aside`, `settings_saved`, `settings_requests`, `other_holds`, `other_serial`, `other_recorded`, `other_changed`); as the person, and through the root helper after "Read the two systems". The app ships with its recab, so another schema is refused with a plain sentence |
 | `recab copy [--discard-changes] --machine-events --stop-on-stdin-close` | the copy, through the root helper. Not `--json`: without it recab says what it is doing on standard error, which is the progress. Exit 21 with "changed after recab or Recipe last wrote it" opens "Discard the changes" |
 | `recab boot-other [--cancel] --json` | the pick, through the root helper |
 | `recab update [--reinstall] [--discard-changes] --json --stop-on-stdin-close` | the install of a release, through the root helper; JSON lines on standard output (`step`, `progress`, `note`, `hidden_settings`, `done` with `up_to_date`, `failed`, `stoppable`) |
@@ -206,7 +207,7 @@ display and no real recab. It refuses to start (exit 2) unless the stand-ins, th
 state file, the mark and scratch `HOME` and `XDG_*` folders are named in the
 environment; it runs itself bare to check that. Run it with and without the helper
 (`RECAB_GUI_ROOT_HELPER=$F/root-helper`, or empty): the sentences about the password
-and the "Read it as administrator" button follow it.
+and the "Read the two systems" page follow it.
 
 It checks: the loading page; normal; the roots when B is booted; a one-time pick
 set, made and taken back; the other root not mounted; no boot default; the other

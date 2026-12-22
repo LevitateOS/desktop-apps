@@ -18,7 +18,7 @@
        all; no helper of ours narrows the arguments further. -->
   <action id="org.levitateos.recab.run">
     <description>Read the two roots, copy the booted root to the other, install a release into it, choose the root to start, keep the booted root, or reset or restore settings</description>
-    <message>The administrator password is needed for recab to read the two roots, make the other root a copy of the booted root, install a release into it, choose the root that starts at the next boot, keep the booted root as the boot default, or reset or restore settings in /etc at the next restart</message>
+    <message>The administrator password is needed for Recab to read or change this computer's two roots</message>
     <icon_name>org.levitateos.recab</icon_name>
     <defaults>
       <allow_any>auth_admin</allow_any>

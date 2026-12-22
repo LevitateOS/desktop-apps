@@ -390,25 +390,34 @@ void RootsPage::showProblem(const QString &problem, bool asAdministrator)
     reason_ = nullptr;
     card_ = nullptr;
     QVBoxLayout *column = fresh();
+    auto *buttons = new QHBoxLayout;
+    if (asAdministrator) {
+        // No fault: recab reads the boot entries, which this person may not.
+        column->addWidget(heading(tr("The two roots")));
+        column->addWidget(text(tr("Recab shows the two copies of the system on this computer, root A and root B: the booted "
+                                  "one and the other one. It asks for the administrator password to read them."),
+                               true));
+        auto *read = new QPushButton(tr("Read the two systems"));
+        read->setDefault(true);
+        connect(read, &QPushButton::clicked, this, &RootsPage::readAsAdministrator);
+        buttons->addWidget(read);
+        buttons->addStretch();
+        column->addLayout(buttons);
+        column->addStretch();
+        read->setFocus(); // so that Enter presses it
+        return;
+    }
     column->addWidget(heading(tr("The two roots could not be read")));
     column->addWidget(text(problem, true));
-    auto *buttons = new QHBoxLayout;
     auto *again = new QPushButton(tr("Try again"));
     connect(again, &QPushButton::clicked, this, &RootsPage::readAgain);
     buttons->addWidget(again);
-    if (asAdministrator) {
-        // recab reads the boot entries, which this person may not.
-        auto *root = new QPushButton(tr("Read it as administrator"));
-        root->setDefault(true);
-        connect(root, &QPushButton::clicked, this, &RootsPage::readAsAdministrator);
-        buttons->addWidget(root);
-    } else {
-        again->setDefault(true);
-    }
+    again->setDefault(true);
     buttons->addWidget(copyForAgentButton([problem] { return problem; }));
     buttons->addStretch();
     column->addLayout(buttons);
     column->addStretch();
+    again->setFocus(); // so that Enter presses it
 }
 
 QString RootsPage::startReason() const

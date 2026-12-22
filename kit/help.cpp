@@ -65,8 +65,8 @@ HelpText recipeText()
     HelpText t;
     t.name = QObject::tr("Recipe");
     t.purpose = QObject::tr(
-        "Recipe is where you find software, see what its recipe will do and what it may use, install it, update it, go "
-        "back a version and remove it. Programs are fetched and built by Recipe, inside a sandbox.");
+        "Recipe is where you find software, see what its recipe will do and what it may use, install it, update it and "
+        "remove it. Recipe fetches each program, builds it where the recipe says so, and holds the recipe to limits.");
     t.never = QObject::tr(
         "It installs or updates nothing until you press “Install” or “Update”. The program's page says what will happen "
         "before the button; Remove asks first.");
@@ -76,10 +76,11 @@ HelpText recipeText()
          QObject::tr("A program's page shows what its recipe says: where it is from, what comes with it and what it may "
                      "use. Read it before you press “Install”: the install starts at once."),
          true},
-        {QObject::tr("The sandbox and what a recipe may use"),
-         QObject::tr("A recipe runs inside a sandbox, and may use only what it declares."),
-         QObject::tr("It declares the network addresses it may reach, the most it may download, memory, disk while it "
-                     "builds and time. The sandbox refuses anything else. The program's page lists it before the button."),
+        {QObject::tr("What a recipe may use"),
+         QObject::tr("A recipe that starts programs runs in a sandbox; any other runs on this computer, confined."),
+         QObject::tr("It declares the network addresses it may reach, the most it may download, memory, disk and time; "
+                     "the program's page lists them before the button. Programs started in the sandbox are held less "
+                     "tightly on the network: they reach any server on a declared port, and their downloads are not counted."),
          true},
         {QObject::tr("The two places software goes"),
          QObject::tr("Software goes either for you alone or for the whole computer."),

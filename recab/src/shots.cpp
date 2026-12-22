@@ -309,19 +309,35 @@ int takeShots(Window &window, const QString &folder)
     // ---- Reading needs the administrator.
     scene("root-only");
     said = words();
-    expect(QStringLiteral("when only the administrator can read, the page says the roots could not be read, with Try again and Copy for agent (%1)")
-               .arg(said.left(120)),
-           window.showingRoots() && said.contains(QStringLiteral("The two roots could not be read")) && said.contains(QStringLiteral("Try again"))
-               && said.contains(QStringLiteral("Copy for agent")));
-    expect(QStringLiteral("it offers \"Read it as administrator\" exactly when there is a root helper (%1)").arg(helper ? "yes" : "no"),
-           helper ? said.contains(QStringLiteral("Read it as administrator")) : !said.contains(QStringLiteral("Read it as administrator")));
-    save("r15-read-refused");
+    const QString readWords = QStringLiteral("Read the two systems");
+    auto asksFirst = [&](const QString &page) {
+        return window.showingRoots() && buttonNamed(window.rootsPage(), readWords) && page.contains(QStringLiteral("administrator password"))
+               && !page.contains(QStringLiteral("could not be read")) && !page.contains(QStringLiteral("Permission denied"))
+               && !page.contains(QStringLiteral("Copy for agent")) && !window.statusLine().contains(QStringLiteral("could not"));
+    };
     if (helper) {
-        buttonNamed(window.rootsPage(), QStringLiteral("Read it as administrator"))->click();
+        expect(QStringLiteral("when only the administrator can read, the page asks first and shows no error (%1)").arg(said.left(120)),
+               asksFirst(said));
+        expect(QStringLiteral("its button has the focus, so that Enter presses it"),
+               window.focusWidget() == buttonNamed(window.rootsPage(), readWords));
+        save("r15-read-refused");
+        qputenv("RECAB_STANDIN_CANCEL", "1");
+        buttonNamed(window.rootsPage(), readWords)->click();
+        idle();
+        expect(QStringLiteral("a cancelled password dialog comes back to that page"), asksFirst(words()));
+        qunsetenv("RECAB_STANDIN_CANCEL");
+        buttonNamed(window.rootsPage(), readWords)->click();
         idle();
         expect(QStringLiteral("read as administrator, the roots show"),
                window.showingRoots() && words().contains(QStringLiteral("Booted — locked")) && window.status().booted == "A");
         save("r16-read-as-administrator");
+    } else {
+        expect(QStringLiteral("without a root helper the page says the roots could not be read, with Try again and Copy for agent (%1)")
+                   .arg(said.left(120)),
+               window.showingRoots() && said.contains(QStringLiteral("The two roots could not be read"))
+                   && said.contains(QStringLiteral("Try again")) && said.contains(QStringLiteral("Copy for agent"))
+                   && !buttonNamed(window.rootsPage(), readWords));
+        save("r15-read-refused");
     }
 
     // ---- F5 reads again what changed outside the window.

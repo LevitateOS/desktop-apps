@@ -160,8 +160,14 @@ void Window::reload(std::function<void()> then)
         Status status;
         bool permission = false;
         if (!client_.understand(run, ok, &status, &problem, &permission)) {
-            statusBar()->showMessage(tr("The two roots could not be read"));
-            roots_->showProblem(problem, permission && !asRoot_ && client_.asksPassword());
+            // Not a fault: the password is still to be asked, or the person closed
+            // the dialog that asked for it (pkexec's exit 126).
+            const bool ask = client_.asksPassword() && (asRoot_ ? run->exitCode() == 126 : permission);
+            if (ask)
+                statusBar()->clearMessage();
+            else
+                statusBar()->showMessage(tr("The two roots could not be read"));
+            roots_->showProblem(problem, ask);
             asRoot_ = false; // a refused password is not asked for again unasked
             return;
         }

@@ -138,7 +138,7 @@ on the program's page, before the button:
   Licence row), what comes with it ("Needs", "To build it", a restart or logging in
   again after it), and the steps the recipe runs.
 - **What the recipe may use**: network, the most it may download, memory, disk
-  while it builds, time, and "The sandbox refuses anything else."
+  while it builds, and time, as the recipe declares them.
 - **For an update**: under the buttons, what `recipe updates` reported as changed in
   what the recipe may use ("What it may use changes: ..."; warning-coloured). A list
   row's Update (Browse, Installed) starts at once, except when the newer recipe adds

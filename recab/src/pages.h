@@ -31,7 +31,8 @@ public:
     using Page::Page;
     // The two roots as recab said them.
     void show(const Status &status);
-    // recab could not be read. `asAdministrator`: offer to read it as administrator.
+    // recab could not be read. `asAdministrator`: only the administrator's password is
+    // missing, so the page offers to read and shows no error (`problem` is not used).
     void showProblem(const QString &problem, bool asAdministrator);
     // "Check for updates" on this page: the answer it shows, and what the person
     // installed from it (`version`, said as `note`) that does not run yet.

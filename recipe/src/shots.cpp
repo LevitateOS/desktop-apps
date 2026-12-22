@@ -452,7 +452,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                    && wordsOn(window).contains("The running root is not touched.")
                    && !wordsOn(window).contains("next system"));
         expect(QStringLiteral("the page says what the recipe may use and where it is from, before the button"),
-               wordsOn(window).contains("What it may use") && wordsOn(window).contains("The sandbox refuses anything else.")
+               wordsOn(window).contains("What it may use") && wordsOn(window).contains("What the recipe declares it needs while it runs.")
                    && wordsOn(window).contains("Licence") && buttonTexts(window).contains("Read it"));
         save(window, "p1-before-install-choice");
         chooseScope(window, Place::Me);
@@ -2422,10 +2422,10 @@ int takeShots(Window &window, const QString &folder)
                  && !page.contains("For me") && page.contains("the only place this window changes."));
         hold("it says what the catalog says: where it is from, what comes with it, what it needs",
              page.contains("To build it") && page.contains("ncurses"));
-        hold("it lists what the recipe may use and that the sandbox refuses the rest",
-             page.contains("github.com (port 443), release-assets.githubusercontent.com (port 443). Nothing else.")
+        hold("it lists what the recipe may use",
+             page.contains("github.com (port 443), release-assets.githubusercontent.com (port 443)")
                  && page.contains("Memory") && page.contains("Time")
-                 && page.contains("The sandbox refuses anything else."));
+                 && page.contains("What the recipe declares it needs while it runs."));
         hold("no running system to mention: this is not a locked computer", !page.contains("The running root is not touched."));
         ok &= save(window, "2b-before-install");
     }

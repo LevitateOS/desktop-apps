@@ -1,4 +1,9 @@
 #!/bin/sh
 # A stand-in for pkexec: runs the command as it is, saying it has the
 # administrator's rights (what the stand-in recab checks for `root-only`).
+# RECAB_STANDIN_CANCEL=1: the person closes the password dialog.
+if [ "${RECAB_STANDIN_CANCEL:-}" = 1 ]; then
+    echo "Error executing command as another user: Request dismissed" >&2
+    exit 126
+fi
 RECAB_STANDIN_ROOT=1 exec "$@"

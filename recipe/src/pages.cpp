@@ -22,6 +22,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -175,7 +176,7 @@ QString buildSentence(const Recipe &recipe)
 {
     if (!recipe.compiles())
         return QObject::tr("The recipe has no build step.");
-    QString sentence = QObject::tr("Runs the recipe's build step on this computer, inside the sandbox. It sees none of your files.");
+    QString sentence = QObject::tr("Runs the recipe's build step on this computer. It sees none of your files.");
     if (!recipe.buildDeps.isEmpty())
         sentence += QObject::tr(" Builds first: %1.").arg(recipe.buildDeps.join(QObject::tr(", ")));
     return sentence;
@@ -421,6 +422,11 @@ BrowsePage::BrowsePage(QWidget *parent)
     search_->setClearButtonEnabled(true);
     search_->setAccessibleName(tr("Search software"));
     row->addWidget(search_, 1);
+    auto *find = new QShortcut(QKeySequence::Find, this);
+    connect(find, &QShortcut::activated, this, [this] {
+        search_->setFocus(Qt::ShortcutFocusReason);
+        search_->selectAll();
+    });
     // Which source's recipes are shown: all of them, or one.
     from_ = new QComboBox;
     from_->setAccessibleName(tr("Recipes from"));
@@ -880,7 +886,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     auto *usesTitle = new QVBoxLayout;
     usesTitle->setSpacing(0);
     usesTitle->addWidget(strong(tr("What it may use")));
-    usesTitle->addWidget(dim(text(tr("What the recipe allows while it runs. The sandbox refuses anything else."))));
+    usesTitle->addWidget(dim(text(tr("What the recipe declares it needs while it runs."))));
     uses->column()->addLayout(usesTitle);
     auto *form = new QFormLayout;
     form->setHorizontalSpacing(16);
@@ -889,7 +895,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         into->addRow(dim(text(label)), text(value, true));
     };
     fact(form, tr("Network"), recipe.needs.network.isEmpty() ? tr("none")
-                                                              : tr("%1. Nothing else.").arg(endpointsText(recipe.needs.network)));
+                                                              : endpointsText(recipe.needs.network));
     if (recipe.needs.networkMaxBytes)
         fact(form, tr("Download"), tr("up to %1").arg(bytesText(recipe.needs.networkMaxBytes)));
     if (recipe.needs.memoryMib)
@@ -2012,7 +2018,7 @@ void RunPage::onFinished(bool ok)
         for (const QJsonValue &value : refused["declared"].toArray())
             declared << value.toString();
         issue = tr("%1 stopped while %2. The recipe tried to connect to %3, which is not on the recipe's list, so the "
-                   "sandbox refused the connection.")
+                   "connection was refused.")
                     .arg(doing, during, refusedAddressWords(refused["endpoint"].toString()));
         facts << tr("The recipe's list allows: %1").arg(endpointsText(declared));
         // Recipe reports the address the sandbox saw, not the name it was reached by.
