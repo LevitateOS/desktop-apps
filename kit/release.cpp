@@ -43,14 +43,21 @@ QString whenWords(const QDateTime &at)
     return QLocale().toString(at.toLocalTime(), QLocale::ShortFormat);
 }
 
-// Where the person reads what a stale or refused channel means (recupdate's CHANNEL_HELP_URL).
-const char *const ChannelHelp = "https://levitateos.org/security/channel";
+// Where the person reads what a stale or refused channel means, on this OS's part of the
+// site (recupdate's channel_help_url).
+QString channelHelp(const QString &os)
+{
+    const QString site = os == QLatin1String("emberos") ? QStringLiteral("/ember")
+                         : os == QLatin1String("acornos") ? QStringLiteral("/acorn")
+                                                          : QString();
+    return QStringLiteral("https://levitateos.org%1/security/channel").arg(site);
+}
 
 // Plain text as rich text, with the channel help address made a link.
-QString linkedText(const QString &plain)
+QString linkedText(const QString &plain, const QString &os)
 {
     QString html = plain.toHtmlEscaped();
-    const QString url = QString::fromLatin1(ChannelHelp);
+    const QString url = channelHelp(os);
     html.replace(url, QStringLiteral("<a href=\"%1\">%1</a>").arg(url));
     return html;
 }
@@ -138,7 +145,7 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
         // The channel downloaded and was refused: no release can be trusted from it.
         s.kind = ReleaseState::Failed;
         s.error = QObject::tr("The update channel could not be verified: %1. Updates are not shown until this is solved; see %2")
-                      .arg(channel["error"].toString(), QString::fromLatin1(ChannelHelp));
+                      .arg(channel["error"].toString(), channelHelp(s.os));
         return s;
     }
     s.staleMessage = channel["stale"].toObject()["message"].toString();
@@ -386,8 +393,8 @@ void ReleaseCard::draw()
     }
     case ReleaseState::Failed:
         inside->addWidget(strong(tr("The check did not work")));
-        if (s.error.contains(QLatin1String(ChannelHelp))) {
-            auto *said = new QLabel(linkedText(s.error));
+        if (s.error.contains(channelHelp(s.os))) {
+            auto *said = new QLabel(linkedText(s.error, s.os));
             said->setWordWrap(true);
             said->setTextFormat(Qt::RichText);
             said->setOpenExternalLinks(true);
@@ -413,7 +420,7 @@ void ReleaseCard::draw()
         break;
     }
     if (!s.staleMessage.isEmpty() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available)) {
-        auto *warning = new QLabel(QStringLiteral("<b>%1</b> %2").arg(tr("The update channel may be out of date."), linkedText(s.staleMessage)));
+        auto *warning = new QLabel(QStringLiteral("<b>%1</b> %2").arg(tr("The update channel may be out of date."), linkedText(s.staleMessage, s.os)));
         warning->setWordWrap(true);
         warning->setTextFormat(Qt::RichText);
         warning->setOpenExternalLinks(true);
