@@ -17,18 +17,22 @@ qt_add_executable(recab-gui
     src/status.cpp
     src/client.cpp
     src/pages.cpp
+    src/dialog.cpp
+    src/widgets.cpp
     src/window.cpp
     ../kit/parts.cpp
     ../kit/look.cpp
     ../kit/run.cpp
     ../kit/words.cpp
     ../kit/page.cpp
-    ../kit/before.cpp
     ../kit/refresh.cpp
     ../kit/closeguard.cpp
     ../kit/release.cpp
-    ../kit/install.cpp
     ../kit/windowsize.cpp
+    ../kit/frame.cpp
+    ../kit/releasepage.cpp
+    ../kit/help.cpp
+    ../kit/firstrun.cpp
 )
 if(LEVITATE_STORIES)
     target_sources(recab-gui PRIVATE

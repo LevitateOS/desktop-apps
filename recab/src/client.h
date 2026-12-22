@@ -1,6 +1,8 @@
-// The only place that runs `recab` and the restart. Reading goes through as
-// the desktop user; copying and choosing the root to start go through the root
-// helper (pkexec), which shows the desktop's own password prompt.
+// The only place that runs `recab` and the restart. Reading the status goes
+// through as the desktop user; everything else goes through the root helper
+// (pkexec), which shows the desktop's own password prompt. Every command is
+// one of the fixed forms below, never built from free text except the names
+// recab itself gave (a clash, a setting, a saved setting).
 #pragma once
 
 #include "run.h"
@@ -13,59 +15,55 @@ class RecabClient : public QObject {
 public:
     explicit RecabClient(QObject *parent = nullptr);
 
-    // `recab status --json`, as a run that does not hold the window up.
-    // `asRoot`: through the root helper, when the person cannot read the boot
-    // entries themselves.
+    // `recab status --json`. `asRoot`: through the root helper, when the person
+    // cannot read the boot entries themselves.
     Run *read(bool asRoot = false);
     // Reads the answer. `permission` is set when the read failed for lack of rights.
     bool understand(Run *finished, bool ok, Status *into, QString *error, bool *permission = nullptr);
 
-    // `recab copy`: make the other root a copy of the booted root. Its own
-    // words on standard error are the progress. `discardChanges`: `--discard-changes`,
-    // which overwrites an other root that was changed by hand.
-    Run *copy(bool discardChanges = false);
-    // `recab boot-other --json`, or with `cancel` `recab boot-other --cancel --json`.
-    // `unchecked`: `--unchecked`, which picks the other root without its checks.
-    Run *bootOther(bool cancel, bool unchecked = false);
-    static QStringList bootOtherArguments(bool cancel, bool unchecked);
-    // `recab keep`: makes the booted root the boot default now (ends a trial
-    // or a held-back start). Its one sentence on standard output is the result.
+    // `recab changes`: what differs, files changed by hand included.
+    Run *changes();
+    // `recab combine --dry-run --json`: what combining would do.
+    Run *combinePlan();
+    // `recab combine [--take A|B ID]...`.
+    static QStringList combineArguments(const QList<QPair<QString, QString>> &takes);
+    Run *combine(const QList<QPair<QString, QString>> &takes);
+    // `recab copy`: make the other root a copy of the booted root.
+    Run *copy(bool discardChanges);
+    // `recab copy-when before-change` (days 0) or `recab copy-when days N`.
+    Run *copyWhen(int days);
+    // `recab boot-other --json`: picks the other root for the next start, once.
+    // `older`: although it lacks what the booted root has; `unchecked`: although
+    // its checks found a problem. `cancel` takes the pick back.
+    Run *bootOther(bool older, bool unchecked);
+    Run *cancelBootOther();
+    // `recab keep`: the booted root becomes the boot default now.
     Run *keep();
-    // `recab update --json`: fetch the release, copy the booted root into the
-    // other, install the release there, start the other root once. Through the
-    // root helper; its JSON lines are on standard output (the page follows them).
-    // `reinstall`: `--reinstall`, the same release again; `discardChanges`: `--discard-changes`.
-    Run *update(bool reinstall = false, bool discardChanges = false);
-    // The arguments of those two, for the Before page's command line.
-    static QStringList copyArguments(bool discardChanges);
-    static QStringList updateArguments(bool reinstall, bool discardChanges);
-    // `recab settings reset PATH`: at the next boot the stored change to PATH is
-    // taken away. `recab settings restore before-<serial> --yes`: at the next boot
-    // the settings saved before that update are put back. Both through the root helper.
+    // `recab update --json`: a release into the other root, its JSON lines on standard output.
+    Run *update(bool reinstall, bool discardChanges);
+    // `recab compare --json`: here for the settings that hide what the root ships.
+    Run *compare();
+    Run *settingsSave();
     Run *settingsReset(const QString &path);
     Run *settingsRestore(const QString &name);
+    Run *reboot();
 
-    // The refusal of copy and update when the other root was changed by hand
-    // (exit 21 and recab's words for it).
+    // The refusals of copy, update and boot-other that name the way on (exit 21).
     static bool changedByHand(int exitCode, const QString &said);
-    // The refusal of copy, update and boot-other's checks that names the way on:
-    // the booted root is not the boot default ('recab keep'), or the other root
-    // should not be started ('recab boot-other --unchecked').
     static bool waitsForKeep(int exitCode, const QString &said);
     static bool otherRefused(int exitCode, const QString &said);
-    Run *reboot();
+    static bool combineUnfinished(int exitCode, const QString &said);
 
     // Whether changes go through a root helper (pkexec), which asks for the
     // administrator password. Without one (the stand-in) they run as the person.
     bool asksPassword() const { return !rootHelper_.isEmpty(); }
-    // What a command is, as it is typed: "recab copy".
-    QString commandWords(const QStringList &arguments) const;
 
 private:
-    Run *asRoot(const QString &program, const QStringList &arguments);
-    // A changing run (copy, update): through the root helper with
-    // `--stop-on-stdin-close`, so the closed standard input stops it at its
-    // next safe point.
-    Run *asChanging(const QString &program, const QStringList &arguments);
+    Run *asRoot(const QStringList &arguments, const QString &program = QString());
+    // A run that takes `--stop-on-stdin-close`: the closed standard input stops
+    // it at its next safe point, through the helper as well.
+    Run *stoppable(const QStringList &arguments);
+    // A short command: gives up after five minutes, saying it may still finish.
+    Run *bounded(const QStringList &arguments, const QString &what);
     QString program_, rootHelper_, reboot_;
 };

@@ -4,7 +4,7 @@
 
 class Window;
 
-// Walks every state of the two roots and every action against the stand-in
-// (fixtures/recab), saves a picture at each point into `folder`, checks what the
-// window says, and returns 0 when all was as expected.
-int takeShots(Window &window, const QString &folder);
+// Walks the states of A and B against the stand-in (fixtures/recab), saves a
+// picture of each into `folder` (the names start with `look`), checks what the
+// window says and that no text is cut off, and returns 0 when all was as expected.
+int takeShots(Window &window, const QString &folder, const QString &look);

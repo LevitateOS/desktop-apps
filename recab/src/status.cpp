@@ -1,14 +1,78 @@
 #include "status.h"
 
+#include <QHash>
 #include <QJsonArray>
 #include <QObject>
+
+namespace {
+
+QStringList strings(const QJsonValue &array)
+{
+    QStringList all;
+    for (const QJsonValue &value : array.toArray())
+        all << value.toString();
+    return all;
+}
+
+// A side of a clash: a plain version or description, or an object with one of
+// those and the differing lines.
+ClashSide clashSide(const QJsonValue &value)
+{
+    ClashSide side;
+    if (value.isString()) {
+        side.words = value.toString();
+        return side;
+    }
+    const QJsonObject object = value.toObject();
+    for (const char *key : {"version", "description", "what", "text"})
+        if (side.words.isEmpty())
+            side.words = object[QLatin1String(key)].toString();
+    side.lines = strings(object["lines"]);
+    return side;
+}
+
+} // namespace
+
+Change Change::fromJson(const QJsonObject &object)
+{
+    Change c;
+    c.root = object["root"].toString();
+    c.kind = object["kind"].toString();
+    c.name = object["name"].toString();
+    c.action = object["action"].toString();
+    c.from = object["from"].toString();
+    c.to = object["to"].toString();
+    c.byHand = object["by_hand"].toBool();
+    c.count = object["count"].toInt();
+    c.paths = strings(object["paths"]);
+    c.more = object["more"].toInt();
+    return c;
+}
+
+QList<Change> Change::list(const QJsonValue &array)
+{
+    QList<Change> all;
+    for (const QJsonValue &value : array.toArray())
+        all << fromJson(value.toObject());
+    return all;
+}
+
+QList<Change> Status::changesOf(const QString &letter) const
+{
+    QList<Change> own;
+    for (const Change &change : changes)
+        if (change.root == letter)
+            own << change;
+    return own;
+}
 
 Status Status::fromJson(const QJsonObject &object, QString *error)
 {
     Status s;
     const int schema = object["schema_version"].toInt();
-    if (schema != 12) {
-        *error = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 12).")
+    if (schema != 13) {
+        *error = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 13). "
+                             "Update the system, then open Recab again.")
                      .arg(schema);
         return s;
     }
@@ -23,53 +87,92 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
     s.bootDefault = object["boot_default"].toString();
     s.nextOnce = object["next_boot_once"].toString();
 
+    if (!object["relation"].toString().isEmpty())
+        s.relation = object["relation"].toString();
+    s.relationNote = object["relation_note"].toString();
+    s.changes = Change::list(object["changes"]);
+    s.byHandChecked = object["by_hand_checked"].toBool();
+    const QJsonObject when = object["copy_when"].toObject();
+    if (!when["mode"].toString().isEmpty())
+        s.copyMode = when["mode"].toString();
+    s.copyDays = when["days"].toInt();
+    s.copyDue = when["due"].toString();
+
     s.settings = object["settings"].toString();
     s.settingsReason = object["settings_reason"].toString();
     const QJsonObject aside = object["settings_set_aside"].toObject();
     if (!aside.isEmpty()) {
-        s.setAside.present = true;
-        s.setAside.bootId = aside["boot_id"].toString();
         s.setAside.thisBoot = aside["this_boot"].toBool();
         s.setAside.folder = aside["folder"].toString();
-        for (const QJsonValue &path : aside["paths"].toArray())
-            s.setAside.paths << path.toString();
+        s.setAside.paths = strings(aside["paths"]);
         s.setAside.fstab = aside["fstab"].toString();
     }
     for (const QJsonValue &value : object["settings_saved"].toArray()) {
         const QJsonObject saved = value.toObject();
-        Saved one;
-        one.name = saved["name"].toString();
-        one.path = saved["path"].toString();
-        one.serial = qint64(saved["serial"].toDouble());
+        const Saved one{saved["name"].toString(), saved["path"].toString(), qint64(saved["serial"].toDouble())};
         if (!one.name.isEmpty())
             s.saved << one;
     }
-    for (const QJsonValue &request : object["settings_requests"].toArray())
-        s.requests << request.toString();
-    s.otherHolds = object["other_holds"].toString();
-    s.otherSerial = qint64(object["other_serial"].toDouble());
-    s.otherRecorded = object["other_recorded"].toString();
-    s.otherChanged = object["other_changed"].toBool();
-    const QJsonObject writing = object["other_writing"].toObject();
-    if (!writing.isEmpty()) {
-        s.otherWriting.present = true;
-        s.otherWriting.pid = qint64(writing["pid"].toDouble());
-        s.otherWriting.since = writing["since"].toString();
-        s.otherWriting.by = writing["by"].toString();
+    for (const QJsonValue &value : object["settings_save_points"].toArray()) {
+        const QJsonObject point = value.toObject();
+        const SavePoint one{point["name"].toString(), point["path"].toString(), point["saved_at"].toString()};
+        if (!one.name.isEmpty())
+            s.savePoints << one;
     }
+    s.requests = strings(object["settings_requests"]);
+    s.otherWriting = !object["other_writing"].toObject().isEmpty();
 
-    // Read when present; a field that is missing is not known.
     if (object["booted_is_default"].isBool())
         s.bootedIsDefault = object["booted_is_default"].toBool();
-    if (object["startup"].isString() && !object["startup"].toString().isEmpty())
+    if (!object["startup"].toString().isEmpty())
         s.startup = object["startup"].toString();
-    for (const QJsonValue &failure : object["new_failures"].toArray())
-        s.newFailures << failure.toString();
+    s.newFailures = strings(object["new_failures"]);
     if (object["other_healthy"].isBool())
         s.otherHealthy = object["other_healthy"].toBool();
-    for (const QJsonValue &problem : object["other_problems"].toArray())
-        s.otherProblems << problem.toString();
-    for (const QJsonValue &note : object["other_notes"].toArray())
-        s.otherNotes << note.toString();
+    s.otherProblems = strings(object["other_problems"]);
+    s.otherNotes = strings(object["other_notes"]);
     return s;
+}
+
+CombinePlan CombinePlan::fromJson(const QJsonObject &object, QString *error)
+{
+    CombinePlan plan;
+    plan.into = object["into"].toString();
+    plan.from = object["from"].toString();
+    if (plan.into.isEmpty() || plan.from.isEmpty() || !object["items"].isArray()) {
+        *error = QObject::tr("recab did not say what combining would do. Update the system, then open Recab again.");
+        return plan;
+    }
+    QHash<QString, QJsonObject> clashes;
+    for (const QJsonValue &value : object["clashes"].toArray())
+        clashes.insert(value.toObject()["id"].toString(), value.toObject());
+    QStringList listed;
+    for (const QJsonValue &value : object["items"].toArray()) {
+        const QJsonObject item = value.toObject();
+        CombineItem one;
+        one.change = Change::fromJson(item);
+        one.fate = item["fate"].toString();
+        one.id = item["id"].toString();
+        if (one.fate == QLatin1String("clash")) {
+            // A clash is in the list once, though each root has its own change.
+            if (listed.contains(one.id))
+                continue;
+            listed << one.id;
+            const QJsonObject clash = clashes.value(one.id);
+            one.a = clashSide(clash["A"]);
+            one.b = clashSide(clash["B"]);
+        }
+        plan.items << one;
+    }
+    return plan;
+}
+
+QList<HiddenSetting> hiddenSettings(const QJsonValue &array)
+{
+    QList<HiddenSetting> all;
+    for (const QJsonValue &value : array.toArray()) {
+        const QJsonObject entry = value.toObject();
+        all << HiddenSetting{entry["path"].toString(), entry["kind"].toString()};
+    }
+    return all;
 }

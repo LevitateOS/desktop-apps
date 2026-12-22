@@ -1,129 +1,182 @@
-// The two pages of the window: the two roots with their three actions, and
-// the output of what was run.
+// The pages of the window. HomePage and SettingsPage only draw what the window
+// puts into their models; every decision is in window.cpp. OutputPage is what a
+// command that failed (or said something worth reading) is shown on.
 #pragma once
 
 #include "page.h"
 #include "release.h"
-#include "status.h"
+#include "widgets.h"
+
+#include <QList>
+#include <QPair>
+
+#include <functional>
 
 class QHBoxLayout;
 class QLabel;
 class QPlainTextEdit;
-class QProgressBar;
 class QPushButton;
-class Run;
+class QScrollArea;
+class QVBoxLayout;
 
-// A setting of this computer that hides a file a release ships, as the last
-// `recab update` said it (`hidden_settings`). `kind`: "file", "whiteout", "opaque".
-struct HiddenSetting {
-    QString path, kind, version;
+// A button a model asks for. `key` names it across redraws, so that the
+// keyboard stays where it was.
+struct Act {
+    QString label;
+    std::function<void()> go;
+    bool def = false;
+    bool enabled = true;
+    QString tip = {};
 };
 
-// The release saved settings belong to, in words: "1.2" when the installed
-// release has that serial, else "release serial 3".
-QString savedBefore(const Status::Saved &saved, const ReleaseState &release);
-// A path under /etc as recab's requests write it ("fstab"), from "/etc/fstab" or "fstab".
-QString etcRelative(const QString &path);
+// One row of the list of changes.
+struct RowModel {
+    QString key, letter, name, what, where;
+    bool byHand = false;
+    // "Show files", "Hide", "Compare"; empty: nothing to open.
+    QString openLabel;
+    std::function<void()> toggle;
+    bool open = false;
+    QList<QPair<QString, QString>> lines; // side letter (may be empty), text
+    // A clash: which of the two to keep.
+    struct Side {
+        QString text;
+        bool on = false;
+        std::function<void()> pick;
+    };
+    QList<Side> sides;
+};
 
-class RootsPage : public Page {
+// Something to say above the list, with what can be done about it.
+struct NoticeModel {
+    QString title;
+    QStringList words;
+    bool warn = false;
+    QList<Act> actions;
+};
+
+struct PlanModel {
+    QString name, words;
+    bool on = false;
+    std::function<void()> pick;
+};
+
+struct HomeModel {
+    // What the panel holds under the bands.
+    enum Panel { List, Empty, Works, Copy };
+    QString title, body;
+    BandsModel bands;
+    Panel panel = List;
+    QList<NoticeModel> notices;
+    QList<RowModel> rows;
+    // The row under the list while files are compared.
+    bool looking = false;
+    QString emptyTitle, emptyWords;
+    QString worksTitle;
+    QList<PlanModel> plans;
+    QString copyWords, copyStep;
+    int percent = -1;
+    QStringList copyNotes;
+    QList<Act> actions;
+};
+
+class HomePage : public Page {
     Q_OBJECT
 public:
-    using Page::Page;
-    // The two roots as recab said them.
-    void show(const Status &status);
-    // recab could not be read. `asAdministrator`: only the administrator's password is
-    // missing, so the page offers to read and shows no error (`problem` is not used).
-    void showProblem(const QString &problem, bool asAdministrator);
-    // "Check for updates" on this page: the answer it shows, and what the person
-    // installed from it (`version`, said as `note`) that does not run yet.
-    void setUpdates(ReleaseCheck *check) { updates_ = check; }
-    void setUpdateInstalled(const QString &version, const QString &note)
-    {
-        doneVersion_ = version;
-        doneNote_ = note;
-    }
-    ReleaseCard *updateCard() const { return card_; }
-    // Settings that hide what the release the last update installed ships.
-    void setHidden(const QList<HiddenSetting> &hidden) { hidden_ = hidden; }
+    explicit HomePage(QWidget *parent = nullptr);
+    void show(const HomeModel &model);
+    // While a copy runs: the figures move, the page is not drawn again.
+    void progress(int percent, const QString &step, const QStringList &notes);
+    // Before there is anything to show: the password to read the roots, or why
+    // they could not be read.
+    void showProblem(const QString &problem, bool asAdministrator, const std::function<void()> &again);
 
-    // For a check: the buttons as drawn, and the one-line reason under a disabled one.
-    QPushButton *copyButton() const { return copy_; }
-    QPushButton *startButton() const { return start_; }
-    QPushButton *restartButton() const { return restart_; }
-    // "Keep this root" (when the booted root is held back or not the boot
-    // default) and "Pick anyway" (when the other root's checks found a problem); may be null.
-    QPushButton *keepButton() const { return keep_; }
-    QPushButton *anywayButton() const { return anyway_; }
-    QString startReason() const;
+    // For a check: the words on the page, and a button by its words.
     QString pageText() const;
-
-signals:
-    void copyOther();
-    void startOther();
-    // "Pick anyway": `recab boot-other --unchecked`.
-    void startOtherAnyway();
-    void doNotStartOther();
-    // "Keep this root": `recab keep`.
-    void keepThisRoot();
-    void restartNow();
-    void readAgain();
-    void readAsAdministrator();
-    void installUpdate();
-    // "Reinstall <version>": the up-to-date release again.
-    void reinstallUpdate();
-    // "Reset setting" for a path under /etc; "Restore settings saved before <version>".
-    void resetSetting(const QString &path);
-    void restoreSettings(const QString &name);
+    QPushButton *button(const QString &label) const;
+    int percentShown() const;
 
 private:
-    void settingsSection(QVBoxLayout *column, const Status &status);
-    // What this boot's start said, and the root that is not kept yet.
-    void startupNotice(QVBoxLayout *column, const Status &status);
-    // What the other root's checks found.
-    void otherSection(QVBoxLayout *column, const Status &status);
-    QPushButton *copy_ = nullptr, *start_ = nullptr, *restart_ = nullptr, *keep_ = nullptr, *anyway_ = nullptr;
-    QList<HiddenSetting> hidden_;
-    QLabel *reason_ = nullptr;
-    ReleaseCheck *updates_ = nullptr;
-    ReleaseCard *card_ = nullptr;
-    QString doneVersion_, doneNote_;
+    void rows(QVBoxLayout *list, const HomeModel &model);
+    Bands *bands_ = nullptr;
+    CopyBar *bar_ = nullptr;
+    QLabel *step_ = nullptr, *amount_ = nullptr, *notes_ = nullptr;
+    QPointer<QScrollArea> scroll_;
 };
 
-// What a command wrote while it ran, and how it ended.
+// One row of the settings: a name, a line under it, what can be done.
+struct SettingRow {
+    QString name, words;
+    QString label; // empty: no button
+    std::function<void()> go;
+    bool enabled = true;
+};
+
+struct SettingsModel {
+    QStringList notes; // how the settings are kept, what was set aside, what waits
+    QList<SettingRow> saved, changed;
+    QString savedEmpty, changedEmpty;
+    bool looking = false; // the list of changed settings is being made
+    QList<Act> changedActions; // under the list: look, try again
+    Act save;
+};
+
+class SettingsPage : public Page {
+    Q_OBJECT
+public:
+    explicit SettingsPage(QWidget *parent = nullptr);
+    void show(const SettingsModel &model);
+    QString pageText() const;
+    QPushButton *button(const QString &label, int nth = 0) const;
+
+private:
+    QPointer<QScrollArea> scroll_;
+};
+
+// "Check for updates": the release card, and reinstalling the release that is up to date.
+class UpdatesPage : public Page {
+    Q_OBJECT
+public:
+    explicit UpdatesPage(ReleaseCheck *check, QWidget *parent = nullptr);
+    // Draws it for the roots as they are: `other` takes the release; what was put
+    // there and does not run yet is said instead of the button.
+    void show(const QString &other, const QString &doneVersion, const QString &doneNote, bool busy);
+    QString pageText() const;
+    ReleaseCard *card() const { return card_; }
+    QPushButton *button(const QString &label) const;
+
+signals:
+    void install();
+    void reinstall();
+    void back();
+
+private:
+    ReleaseCheck *check_;
+    ReleaseCard *card_ = nullptr;
+};
+
+// What a command wrote, and how it ended.
 class OutputPage : public Page {
     Q_OBJECT
 public:
-    using Page::Page;
-    // Starts showing a run: `title` over it, the lines it writes as they come.
-    void begin(const QString &title, const QString &subtitle);
-    // A changing run (copy) that can really be stopped: shows Stop with its
-    // note while it runs, and says so when it is pressed. Only for a run that
-    // takes `--stop-on-stdin-close`.
-    void watchStop(Run *run);
-    void add(const QString &line);
-    // It ended well: `result` is what it said.
-    void succeeded(const QString &result);
-    // It ended badly: `reason` is what it said.
-    void failed(const QString &title, const QString &reason);
+    explicit OutputPage(QWidget *parent = nullptr);
+    // `failed`: the title and reason are said as what went wrong.
+    void show(const QString &title, const QString &words, const QStringList &output, bool failed);
+    // One more button before "Back" (a choice recab's answer opens).
+    QPushButton *offer(const QString &words);
     // What "Copy for agent" copies: the reason, then the whole output.
     QString outputText() const;
-    bool finished() const { return finished_; }
-    // Once it has ended: one more button, before "Back" (a choice recab's answer opens).
-    QPushButton *offer(const QString &words);
     QString pageText() const;
+    QPushButton *button(const QString &label) const;
 
 signals:
     void back();
-    void stop();
 
 private:
-    void ended(const QString &title, const QString &words, bool bad);
-    QVBoxLayout *column_ = nullptr;
-    QProgressBar *bar_ = nullptr;
-    QLabel *state_ = nullptr, *stopNote_ = nullptr;
-    QPushButton *stop_ = nullptr;
-    QPlainTextEdit *output_ = nullptr;
     QHBoxLayout *buttons_ = nullptr;
-    QString reason_;
-    bool finished_ = false;
+    QString words_, output_;
 };
+
+// The words of every label and button shown inside `widget`.
+QString wordsIn(const QWidget *widget);
+QPushButton *buttonIn(const QWidget *widget, const QString &label, int nth = 0);

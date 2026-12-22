@@ -1,9 +1,43 @@
-#!/bin/sh
-# A stand-in for pkexec: runs the command as it is, saying it has the
-# administrator's rights (what the stand-in recab checks for `root-only`).
-# RECAB_STANDIN_CANCEL=1: the person closes the password dialog.
-if [ "${RECAB_STANDIN_CANCEL:-}" = 1 ]; then
-    echo "Error executing command as another user: Request dismissed" >&2
-    exit 126
-fi
-RECAB_STANDIN_ROOT=1 exec "$@"
+#!/usr/bin/env python3
+"""A stand-in for pkexec. It runs exactly the commands the window is allowed to
+run as root (data/org.levitateos.recab.policy lists them) and refuses anything
+else with exit code 2, saying it has the administrator's rights (what the
+stand-in recab checks for `root-only`).
+RECAB_STANDIN_CANCEL=1: the person closes the password dialog."""
+import os
+import re
+import sys
+
+STOP = r"( --stop-on-stdin-close)"
+ALLOWED = [
+    r"status --json",
+    r"changes --json --machine-events" + STOP,
+    r"combine --dry-run --json",
+    r"combine( --take [AB] (package|file):.+?)* --json --machine-events" + STOP,
+    r"copy( --discard-changes)? --machine-events" + STOP,
+    r"copy-when (before-change|days 7)",
+    r"boot-other( --older)?( --unchecked)? --json",
+    r"boot-other --cancel --json",
+    r"keep",
+    r"update( --reinstall)?( --discard-changes)? --json" + STOP,
+    r"compare --json --machine-events" + STOP,
+    r"settings save --json",
+    r"settings reset /etc/\S+",
+    r"settings restore (before-\d+|saved-\w+) --yes",
+]
+
+command = sys.argv[1:]
+if os.environ.get("RECAB_STANDIN_CANCEL") == "1" or (
+        os.environ.get("RECAB_STANDIN_CANCEL_FILE") and os.path.exists(os.environ["RECAB_STANDIN_CANCEL_FILE"])):
+    print("Error executing command as another user: Request dismissed", file=sys.stderr)
+    sys.exit(126)
+if command[0] != os.environ.get("RECAB_GUI_REBOOT"):
+    words = " ".join(command[1:])
+    if command[0] != os.environ.get("RECAB_GUI_RECAB") or not any(re.fullmatch(a, words) for a in ALLOWED):
+        print("root-helper stand-in: not a command the window may run: %s" % " ".join(command), file=sys.stderr)
+        sys.exit(2)
+elif len(command) != 1:
+    print("root-helper stand-in: the restart takes no words", file=sys.stderr)
+    sys.exit(2)
+os.environ["RECAB_STANDIN_ROOT"] = "1"
+os.execv(command[0], command)

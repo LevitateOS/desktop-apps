@@ -1,7 +1,6 @@
-// What `recab status --json` says (schema 12): which root is booted and
-// locked, which is the other and unlocked, where the other is mounted,
-// whether the other can be started, which root starts at the next boot, how
-// the settings in /etc are kept, and what the other root holds.
+// What recab says as JSON, as structs: `status --json` (schema 13) with how the
+// two roots relate and what differs, the answer of `changes --json`, the plan of
+// `combine --dry-run --json` and the settings of `compare --json`.
 #pragma once
 
 #include <QJsonObject>
@@ -11,6 +10,22 @@
 
 #include <optional>
 
+// One thing one root has that the other does not.
+struct Change {
+    QString root;          // "A" or "B"
+    QString kind;          // "package", "release", "file", "files"
+    QString name;          // for "files": the folder
+    QString action;        // "installed", "updated", "removed", "changed", "added"
+    QString from, to;      // versions; empty when not said
+    bool byHand = false;
+    int count = 0;         // "files": how many
+    QStringList paths;     // "files": the paths recab listed (`recab changes`)
+    int more = 0;          // "files": paths left out of the list
+
+    static Change fromJson(const QJsonObject &object);
+    static QList<Change> list(const QJsonValue &array);
+};
+
 struct Status {
     QString booted, other; // "A" or "B"
     QString otherMount;    // empty: the other root is not mounted
@@ -18,13 +33,22 @@ struct Status {
     QString bootDefault;   // empty: the boot default names neither root
     QString nextOnce;      // empty: no one-time pick
 
+    // "same", "ahead" (only the other root has changes), "behind" (only the
+    // booted root), "both" or "unknown".
+    QString relation = QStringLiteral("unknown");
+    QString relationNote; // why it cannot be told or the other root is not whole
+    QList<Change> changes;
+    bool byHandChecked = false; // false: files were not compared since the last write
+    // When the other root is made the same as the booted one.
+    QString copyMode = QStringLiteral("before-change"); // or "days"
+    int copyDays = 0;
+    QString copyDue; // RFC 3339; may be empty
+
     // The settings in /etc: "shared", "temporary", "locked", or empty when the
-    // boot did not say (an older initramfs). The reason (locked) or notes (temporary).
+    // boot did not say. The reason (locked) or notes (temporary).
     QString settings, settingsReason;
     // What the initramfs moved out of the stored settings at a boot (the newest such boot).
     struct SetAside {
-        bool present = false;
-        QString bootId;
         bool thisBoot = false;
         QString folder;
         QStringList paths; // relative to /etc
@@ -35,48 +59,63 @@ struct Status {
         QString name, path;
         qint64 serial = 0;
     };
-    QList<Saved> saved;
+    QList<Saved> saved; // newest first
+    // Settings saved by `recab settings save`: "saved-<UTC time>".
+    struct SavePoint {
+        QString name, path, savedAt; // savedAt: RFC 3339
+    };
+    QList<SavePoint> savePoints; // newest first
     // Waiting for the next boot: "reset fstab", "restore before-3".
     QStringList requests;
-    // What the other root holds: "copy", "update", "previous", or empty (no record).
-    QString otherHolds;
-    qint64 otherSerial = 0; // with "update": the release serial; 0 when not said
-    QString otherRecorded;  // when recab last recorded it (RFC 3339), may be empty
-    bool otherChanged = false; // changed by hand after recab or Recipe last wrote it
     // A Recipe write into the other root that began and is not recorded as finished.
-    struct Writing {
-        bool present = false;
-        qint64 pid = 0;
-        QString since; // RFC 3339
-        QString by;    // the writing command; may be empty
-    } otherWriting;
+    bool otherWriting = false;
 
     // The booted root is the boot default. Empty when recab did not say.
     std::optional<bool> bootedIsDefault;
     // This boot's start: "starting", "default", "made_default", "held_back",
-    // "restarting", "inconclusive", or "unknown" (also when recab did not say).
+    // "restarting", "inconclusive", or "unknown".
     QString startup = QStringLiteral("unknown");
     // What failed at this start that did not fail on the default root.
     QStringList newFailures;
-    // The other root's checks of this boot: empty when none ran since this
-    // boot or the last write into it.
+    // Why the other root should not be started (its checks of this boot), and
+    // facts about it that do not stop it.
     std::optional<bool> otherHealthy;
-    // Why the other root should not be started, each with the way forward.
-    QStringList otherProblems;
-    // Facts about the other root that do not stop it.
-    QStringList otherNotes;
+    QStringList otherProblems, otherNotes;
 
-    // The root that starts at the next boot: the one-time pick, else the boot default.
-    QString startsNext() const { return nextOnce.isEmpty() ? bootDefault : nextOnce; }
-    // The booted root is known not to be the boot default.
     bool notDefault() const { return bootedIsDefault.has_value() && !*bootedIsDefault; }
-    // Copy, update and Recipe's system changes wait for `recab keep`: the
-    // booted root is not the boot default and the other root can be started.
+    // Copy, update and Recipe's system changes wait for `recab keep`.
     bool waitsForKeep() const { return notDefault() && otherBootable; }
-    // The other root's checks found a problem at this boot.
     bool otherUnhealthy() const { return otherHealthy.has_value() && !*otherHealthy; }
-    // A request waiting for the next boot, as recab writes it ("reset fstab").
     bool requested(const QString &line) const { return requests.contains(line); }
+    // The changes root `letter` has and the other root does not.
+    QList<Change> changesOf(const QString &letter) const;
     // Reads recab's answer. An empty `error` means it was understood.
     static Status fromJson(const QJsonObject &object, QString *error);
 };
+
+// One side of a clash in the plan of `combine --dry-run`.
+struct ClashSide {
+    QString words;     // a version or a short description
+    QStringList lines; // the differing lines of a small text file
+};
+
+// One line of the combine plan.
+struct CombineItem {
+    Change change;
+    QString fate; // "copied", "put_back", "same", "clash"
+    QString id;   // "package:NAME" or "file:PATH"
+    ClashSide a, b;
+};
+
+struct CombinePlan {
+    QString into, from;
+    QList<CombineItem> items;
+    static CombinePlan fromJson(const QJsonObject &object, QString *error);
+};
+
+// A setting of this computer that hides a file a release ships (`compare
+// --json`, `update --json`). `kind`: "file", "whiteout", "opaque".
+struct HiddenSetting {
+    QString path, kind;
+};
+QList<HiddenSetting> hiddenSettings(const QJsonValue &array);

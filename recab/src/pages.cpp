@@ -1,591 +1,727 @@
 #include "pages.h"
 
 #include "parts.h"
-#include "run.h"
 
-#include <QDateTime>
+#include <QApplication>
+#include <QButtonGroup>
 #include <QFontDatabase>
 #include <QHBoxLayout>
-#include <QLocale>
-#include <QScrollArea>
+#include <QLabel>
+#include <QPainter>
 #include <QPlainTextEdit>
-#include <QProgressBar>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QShortcut>
 #include <QVBoxLayout>
 
 namespace {
 
-// One root: its letter, whether it is booted, and what is true of it.
-Card *rootCard(const QString &letter, bool booted, const QStringList &lines)
-{
-    auto *card = new Card(booted ? Card::On : Card::Plain);
-    QVBoxLayout *inside = card->column();
-    inside->setSpacing(6);
-    QLabel *name = heading(QObject::tr("Root %1").arg(letter));
-    inside->addWidget(name);
-    inside->addWidget(strong(booted ? QObject::tr("Booted — locked") : QObject::tr("Other — unlocked")));
-    for (const QString &line : lines)
-        inside->addWidget(text(line, true));
-    inside->addStretch();
-    return card;
-}
-
-QPushButton *action(const QString &words)
-{
-    auto *button = new QPushButton(words);
-    button->setMinimumHeight(34);
-    return button;
-}
-
-} // namespace
-
-QString savedBefore(const Status::Saved &saved, const ReleaseState &release)
-{
-    if (saved.serial > 0 && saved.serial == release.installedSerial && !release.installedVersion.isEmpty())
-        return release.installedVersion;
-    return QObject::tr("release serial %1").arg(saved.serial);
-}
-
-QString etcRelative(const QString &path)
-{
-    QString relative = path;
-    if (relative.startsWith(QLatin1String("/etc/")))
-        relative = relative.mid(5);
-    while (relative.startsWith(QLatin1Char('/')))
-        relative = relative.mid(1);
-    return relative;
-}
-
-namespace {
-
-// When recab recorded something, in the person's words.
-QString when(const QString &rfc3339)
-{
-    const QDateTime at = QDateTime::fromString(rfc3339, Qt::ISODate);
-    return at.isValid() ? QLocale().toString(at.toLocalTime(), QLocale::ShortFormat) : rfc3339;
-}
-
-// A line with a button at its end.
-QPushButton *row(QVBoxLayout *column, const QString &words, const QString &button)
-{
-    auto *line = new QHBoxLayout;
-    line->addWidget(text(words, true), 1);
-    QPushButton *b = nullptr;
-    if (!button.isEmpty()) {
-        b = new QPushButton(button);
-        line->addWidget(b, 0, Qt::AlignTop);
+// The box the list sits in: the raised colour with a hairline, scrolling inside.
+class Box : public QFrame {
+public:
+    explicit Box(QWidget *parent = nullptr)
+        : QFrame(parent)
+    {
+        setBackgroundRole(QPalette::Base);
+        setAutoFillBackground(true);
     }
-    column->addLayout(line);
-    return b;
-}
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setPen(palette().color(QPalette::Mid));
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+};
 
-} // namespace
+class Line : public QWidget {
+public:
+    Line() { setFixedHeight(1); }
+protected:
+    void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), palette().color(QPalette::Mid)); }
+};
 
-void RootsPage::show(const Status &s)
+// A scroll area in a box, and the column inside it.
+QVBoxLayout *scrollBox(QVBoxLayout *into, int stretch, QScrollArea **area)
 {
-    // The page can be longer than the window: it scrolls.
-    QVBoxLayout *outer = fresh();
-    outer->setContentsMargins(0, 0, 0, 0);
+    auto *box = new Box;
+    auto *around = new QVBoxLayout(box);
+    around->setContentsMargins(1, 1, 1, 1);
     auto *scroll = new QScrollArea;
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    scroll->setFocusPolicy(Qt::NoFocus);
     auto *inside = new QWidget;
+    inside->setAutoFillBackground(false);
     auto *column = new QVBoxLayout(inside);
-    column->setContentsMargins(28, 20, 28, 16);
-    column->setSpacing(14);
+    column->setContentsMargins(16, 4, 16, 4);
+    column->setSpacing(0);
     scroll->setWidget(inside);
-    outer->addWidget(scroll);
-
-    column->addWidget(heading(tr("The two roots")));
-
-    // A change to /etc/fstab cannot be a shared setting: it is said first.
-    if (!s.setAside.fstab.isEmpty()) {
-        auto *notice = new Card(Card::Open);
-        notice->column()->setSpacing(6);
-        notice->column()->addWidget(strong(tr("Your change to /etc/fstab was set aside")));
-        notice->column()->addWidget(
-            text(tr("Your change to /etc/fstab was set aside %1: %2. On an A/B system, mounts are part of the root. "
-                    "Put the line into /run/recab/other/etc/fstab and start that root ('recab boot-other').")
-                     .arg(s.setAside.thisBoot ? tr("at this boot") : tr("at an earlier boot"), s.setAside.fstab),
-                 true));
-        notice->column()->addWidget(text(tr("The set-aside file: %1").arg(s.setAside.fstab), true));
-        notice->column()->addWidget(text(tr("Where the line goes: /run/recab/other/etc/fstab"), true));
-        column->addWidget(notice);
-    }
-
-    startupNotice(column, s);
-
-    QStringList booted, other;
-    if (s.startup == QLatin1String("starting"))
-        booted << tr("Still starting: it is not the boot default yet.");
-    else if (s.startup == QLatin1String("held_back"))
-        booted << (s.newFailures.isEmpty() ? tr("Held back: a service failed that worked on the default root.")
-                                           : tr("Held back: these failed: %1.").arg(s.newFailures.join(QStringLiteral(", "))));
-    else if (s.startup == QLatin1String("restarting"))
-        booted << tr("Did not finish starting: the computer restarts into the boot default.");
-    else if (s.startup == QLatin1String("inconclusive"))
-        booted << tr("It could not be told whether it finished starting.");
-    if (s.notDefault() && s.startup != QLatin1String("held_back") && s.startup != QLatin1String("starting"))
-        booted << tr("Not the boot default.");
-    if (s.startsNext() == s.booted)
-        booted << (s.nextOnce.isEmpty() ? tr("Starts at the next boot.") : tr("Starts at the next boot, once."));
-    if (s.startsNext() == s.other)
-        other << (s.nextOnce.isEmpty() ? tr("Starts at the next boot.") : tr("Starts at the next boot, once."));
-    other << (s.otherMount.isEmpty() ? tr("Not mounted.") : tr("Mounted at %1.").arg(s.otherMount));
-    if (!s.otherBootable)
-        other << tr("It cannot be started: a copy into it did not finish.");
-    else if (s.otherUnhealthy())
-        other << tr("It should not be started: its checks found a problem.");
-    if (s.otherHolds == QLatin1String("copy"))
-        other << tr("Holds a copy of the booted root.");
-    else if (s.otherHolds == QLatin1String("update"))
-        other << (s.otherSerial > 0 ? tr("Holds an update (release serial %1) that has not run yet.").arg(s.otherSerial)
-                                    : tr("Holds an update that has not run yet."));
-    else if (s.otherHolds == QLatin1String("previous"))
-        other << tr("Holds the previous system: the one that ran before this one.");
-    if (!s.otherHolds.isEmpty() && !s.otherRecorded.isEmpty())
-        other << tr("Recorded %1.").arg(when(s.otherRecorded));
-    if (s.otherChanged)
-        other << tr("Changed by hand since recab or Recipe last wrote it.");
-    if (s.otherWriting.present) {
-        other << tr("A Recipe write into it began %1 and is not recorded as finished: it is still running, or it was "
-                    "interrupted. What it wrote stays; making it a copy overwrites it.")
-                     .arg(when(s.otherWriting.since));
-        if (!s.otherWriting.by.isEmpty())
-            other << tr("The write: %1").arg(s.otherWriting.by);
-    }
-
-    auto *roots = new QHBoxLayout;
-    roots->setSpacing(14);
-    // The booted root first, whichever letter it has.
-    roots->addWidget(rootCard(s.booted, true, booted), 1);
-    roots->addWidget(rootCard(s.other, false, other), 1);
-    column->addLayout(roots);
-    if (s.startsNext().isEmpty())
-        column->addWidget(dim(text(tr("Neither root is the boot default."), true)));
-
-    otherSection(column, s);
-
-    column->addSpacing(6);
-    copy_ = action(tr("Make the other root a copy of the booted root"));
-    connect(copy_, &QPushButton::clicked, this, &RootsPage::copyOther);
-    copy_->setEnabled(!s.waitsForKeep());
-    column->addWidget(copy_);
-    if (s.waitsForKeep())
-        column->addWidget(dim(text(tr("Root %1 is not kept yet: the copy waits until you keep root %1 (above).").arg(s.booted), true)));
-
-    const bool once = !s.nextOnce.isEmpty();
-    start_ = action(once ? tr("Do not start the other root at the next boot") : tr("Start the other root at the next boot"));
-    connect(start_, &QPushButton::clicked, this, [this, once] { emit(once ? doNotStartOther() : startOther()); });
-    // Taking the pick back is always possible; picking needs a root that can be
-    // started and whose checks found nothing (not checked: recab checks it itself).
-    start_->setEnabled(once || (s.otherBootable && !s.otherUnhealthy()));
-    column->addWidget(start_);
-    reason_ = dim(text(!s.otherBootable
-                           ? tr("Root %1 cannot be started: a copy into it did not finish. Make it a copy of the booted root first.")
-                                 .arg(s.other)
-                           : tr("Root %1 should not be started: its checks found the problems listed above. Make it a copy of "
-                                "the booted root first, or pick it anyway.")
-                                 .arg(s.other)));
-    reason_->setVisible(!start_->isEnabled());
-    column->addWidget(reason_);
-    anyway_ = nullptr;
-    if (!once && s.otherBootable && s.otherUnhealthy()) {
-        anyway_ = action(tr("Pick anyway"));
-        anyway_->setMaximumWidth(460);
-        connect(anyway_, &QPushButton::clicked, this, &RootsPage::startOtherAnyway);
-        column->addWidget(anyway_);
-    }
-
-    restart_ = action(tr("Restart now"));
-    connect(restart_, &QPushButton::clicked, this, &RootsPage::restartNow);
-    column->addWidget(restart_);
-
-    settingsSection(column, s);
-
-    card_ = nullptr;
-    if (updates_) {
-        column->addSpacing(6);
-        column->addWidget(strong(tr("Updates")));
-        card_ = new ReleaseCard(updates_);
-        card_->setAction(tr("Install %1 into the other root"));
-        card_->setInstalledNotRunning(doneVersion_, doneNote_);
-        connect(card_, &ReleaseCard::actionClicked, this, &RootsPage::installUpdate);
-        column->addWidget(card_);
-        const ReleaseState &release = updates_->state();
-        if (release.kind == ReleaseState::UpToDate && !release.installedVersion.isEmpty()) {
-            // Up to date: the same release can still be put into the other root, on purpose.
-            QPushButton *again = action(tr("Reinstall %1").arg(release.installedVersion));
-            again->setMaximumWidth(460);
-            connect(again, &QPushButton::clicked, this, &RootsPage::reinstallUpdate);
-            column->addWidget(again);
-        }
-    }
-    column->addStretch();
-    // Buttons that read like one column are not stretched across the window.
-    for (QPushButton *button : {copy_, start_, restart_})
-        button->setMaximumWidth(460);
+    around->addWidget(scroll);
+    into->addWidget(box, stretch);
+    if (area)
+        *area = scroll;
+    return column;
 }
 
-void RootsPage::startupNotice(QVBoxLayout *column, const Status &s)
+QPushButton *push(const Act &act)
 {
-    keep_ = nullptr;
-    const bool heldBack = s.startup == QLatin1String("held_back");
-    if (!heldBack && !s.notDefault())
-        return;
-    // The root the next start goes back to: the boot default, else the other root.
-    const QString back = s.bootDefault.isEmpty() || s.bootDefault == s.booted ? s.other : s.bootDefault;
-    auto *notice = new Card(Card::Open);
-    QVBoxLayout *inside = notice->column();
-    inside->setSpacing(6);
-    if (heldBack) {
-        inside->addWidget(strong(tr("Root %1 is held back").arg(s.booted)));
-        inside->addWidget(text(
-            s.newFailures.isEmpty()
-                ? tr("Root %1 finished starting, but a service failed that worked on root %2.").arg(s.booted, back)
-                : tr("Root %1 finished starting, but these failed, which worked on root %2: %3.")
-                      .arg(s.booted, back, s.newFailures.join(QStringLiteral(", "))),
-            true));
-        inside->addWidget(text(tr("It stays running but is not kept: the next start goes back to root %1, unless you choose to "
-                                  "keep it.")
-                                   .arg(back),
-                               true));
-    } else if (s.startup == QLatin1String("starting")) {
-        inside->addWidget(strong(tr("Root %1 is still starting").arg(s.booted)));
-        inside->addWidget(text(tr("When it finishes starting with no service failing that worked on root %1, it becomes the boot "
-                                  "default on its own. If it does not finish starting, the computer starts root %1 again on its "
-                                  "own. You can keep it now instead of waiting.")
-                                   .arg(back),
-                               true));
-    } else {
-        inside->addWidget(strong(tr("Root %1 is not the boot default").arg(s.booted)));
-        inside->addWidget(text(s.bootDefault.isEmpty()
-                                   ? tr("The boot default names neither root.")
-                                   : tr("The next start goes back to root %1, unless you choose to keep root %2.")
-                                         .arg(s.bootDefault, s.booted),
-                               true));
-    }
-    if (s.waitsForKeep())
-        inside->addWidget(text(tr("Making the other root a copy, installing an update and Recipe's system changes wait until "
-                                  "root %1 is kept.")
-                                   .arg(s.booted),
-                               true));
-    keep_ = action(tr("Keep this root"));
-    keep_->setMaximumWidth(460);
-    connect(keep_, &QPushButton::clicked, this, &RootsPage::keepThisRoot);
-    inside->addWidget(keep_);
-    column->addWidget(notice);
+    auto *button = new QPushButton(act.label);
+    button->setEnabled(act.enabled);
+    // Enter presses a focused button, as Space does.
+    button->setAutoDefault(true);
+    button->setDefault(act.def);
+    button->setMinimumSize(button->sizeHint().width() + 16, 28);
+    button->setToolTip(act.tip);
+    if (act.go)
+        QObject::connect(button, &QPushButton::clicked, button, act.go, Qt::QueuedConnection);
+    return button;
 }
 
-void RootsPage::otherSection(QVBoxLayout *column, const Status &s)
+// Amber words. Inside a list the foreground role is another one, so it is named.
+void warnColour(QLabel *label)
 {
-    if (s.otherUnhealthy()) {
-        column->addWidget(strong(tr("Root %1 should not be started").arg(s.other)));
-        if (s.otherProblems.isEmpty())
-            column->addWidget(text(tr("Its checks at this boot found a problem."), true));
-        for (const QString &problem : s.otherProblems)
-            column->addWidget(text(problem, true));
-        QPushButton *fix = row(column,
-                               s.waitsForKeep() ? tr("Making root %1 a copy of root %2 fixes this, once root %2 is kept.")
-                                                      .arg(s.other, s.booted)
-                                                : tr("Making root %1 a copy of root %2 fixes this.").arg(s.other, s.booted),
-                               tr("Make root %1 a copy").arg(s.other));
-        fix->setEnabled(!s.waitsForKeep());
-        connect(fix, &QPushButton::clicked, this, &RootsPage::copyOther);
-    }
-    for (const QString &note : s.otherNotes)
-        column->addWidget(dim(text(tr("Root %1: %2").arg(s.other, note), true)));
+    label->setForegroundRole(QPalette::WindowText);
+    QPalette p = label->palette();
+    p.setColor(QPalette::WindowText, moodColour(p, Mood::Warn));
+    label->setPalette(p);
 }
 
-// The reason as a sentence: a full stop only where it does not end in one
-// already (also not inside a closing parenthesis: "(see above.)").
-static QString sentence(const QString &reason)
+// Fusion draws the circle of an unchecked radio button from the window colour,
+// which hardly shows on a dark page.
+QRadioButton *radioButton(const QString &words = QString())
 {
-    const QString trimmed = reason.trimmed();
-    if (trimmed.isEmpty() || trimmed.endsWith(QLatin1Char('.')) || trimmed.endsWith(QLatin1Char('!'))
-        || trimmed.endsWith(QLatin1Char('?')) || trimmed.endsWith(QLatin1String(".)")))
-        return trimmed;
-    return trimmed + QLatin1Char('.');
+    auto *radio = new QRadioButton(words);
+    QPalette p = radio->palette();
+    const QColor window = p.color(QPalette::Window), ink = p.color(QPalette::WindowText);
+    if (window.lightness() < 128)
+        p.setColor(QPalette::Window, QColor((window.red() + 2 * ink.red()) / 3, (window.green() + 2 * ink.green()) / 3,
+                                            (window.blue() + 2 * ink.blue()) / 3));
+    radio->setPalette(p);
+    return radio;
 }
 
-void RootsPage::settingsSection(QVBoxLayout *column, const Status &s)
+QLabel *wrapped(const QString &words)
 {
-    column->addSpacing(6);
-    column->addWidget(strong(tr("Settings in /etc")));
-    if (s.settings == QLatin1String("shared"))
-        column->addWidget(text(tr("Shared by both roots. They are stored in /var/lib/recab/etc/upper."), true));
-    else if (s.settings == QLatin1String("temporary"))
-        column->addWidget(text(tr("Temporary: this boot started with the settings the root ships. Changes are lost at restart.")
-                                   + (s.settingsReason.isEmpty() ? QString() : QLatin1Char(' ') + s.settingsReason),
-                               true));
-    else if (s.settings == QLatin1String("locked"))
-        column->addWidget(text((s.settingsReason.isEmpty() ? tr("Locked: they cannot be changed at this boot.")
-                                                           : tr("Locked: %1").arg(sentence(s.settingsReason)))
-                               + tr(" The users and passwords you created are not here: this boot uses the accounts the root shipped with."),
-                               true));
-    else
-        column->addWidget(text(tr("This boot did not say how they are kept."), true));
-
-    // What the start-up moved out of the stored settings, besides fstab (said above).
-    QStringList aside;
-    for (const QString &path : s.setAside.paths)
-        if (path != QLatin1String("fstab"))
-            aside << QStringLiteral("/etc/") + path;
-    if (!aside.isEmpty())
-        column->addWidget(text(tr("Set aside %1, because they belong to the root: %2. They are in %3.")
-                                   .arg(s.setAside.thisBoot ? tr("at this boot") : tr("at an earlier boot"),
-                                        aside.join(QStringLiteral(", ")), s.setAside.folder),
-                               true));
-
-    // Waiting for the next boot.
-    for (const QString &request : s.requests) {
-        if (request.startsWith(QLatin1String("reset ")))
-            column->addWidget(text(tr("At the next restart: your change to /etc/%1 is taken away.").arg(request.mid(6)), true));
-        else if (request.startsWith(QLatin1String("restore "))) {
-            const QString name = request.mid(8);
-            QString words = name;
-            for (const Status::Saved &saved : s.saved)
-                if (saved.name == name && updates_)
-                    words = savedBefore(saved, updates_->state());
-            column->addWidget(text(tr("At the next restart: the settings saved before %1 are put back.").arg(words), true));
-        } else {
-            column->addWidget(text(tr("At the next restart: %1").arg(request), true));
-        }
-    }
-
-    // Settings that hide what the release just installed ships, each with its way back.
-    if (!hidden_.isEmpty()) {
-        column->addWidget(text(tr("Your settings hide files release %1 ships:").arg(hidden_.first().version), true));
-        for (const HiddenSetting &h : hidden_) {
-            const QString words = h.kind == QLatin1String("whiteout") ? tr("%1: you removed it; the release ships it.").arg(h.path)
-                                  : h.kind == QLatin1String("opaque")
-                                      ? tr("%1: your folder hides every file the release ships in it.").arg(h.path)
-                                      : tr("%1: your version hides the one the release ships.").arg(h.path);
-            const bool asked = s.requested(QStringLiteral("reset ") + etcRelative(h.path));
-            QPushButton *reset = row(column, words, asked ? QString() : tr("Reset setting"));
-            if (reset) {
-                const QString path = h.path;
-                connect(reset, &QPushButton::clicked, this, [this, path] { emit resetSetting(path); });
-            }
-        }
-    }
-
-    // Settings saved by an update, each a way back.
-    for (const Status::Saved &saved : s.saved) {
-        const QString version = updates_ ? savedBefore(saved, updates_->state()) : saved.name;
-        const bool asked = s.requested(QStringLiteral("restore ") + saved.name);
-        QPushButton *restore = row(column, tr("Saved before %1 was installed: %2").arg(version, saved.path),
-                                   asked ? QString() : tr("Restore settings saved before %1").arg(version));
-        if (restore) {
-            const QString name = saved.name;
-            connect(restore, &QPushButton::clicked, this, [this, name] { emit restoreSettings(name); });
-        }
-    }
+    return text(words, true);
 }
 
-void RootsPage::showProblem(const QString &problem, bool asAdministrator)
+QHBoxLayout *actionRow(const QList<Act> &actions)
 {
-    copy_ = start_ = restart_ = keep_ = anyway_ = nullptr;
-    reason_ = nullptr;
-    card_ = nullptr;
+    auto *row = new QHBoxLayout;
+    row->setSpacing(8);
+    row->addStretch();
+    for (const Act &act : actions)
+        row->addWidget(push(act));
+    return row;
+}
+
+// A title and the line under it.
+void top(QVBoxLayout *column, const QString &title, const QString &body)
+{
+    auto *both = new QVBoxLayout;
+    both->setSpacing(3);
+    QLabel *head = heading(title);
+    head->setWordWrap(true);
+    both->addWidget(head);
+    if (!body.isEmpty())
+        both->addWidget(dim(wrapped(body)));
+    column->addLayout(both);
+}
+
+// Moving the keyboard back to where it was when the page is drawn again.
+struct Focus {
+    explicit Focus(const QWidget *page)
+    {
+        QWidget *has = QApplication::focusWidget();
+        if (has && page->isAncestorOf(has))
+            if (auto *button = qobject_cast<QAbstractButton *>(has))
+                label = button->text(), name = button->accessibleName(), had = true;
+    }
+    void restore(QWidget *page, QWidget *fallback) const
+    {
+        if (had)
+            for (QAbstractButton *button : page->findChildren<QAbstractButton *>())
+                if (button->isVisibleTo(page) && button->isEnabled() && button->text() == label && button->accessibleName() == name) {
+                    button->setFocus();
+                    return;
+                }
+        if (fallback)
+            fallback->setFocus();
+    }
+    QString label, name;
+    bool had = false;
+};
+
+QPushButton *defaultButton(QWidget *page)
+{
+    for (QPushButton *button : page->findChildren<QPushButton *>())
+        if (button->isDefault() && button->isEnabled() && button->isVisibleTo(page))
+            return button;
+    return nullptr;
+}
+
+void margins(QVBoxLayout *column)
+{
+    column->setContentsMargins(28, 22, 28, 20);
+    column->setSpacing(14);
+}
+
+} // namespace
+
+QString wordsIn(const QWidget *widget)
+{
+    QStringList all;
+    for (QWidget *child : widget->findChildren<QWidget *>()) {
+        if (!child->isVisibleTo(widget))
+            continue;
+        if (auto *label = qobject_cast<QLabel *>(child))
+            all << label->text();
+        else if (auto *button = qobject_cast<QAbstractButton *>(child))
+            all << button->text();
+        else if (auto *bands = dynamic_cast<Bands *>(child))
+            all << bands->words();
+    }
+    return all.join(QLatin1Char('\n'));
+}
+
+QPushButton *buttonIn(const QWidget *widget, const QString &label, int nth)
+{
+    for (QPushButton *button : widget->findChildren<QPushButton *>())
+        if (button->text() == label && button->isVisibleTo(widget) && nth-- == 0)
+            return button;
+    return nullptr;
+}
+
+// ---------------------------------------------------------------- A and B
+
+HomePage::HomePage(QWidget *parent)
+    : Page(parent)
+{
+}
+
+void HomePage::show(const HomeModel &m)
+{
+    const Focus focus(this);
+    const int scrolled = scroll_ ? scroll_->verticalScrollBar()->value() : 0;
+    bar_ = nullptr;
+    step_ = amount_ = notes_ = nullptr;
     QVBoxLayout *column = fresh();
+    margins(column);
+    top(column, m.title, m.body);
+
+    bands_ = new Bands;
+    bands_->setModel(m.bands);
+    column->addWidget(bands_);
+
+    QScrollArea *area = nullptr;
+    QVBoxLayout *list = scrollBox(column, 1, &area);
+    scroll_ = area;
+    rows(list, m);
+    column->addLayout(actionRow(m.actions));
+    // The row keeps its height when it holds nothing, so the list does not jump.
+    if (m.actions.isEmpty())
+        column->addSpacing(QPushButton(QStringLiteral("x")).sizeHint().height());
+    if (scroll_)
+        scroll_->verticalScrollBar()->setValue(scrolled);
+    focus.restore(this, defaultButton(this));
+}
+
+void HomePage::rows(QVBoxLayout *list, const HomeModel &m)
+{
+    bool first = true;
+    auto separate = [&] {
+        if (!first)
+            list->addWidget(new Line);
+        first = false;
+    };
+
+    for (const NoticeModel &notice : m.notices) {
+        separate();
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 6, 0, 6);
+        row->setSpacing(14);
+        auto *words = new QVBoxLayout;
+        words->setSpacing(0);
+        QLabel *title = strong(notice.title);
+        title->setWordWrap(true);
+        if (notice.warn)
+            warnColour(title);
+        words->addWidget(title);
+        for (const QString &line : notice.words)
+            words->addWidget(wrapped(line));
+        row->addLayout(words, 1);
+        for (const Act &act : notice.actions)
+            row->addWidget(push(act), 0, Qt::AlignTop);
+        list->addLayout(row);
+    }
+
+    if (m.panel == HomeModel::Empty) {
+        list->addStretch();
+        auto *title = strong(m.emptyTitle);
+        title->setAlignment(Qt::AlignCenter);
+        title->setWordWrap(true);
+        list->addWidget(title);
+        list->addSpacing(4);
+        QLabel *words = wrapped(m.emptyWords);
+        words->setAlignment(Qt::AlignCenter);
+        words->setMaximumWidth(540);
+        auto *middle = new QHBoxLayout;
+        middle->addStretch();
+        middle->addWidget(words, 100);
+        middle->addStretch();
+        list->addLayout(middle);
+        list->addStretch();
+        return;
+    }
+
+    if (m.panel == HomeModel::Works) {
+        list->addSpacing(8);
+        QLabel *title = strong(m.worksTitle);
+        title->setWordWrap(true);
+        list->addWidget(title);
+        list->addSpacing(12);
+        auto *group = new QButtonGroup(list->parentWidget());
+        for (const PlanModel &plan : m.plans) {
+            auto *row = new QHBoxLayout;
+            row->setSpacing(10);
+            QRadioButton *radio = radioButton();
+            radio->setChecked(plan.on);
+            radio->setAccessibleName(plan.name);
+            radio->setAccessibleDescription(plan.words);
+            group->addButton(radio);
+            QObject::connect(radio, &QRadioButton::clicked, this, plan.pick);
+            row->addWidget(radio, 0, Qt::AlignTop);
+            auto *words = new QVBoxLayout;
+            words->setSpacing(0);
+            auto *name = new ClickLabel(plan.name);
+            name->setFocusPolicy(Qt::NoFocus);
+            QFont bold = name->font();
+            bold.setBold(true);
+            name->setFont(bold);
+            connect(name, &ClickLabel::clicked, radio, &QRadioButton::click);
+            words->addWidget(name);
+            words->addWidget(wrapped(plan.words));
+            row->addLayout(words, 1);
+            list->addLayout(row);
+            list->addSpacing(14);
+        }
+        list->addStretch();
+        return;
+    }
+
+    if (m.panel == HomeModel::Copy) {
+        list->addStretch();
+        auto *middle = new QVBoxLayout;
+        middle->setSpacing(8);
+        step_ = strong(m.copyWords);
+        step_->setWordWrap(true);
+        middle->addWidget(step_);
+        bar_ = new CopyBar;
+        middle->addWidget(bar_);
+        auto *under = new QHBoxLayout;
+        notes_ = dim(wrapped(QString()));
+        under->addWidget(notes_, 1);
+        amount_ = text(QString());
+        under->addWidget(amount_, 0, Qt::AlignTop);
+        middle->addLayout(under);
+        auto *row = new QHBoxLayout;
+        row->addStretch();
+        auto *held = new QWidget;
+        held->setLayout(middle);
+        held->setMaximumWidth(580);
+        row->addWidget(held, 100);
+        row->addStretch();
+        list->addLayout(row);
+        list->addStretch();
+        progress(m.percent, m.copyStep, m.copyNotes);
+        return;
+    }
+
+    for (const RowModel &r : m.rows) {
+        separate();
+        auto *line = new QWidget;
+        line->setMinimumHeight(48);
+        auto *row = new QHBoxLayout(line);
+        row->setContentsMargins(0, 4, 0, 4);
+        row->setSpacing(14);
+        row->addWidget(new Mark(r.letter, r.byHand));
+        auto *words = new QVBoxLayout;
+        words->setSpacing(0);
+        auto *name = new MiddleLabel(r.name);
+        QFont bold = name->font();
+        bold.setBold(true);
+        name->setFont(bold);
+        words->addWidget(name);
+        words->addWidget(wrapped(r.what));
+        row->addLayout(words, 1);
+        if (!r.openLabel.isEmpty()) {
+            auto *open = push({r.openLabel, r.toggle});
+            open->setAccessibleName(tr("%1: %2").arg(r.openLabel, r.name));
+            row->addWidget(open);
+        }
+        if (!r.sides.isEmpty()) {
+            QLabel *keep = strong(tr("Keep one:"));
+            warnColour(keep);
+            row->addWidget(keep);
+            auto *group = new QButtonGroup(line);
+            for (const RowModel::Side &side : r.sides) {
+                QRadioButton *radio = radioButton(side.text);
+                radio->setChecked(side.on);
+                radio->setAccessibleName(tr("Keep %1, %2").arg(r.name, side.text));
+                group->addButton(radio);
+                QObject::connect(radio, &QRadioButton::clicked, this, side.pick);
+                row->addWidget(radio);
+            }
+        } else {
+            QLabel *where = text(r.where);
+            where->setMinimumWidth(110);
+            row->addWidget(where);
+        }
+        list->addWidget(line);
+        if (r.open) {
+            auto *box = new QFrame;
+            box->setFrameShape(QFrame::Box);
+            box->setBackgroundRole(QPalette::AlternateBase);
+            box->setAutoFillBackground(true);
+            QPalette p = box->palette();
+            p.setColor(QPalette::WindowText, p.color(QPalette::Mid));
+            box->setPalette(p);
+            auto *lines = new QVBoxLayout(box);
+            lines->setContentsMargins(12, 4, 12, 4);
+            lines->setSpacing(2);
+            for (const auto &l : r.lines) {
+                auto *one = new QHBoxLayout;
+                one->setSpacing(12);
+                const QColor ink = list->parentWidget()->palette().color(QPalette::WindowText);
+                if (!l.first.isEmpty()) {
+                    QLabel *side = strong(l.first);
+                    side->setFixedWidth(14);
+                    QPalette sp = side->palette();
+                    sp.setColor(QPalette::WindowText, sp.color(QPalette::Link));
+                    side->setPalette(sp);
+                    one->addWidget(side, 0, Qt::AlignTop);
+                }
+                QLabel *code = text(l.second, true);
+                code->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+                QPalette cp = code->palette();
+                cp.setColor(QPalette::WindowText, ink);
+                code->setPalette(cp);
+                one->addWidget(code, 1);
+                lines->addLayout(one);
+            }
+            auto *indent = new QHBoxLayout;
+            indent->setContentsMargins(46, 0, 0, 6);
+            indent->addWidget(box);
+            list->addLayout(indent);
+        }
+    }
+
+    if (m.looking) {
+        separate();
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 14, 0, 14);
+        row->setSpacing(14);
+        row->addWidget(new Spinner);
+        row->addWidget(wrapped(tr("Looking for changes made by hand...")), 1);
+        list->addLayout(row);
+    }
+    list->addStretch();
+}
+
+void HomePage::progress(int percent, const QString &step, const QStringList &notes)
+{
+    if (!bar_)
+        return;
+    step_->setText(step);
+    bar_->setPercent(percent);
+    amount_->setText(percent < 0 ? QString() : tr("%1%").arg(percent));
+    notes_->setText(notes.join(QLatin1Char('\n')));
+}
+
+int HomePage::percentShown() const
+{
+    return bar_ && bar_->maximum() > 0 ? bar_->value() : -1;
+}
+
+void HomePage::showProblem(const QString &problem, bool asAdministrator, const std::function<void()> &again)
+{
+    bands_ = nullptr;
+    bar_ = nullptr;
+    QVBoxLayout *column = fresh();
+    margins(column);
     auto *buttons = new QHBoxLayout;
+    QPushButton *main;
     if (asAdministrator) {
         // No fault: recab reads the boot entries, which this person may not.
-        column->addWidget(heading(tr("The two roots")));
-        column->addWidget(text(tr("Recab shows the two root partitions of this computer, root A and root B: the booted "
-                                  "one and the other one. It asks for the administrator password to read them."),
-                               true));
-        auto *read = new QPushButton(tr("Read the two systems"));
-        read->setDefault(true);
-        connect(read, &QPushButton::clicked, this, &RootsPage::readAsAdministrator);
-        buttons->addWidget(read);
-        buttons->addStretch();
-        column->addLayout(buttons);
-        column->addStretch();
-        read->setFocus(); // so that Enter presses it
-        return;
+        top(column, tr("A and B"), QString());
+        column->addWidget(wrapped(tr("Recab shows the two copies of the system on this computer, A and B: the one you are "
+                                     "using and the other one. It asks for the administrator password to read them.")));
+        main = push({tr("Read the two systems"), again, true});
+        buttons->addWidget(main);
+    } else {
+        top(column, tr("A and B could not be read"), QString());
+        column->addWidget(wrapped(problem));
+        main = push({tr("Try again"), again, true});
+        buttons->addWidget(main);
+        buttons->addWidget(copyForAgentButton([problem] { return problem; }));
     }
-    column->addWidget(heading(tr("The two roots could not be read")));
-    column->addWidget(text(problem, true));
-    auto *again = new QPushButton(tr("Try again"));
-    connect(again, &QPushButton::clicked, this, &RootsPage::readAgain);
-    buttons->addWidget(again);
-    again->setDefault(true);
-    buttons->addWidget(copyForAgentButton([problem] { return problem; }));
     buttons->addStretch();
     column->addLayout(buttons);
     column->addStretch();
-    again->setFocus(); // so that Enter presses it
+    main->setFocus(); // so that Enter presses it
 }
 
-QString RootsPage::startReason() const
+QString HomePage::pageText() const
 {
-    return reason_ && !reason_->isHidden() ? reason_->text() : QString();
+    return wordsIn(this);
 }
 
-QString RootsPage::pageText() const
+QPushButton *HomePage::button(const QString &label) const
 {
-    QStringList all;
-    for (QLabel *label : findChildren<QLabel *>())
-        if (label->isVisibleTo(const_cast<RootsPage *>(this)))
-            all << label->text();
-    for (QPushButton *button : findChildren<QPushButton *>())
-        if (button->isVisibleTo(const_cast<RootsPage *>(this)))
-            all << button->text();
-    return all.join(QLatin1Char('\n'));
+    return buttonIn(this, label);
+}
+
+// ---------------------------------------------------------------- Settings of both
+
+SettingsPage::SettingsPage(QWidget *parent)
+    : Page(parent)
+{
+}
+
+namespace {
+
+void settingList(QVBoxLayout *column, const QList<SettingRow> &rows, const QString &empty, bool looking,
+                 const QList<Act> &actions)
+{
+    auto *box = new Box;
+    auto *list = new QVBoxLayout(box);
+    list->setContentsMargins(17, 1, 17, 1);
+    list->setSpacing(0);
+    bool first = true;
+    auto separate = [&] {
+        if (!first)
+            list->addWidget(new Line);
+        first = false;
+    };
+    for (const SettingRow &r : rows) {
+        separate();
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 7, 0, 7);
+        row->setSpacing(14);
+        auto *words = new QVBoxLayout;
+        words->setSpacing(0);
+        auto *name = new MiddleLabel(r.name);
+        QFont bold = name->font();
+        bold.setBold(true);
+        name->setFont(bold);
+        words->addWidget(name);
+        words->addWidget(new MiddleLabel(r.words));
+        row->addLayout(words, 1);
+        if (!r.label.isEmpty()) {
+            QPushButton *b = push({r.label, r.go});
+            b->setEnabled(r.enabled);
+            b->setAccessibleName(QObject::tr("%1: %2").arg(r.label, r.name));
+            row->addWidget(b);
+        }
+        list->addLayout(row);
+    }
+    if (looking) {
+        separate();
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 14, 0, 14);
+        row->setSpacing(14);
+        row->addWidget(new Spinner);
+        row->addWidget(text(QObject::tr("Looking for changed settings..."), true), 1);
+        list->addLayout(row);
+    } else if (rows.isEmpty()) {
+        separate();
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 10, 0, 10);
+        row->setSpacing(8);
+        row->addWidget(text(empty, true), 1);
+        for (const Act &act : actions)
+            row->addWidget(push(act));
+        list->addLayout(row);
+    }
+    column->addWidget(box);
+}
+
+} // namespace
+
+void SettingsPage::show(const SettingsModel &m)
+{
+    const Focus focus(this);
+    const int scrolled = scroll_ ? scroll_->verticalScrollBar()->value() : 0;
+    QVBoxLayout *column = fresh();
+    margins(column);
+    top(column, tr("A and B use the same settings"),
+        tr("Starting the other one does not undo a setting, and does not bring back a deleted document."));
+
+    scroll_ = new QScrollArea;
+    scroll_->setFrameShape(QFrame::NoFrame);
+    scroll_->setWidgetResizable(true);
+    scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll_->setFocusPolicy(Qt::NoFocus);
+    auto *inside = new QWidget;
+    auto *sections = new QVBoxLayout(inside);
+    sections->setContentsMargins(0, 0, 0, 0);
+    sections->setSpacing(8);
+    for (const QString &note : m.notes)
+        sections->addWidget(wrapped(note));
+    if (!m.notes.isEmpty())
+        sections->addSpacing(8);
+    sections->addWidget(strong(tr("Saved settings")));
+    settingList(sections, m.saved, m.savedEmpty, false, {});
+    sections->addSpacing(10);
+    sections->addWidget(strong(tr("Changed on this computer")));
+    settingList(sections, m.changed, m.changedEmpty, m.looking, m.changedActions);
+    sections->addStretch();
+    scroll_->setWidget(inside);
+    column->addWidget(scroll_, 1);
+    column->addLayout(actionRow({m.save}));
+    scroll_->verticalScrollBar()->setValue(scrolled);
+    focus.restore(this, defaultButton(this));
+}
+
+QString SettingsPage::pageText() const
+{
+    return wordsIn(this);
+}
+
+QPushButton *SettingsPage::button(const QString &label, int nth) const
+{
+    return buttonIn(this, label, nth);
+}
+
+// ---------------------------------------------------------------- Updates
+
+UpdatesPage::UpdatesPage(ReleaseCheck *check, QWidget *parent)
+    : Page(parent)
+    , check_(check)
+{
+    auto *escape = new QShortcut(Qt::Key_Escape, this);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, &UpdatesPage::back);
+}
+
+void UpdatesPage::show(const QString &other, const QString &doneVersion, const QString &doneNote, bool busy)
+{
+    const Focus focus(this);
+    QVBoxLayout *column = fresh();
+    margins(column);
+    top(column, tr("Updates"),
+        tr("A new release of the whole system goes into %1. The system you are using is not changed.").arg(other));
+    card_ = new ReleaseCard(check_);
+    card_->setMaximumWidth(640);
+    card_->setAction(tr("Put release %1 into %2").arg(QStringLiteral("%1"), other));
+    card_->setInstalledNotRunning(doneVersion, doneNote);
+    card_->setBusy(busy);
+    connect(card_, &ReleaseCard::actionClicked, this, &UpdatesPage::install, Qt::QueuedConnection);
+    column->addWidget(card_);
+    const ReleaseState &release = check_->state();
+    column->addStretch();
+    QList<Act> actions{{tr("Back"), [this] { emit back(); }}};
+    if (release.kind == ReleaseState::UpToDate && !release.installedVersion.isEmpty())
+        actions << Act{tr("Reinstall %1").arg(release.installedVersion), [this] { emit reinstall(); }, false, !busy};
+    column->addLayout(actionRow(actions));
+    QPushButton *main = card_->actionButton() ? card_->actionButton() : card_->checkButton();
+    focus.restore(this, main);
+}
+
+QString UpdatesPage::pageText() const
+{
+    return wordsIn(this);
+}
+
+QPushButton *UpdatesPage::button(const QString &label) const
+{
+    return buttonIn(this, label);
 }
 
 // ---------------------------------------------------------------- Output
 
-void OutputPage::begin(const QString &title, const QString &subtitle)
+OutputPage::OutputPage(QWidget *parent)
+    : Page(parent)
 {
-    finished_ = false;
-    buttons_ = nullptr;
-    stop_ = nullptr;
-    stopNote_ = nullptr;
-    reason_.clear();
-    column_ = fresh();
-    column_->addWidget(heading(title));
-    column_->addWidget(dim(text(subtitle, true)));
-    bar_ = new QProgressBar;
-    bar_->setRange(0, 0);
-    bar_->setTextVisible(false);
-    bar_->setFixedHeight(8);
-    column_->addWidget(bar_);
-    state_ = dim(text(tr("Starting"), true));
-    column_->addWidget(state_);
-    auto *head = new QHBoxLayout;
-    head->addWidget(strong(tr("Output")));
-    head->addStretch();
-    head->addWidget(copyForAgentButton([this] { return outputText(); }));
-    column_->addLayout(head);
-    output_ = new QPlainTextEdit;
-    output_->setReadOnly(true);
-    output_->setMaximumBlockCount(5000);
-    output_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    column_->addWidget(output_, 1);
+    auto *escape = new QShortcut(Qt::Key_Escape, this);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, &OutputPage::back);
 }
 
-void OutputPage::add(const QString &line)
+void OutputPage::show(const QString &title, const QString &words, const QStringList &output, bool failed)
 {
-    if (!output_ || finished_)
-        return;
-    output_->appendPlainText(line);
-    state_->setText(line);
-}
-
-void OutputPage::watchStop(Run *run)
-{
-    if (!column_ || finished_ || !run || !run->stopByInput() || stop_)
-        return;
-    auto *row = new QHBoxLayout;
-    stopNote_ = dim(text(tr("It stops after the current step."), true));
-    row->addWidget(stopNote_, 1);
-    stop_ = new QPushButton(tr("Stop"));
-    connect(stop_, &QPushButton::clicked, this, [this] {
-        if (stop_) {
-            stop_->setText(tr("Stopping…"));
-            stop_->setEnabled(false);
-        }
-        if (stopNote_)
-            stopNote_->setText(tr("It stops after the current step."));
-        emit stop();
-    });
-    connect(run, &Run::stoppabilityChanged, this, [this, run] {
-        // Asked already: it takes effect at the next safe point.
-        if (!stop_ || !stop_->isVisible() || stop_->text() == tr("Stopping…") || run->stoppable()) {
-            if (stop_ && stop_->text() != tr("Stopping…")) {
-                stop_->setEnabled(true);
-                if (stopNote_)
-                    stopNote_->setText(tr("It stops after the current step."));
-            }
-            return;
-        }
-        if (!run->stopPart().isEmpty()) {
-            stop_->setEnabled(false);
-            stopNote_->setText(tr("%1 cannot be stopped once begun. It takes up to %2 s.")
-                                   .arg(run->stopPart())
-                                   .arg(run->stopSeconds()));
-        }
-    });
-    row->addWidget(stop_);
-    column_->insertLayout(1, row);
-}
-
-void OutputPage::succeeded(const QString &result)
-{
-    ended(tr("It is done"), result, false);
-}
-
-void OutputPage::failed(const QString &title, const QString &reason)
-{
-    reason_ = reason;
-    // A page that was not begun (the command never started) is made now.
-    if (!output_)
-        begin(title, QString());
-    ended(title, reason, true);
-}
-
-void OutputPage::ended(const QString &title, const QString &words, bool bad)
-{
-    finished_ = true;
-    bar_->hide();
-    state_->hide();
-    if (stop_) {
-        stop_->hide();
-        if (stopNote_)
-            stopNote_->hide();
-    }
-    QWidget *verdict = nullptr;
-    if (bad) {
-        auto *v = new Verdict;
-        v->setFrameShape(QFrame::NoFrame);
-        v->column()->addWidget(strong(title));
-        v->column()->addWidget(text(words, true));
-        verdict = v;
+    words_ = words;
+    output_ = output.join(QLatin1Char('\n'));
+    QVBoxLayout *column = fresh();
+    margins(column);
+    Panel *verdict;
+    if (failed) {
+        verdict = new Verdict;
+        verdict->setFrameShape(QFrame::NoFrame);
     } else {
-        auto *v = new Panel;
-        v->column()->addWidget(strong(title));
-        v->column()->addWidget(text(words, true));
-        verdict = v;
+        verdict = new Panel;
     }
-    column_->insertWidget(1, verdict);
-    auto *buttons = new QHBoxLayout;
-    buttons_ = buttons;
-    auto *leave = new QPushButton(tr("Back"));
-    leave->setDefault(true);
-    connect(leave, &QPushButton::clicked, this, &OutputPage::back);
-    buttons->addStretch();
-    buttons->addWidget(leave);
-    column_->addLayout(buttons);
+    QLabel *head = strong(title);
+    head->setWordWrap(true);
+    verdict->column()->addWidget(head);
+    verdict->column()->addWidget(wrapped(words));
+    // A long reason scrolls, so that the buttons stay in the window.
+    auto *reason = new QScrollArea;
+    reason->setFrameShape(QFrame::NoFrame);
+    reason->setWidgetResizable(true);
+    auto *holder = new QWidget;
+    auto *top = new QVBoxLayout(holder);
+    top->setContentsMargins(0, 0, 0, 0);
+    top->addWidget(verdict);
+    top->addStretch();
+    reason->setWidget(holder);
+    reason->setFocusPolicy(Qt::NoFocus);
+    column->addWidget(reason, 2);
+
+    auto *around = new QHBoxLayout;
+    around->addWidget(strong(tr("Output")));
+    around->addStretch();
+    QPushButton *copy = copyForAgentButton([this] { return outputText(); });
+    copy->setAutoDefault(true);
+    around->addWidget(copy);
+    column->addLayout(around);
+    auto *view = new QPlainTextEdit;
+    view->setReadOnly(true);
+    view->setPlainText(output_);
+    view->setLineWrapMode(QPlainTextEdit::NoWrap);
+    view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    view->setTabChangesFocus(true);
+    view->setAccessibleName(tr("Output"));
+    column->addWidget(view, 3);
+
+    buttons_ = actionRow({{tr("Back"), [this] { emit back(); }, true}});
+    column->addLayout(buttons_);
+    buttonIn(this, tr("Back"))->setFocus();
 }
 
 QPushButton *OutputPage::offer(const QString &words)
 {
-    if (!buttons_)
-        return nullptr;
-    auto *button = new QPushButton(words);
+    auto *button = push({words, nullptr});
     buttons_->insertWidget(buttons_->count() - 1, button);
     return button;
 }
 
 QString OutputPage::outputText() const
 {
-    const QString lines = output_ ? output_->toPlainText() : QString();
-    return reason_.isEmpty() ? lines : tr("%1\n\n%2").arg(reason_, lines);
+    return words_.isEmpty() ? output_ : tr("%1\n\n%2").arg(words_, output_);
 }
 
 QString OutputPage::pageText() const
 {
-    QStringList all;
-    for (QLabel *label : findChildren<QLabel *>())
-        if (label->isVisibleTo(const_cast<OutputPage *>(this)))
-            all << label->text();
-    for (QPushButton *button : findChildren<QPushButton *>())
-        if (button->isVisibleTo(const_cast<OutputPage *>(this)))
-            all << button->text();
-    return all.join(QLatin1Char('\n'));
+    return wordsIn(this);
+}
+
+QPushButton *OutputPage::button(const QString &label) const
+{
+    return buttonIn(this, label);
 }
