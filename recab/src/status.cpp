@@ -89,7 +89,7 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
 
     if (!object["relation"].toString().isEmpty())
         s.relation = object["relation"].toString();
-    s.relationNote = object["relation_note"].toString();
+    s.unfinished = object["unfinished"].toString();
     s.changes = Change::list(object["changes"]);
     s.byHandChecked = object["by_hand_checked"].toBool();
     const QJsonObject when = object["copy_when"].toObject();

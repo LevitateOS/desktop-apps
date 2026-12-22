@@ -7,7 +7,6 @@
   <!-- The window runs /usr/bin/recab through pkexec for exactly these
        (flags written without their two leading dashes, which an XML comment
        may not hold; X is a name recab itself gave):
-       recab status (json), when the person cannot read the boot entries;
        recab changes (json, machine-events, stop-on-stdin-close);
        recab combine (dry-run, json);
        recab combine [take A|B X]... (json, machine-events, stop-on-stdin-close);

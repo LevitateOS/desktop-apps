@@ -43,6 +43,7 @@ struct RowModel {
         QString text;
         bool on = false;
         std::function<void()> pick;
+        QString detail; // too long for the row: both choices go below it
     };
     QList<Side> sides;
 };
@@ -89,7 +90,7 @@ public:
     void progress(int percent, const QString &step, const QStringList &notes);
     // Before there is anything to show: the password to read the roots, or why
     // they could not be read.
-    void showProblem(const QString &problem, bool asAdministrator, const std::function<void()> &again);
+    void showProblem(const QString &problem, const QString &details, bool asAdministrator, const std::function<void()> &again);
 
     // For a check: the words on the page, and a button by its words.
     QString pageText() const;

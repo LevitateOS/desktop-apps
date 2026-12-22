@@ -20,9 +20,11 @@ when they differ, with a dot for each change (no dots when they do not all fit).
 Below them the changes: programs by name, files changed by hand as their path or
 as "340 files in /usr/local" with **Show files**, each with "Only in A" or "Only
 in B". While files are still being compared a row says "Looking for changes made
-by hand...". If the password for that was not given, a row says so with **Look**;
-if it failed, with **Try again** and **Copy for agent**. It is not asked for
-again until the person does.
+by hand...". The window never asks for the password by itself for this: until the
+person presses **Look**, a row says "Changes made by hand were not looked for
+yet". For the few minutes polkit keeps the password it looks by itself. If the
+password was not given, or comparing failed, the row says so, with **Look** or
+**Try again** and **Copy for agent**.
 
 | State | Title | Buttons |
 |---|---|---|
@@ -30,9 +32,13 @@ again until the person does.
 | the other has changes | "B has 3 changes to try" | Undo the changes..., Restart into B |
 | the booted one has changes | "B is older than A" | Start B..., Choose another moment..., Copy A to B now |
 | both have changes | "A and B each have changes the other does not" | Copy A over B..., Start B..., Combine them... |
+| both, and the other holds another release | the same, and "To combine them, start B and combine there." | Copy A over B..., Start B... |
 | started, but something new failed | "B is running, but not everything started" | Keep B, Restart into A |
 | recab has no record | "recab cannot tell how A and B compare" | Start B..., Copy A over B... |
-| a copy did not finish | "B is not finished" | Copy A to B now |
+| a copy or update did not finish | "B is not finished" | Copy A to B now |
+| a combine did not finish | "Combining into B did not finish": B's changes are saved, B cannot be started, A is untouched | Copy A over B..., Finish combining |
+
+In the last two rows the bands show B as "Not finished" (recab's `unfinished`).
 
 Notices above the list: a changed `/etc/fstab` that was set aside; an unfinished
 change into the other one; problems that say it should not be started; other
@@ -55,15 +61,20 @@ once per start.
 **Combine into B** shows what is copied from A, what is put back in B, and for
 each thing changed in both a choice, the one in use picked first, with
 **Compare** for the lines that differ.
+Where what recab says of a side is long ("0.1, with /usr/bin/kitty changed by
+hand"), the two choices are below the name and the text wraps.
 
 **A copy, a combine or an update** shows a bar, what recab says ("Step 2 of 3:
 Copy the running system"), and **Stop** (after the current step). recab gives no
 figure for how far a copy or combine is, so their bar only moves; an update's
-fills. Closing the window asks first. A failure has a page
-with the reason, the output, **Copy for agent**, and where it helps **Keep A**,
-**Discard the changes...**, **Finish combining** or **Leave out Podman** (a
-program a combine cannot put back). A combine that was cut off has its own page
-with **Finish combining**; what recab refuses to combine is said in its words.
+fills. Closing the window asks first. A failure has a page with the reason, the
+output, **Copy for agent**, and where it helps **Keep A**, **Discard the
+changes...**, **Finish combining** or **Leave out Podman** (a program a combine
+cannot put back).
+
+**No commands for the person.** Where recab's words name a command, the page says
+it in the window's own words and recab's text is under Output, which **Copy for
+agent** copies.
 
 **Restart into B** picks B for one start, shows "Starting B" and restarts. A
 refused restart or pick says why.
@@ -72,7 +83,8 @@ refused restart or pick says why.
 
 Saved settings (by the person, and before each release) with **Bring back**; the
 changed settings files that hide the ones the system ships, with **Use the
-original**; **Save the settings now**. Both ways back ask first and take effect at
+original**; **Save the settings now**. Which files hide shipped ones is looked for when the
+person presses **Look** (it asks for the password). Both ways back ask first and take effect at
 the next start; after that the row says "Happens at the next start". Above them:
 how the settings are kept when that is not the usual way (temporary, locked), what
 the start-up set aside, and other requests that wait.
@@ -85,9 +97,12 @@ has changes of its own, the warning comes first.
 
 ### Reading, password, keyboard
 
-F5, Ctrl+R and coming back to the window after twenty seconds read again. When
-`recab status` is refused for lack of rights the page asks for the password with
-**Read the two systems** and shows no error. Everything is reached with Tab and
+F5, Ctrl+R and coming back to the window after twenty seconds read again. Reading
+is `recab status`, which needs no password where the boot entries can be read.
+Where it is refused, the page shows no error: **Read the two systems** asks for
+the password and runs `recab changes`, which answers with the status too. Once it
+is no longer kept, a new reading keeps what is shown and offers **Look**.
+Everything is reached with Tab and
 pressed with Space or Enter; Escape leaves the warning, the combine page, the
 "when" question, updates and a failure page. The smallest window is 800 x 600;
 it opens at 1100 x 700 the first time.
@@ -96,8 +111,8 @@ it opens at 1100 x 700 the first time.
 
 | Command | When |
 |---|---|
-| `recab status --json` | to read (schema 13 only); as the person, and through the root helper after "Read the two systems" |
-| `recab changes --json --machine-events --stop-on-stdin-close` | files changed by hand: when `by_hand_checked` is false, and before every warning |
+| `recab status --json` | to read (schema 13 only), as the person |
+| `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read the two systems" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
 | `recab combine --dry-run --json` | the combine page |
 | `recab combine [--take A\|B ID]... --json --machine-events --stop-on-stdin-close` | combine; run again to finish one that was cut off; `--take` then leaves a program out |
 | `recab copy [--discard-changes] --machine-events --stop-on-stdin-close` | copy; "Undo the changes" adds `--discard-changes` |

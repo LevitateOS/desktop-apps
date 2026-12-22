@@ -103,6 +103,12 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     };
     auto save = [&](const QString &name) {
         settle(200);
+        // What the person reads names no command; recab's own words are under Output.
+        QString read = window.shownPage() == window.homePage() ? window.homePage()->pageText() : QString();
+        if (window.dialog()->isVisible())
+            read += window.dialog()->pageText();
+        for (const char *command : {"'recab", "`recab", "recab combine", "recab copy", "recab status", "--"})
+            expect(QStringLiteral("%1 names no command (%2)").arg(name, QLatin1String(command)), !read.contains(QLatin1String(command)));
         for (QAbstractButton *button : window.findChildren<QAbstractButton *>())
             if (button->isVisible() && button->isEnabled())
                 expect(QStringLiteral("%1: \"%2\" can be reached with Tab").arg(name, button->text()),
@@ -135,6 +141,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
                                                                      : window.outputPage()->pageText();
         if (window.dialog()->isVisible())
             said = window.dialog()->pageText();
+        said.remove(QChar(0x200b)); // where a path may break
         expect(QStringLiteral("%1 says \"%2\" (it says: %3)").arg(what, phrase, said.simplified().left(300)),
                said.contains(phrase));
     };
@@ -155,6 +162,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
         QFile::remove(go);
         qputenv("RECAB_STANDIN_HOLD", "");
         idle();
+        window.forgetPassword(); // each scene is a person who has given none
         qputenv("RECAB_STANDIN_SCENARIO", scenario.toLocal8Bit());
         qputenv("RECAB_STANDIN_HOLD", hold);
         QFile::remove(stateFile());
@@ -213,22 +221,42 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("files opened", "and 337 more");
     save("byhand-files");
 
-    // ---- Still looking for changes made by hand.
+    // ---- Files not compared yet: offered, never a password unasked. A
+    // password question would be closed at once, and the page would say so.
+    qputenv("RECAB_STANDIN_CANCEL", "1");
+    scene("looking");
+    says("not looked yet", "Changes made by hand were not looked for yet");
+    save("look-offered");
+    home("Look");
+    idle();
+    says("declined look", "The administrator password was not given.");
+    save("look-declined");
+    qunsetenv("RECAB_STANDIN_CANCEL");
+
     scene("looking", "changes");
+    home("Look");
+    settle(600);
     says("looking", "Looking for changes made by hand");
     save("looking");
     release();
     expect("after the look the changes are complete", window.status().byHandChecked);
-
-    // ---- The look is cancelled: it is not asked for again by itself.
-    qputenv("RECAB_STANDIN_CANCEL", "1");
-    scene("looking");
-    qunsetenv("RECAB_STANDIN_CANCEL");
-    says("declined look", "Changes made by hand were not looked for");
-    save("look-declined");
-    home("Look");
-    idle();
-    expect("Look asks again and gets the answer", window.status().byHandChecked);
+    // As after a change: `status` does not have the files compared.
+    auto uncompared = [&] {
+        QJsonObject state = standIn();
+        state["by_hand_checked"] = false;
+        QFile file(stateFile());
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            file.write(QJsonDocument(state).toJson());
+        file.close();
+        window.refresh();
+        settle(400);
+        idle();
+    };
+    uncompared();
+    expect("while the password is kept it looks by itself", window.status().byHandChecked);
+    window.forgetPassword();
+    uncompared();
+    says("password no longer kept", "Changes made by hand were not looked for yet");
 
     // ---- B started for the first time.
     scene("works");
@@ -285,17 +313,32 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("combined", "A has");
 
     // ---- What combining cannot do, and what is left to finish.
-    scene("combine-release");
+    // ---- A program clashes with files changed by hand: long words for each side.
+    scene("combine-hand");
     home("Combine them...");
     idle();
-    says("another release", "A release cannot be put back into a copy");
-    save("combine-refused");
+    says("files by hand in a program", "0.1, with /");
+    save("combine-hand");
+    home("Compare");
+    home("Compare"); // the second program's, with the long path
+    says("files by hand in a program, compared", "my_very_own_dark_theme");
+    save("combine-hand-compare");
+
+    scene("combine-release");
+    says("another release", "To combine them, start A and combine there.");
+    expect("combining is not offered across releases", !window.homePage()->button("Combine them..."));
+    save("fork-release");
+    home("Start A...");
+    idle();
+    expect("nor before the start", !window.dialog()->button("Combine them first..."));
+    save("warn-release");
+    dialog("Cancel");
     scene("combine-program");
     home("Combine them...");
     idle();
     home("Combine into A");
     idle();
-    says("a program that cannot be put back", "Not every program");
+    says("a program that cannot be put back", "Podman could not be put back into A");
     save("combine-program");
     click(window.outputPage()->button("Leave out Podman"), "Leave out Podman");
     idle();
@@ -303,6 +346,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
            standIn()["other_bootable"].toBool() && standIn()["relation"].toString() != "unknown");
     scene("combine-unfinished");
     says("unfinished", "Combining into B did not finish");
+    says("unfinished", "The changes of B are saved");
     save("combine-unfinished");
     home("Finish combining");
     idle();
@@ -390,6 +434,9 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     scene("settings");
     window.frame()->choose("settings");
     idle();
+    says("settings before looking", "Not looked for yet.");
+    click(window.settingsPage()->button("Look"), "Look");
+    idle();
     says("settings", "Saved by you");
     says("settings", "Remote login");
     says("settings", "Wi-Fi");
@@ -417,7 +464,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("fstab", "/etc/fstab was set aside");
     save("fstab");
     scene("not-bootable");
-    says("not finished", "B is not finished");
+    says("not finished", "A copy or update into B did not finish");
     save("not-bootable");
     scene("not-default");
     says("not default", "Keep A");
@@ -431,15 +478,6 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     idle();
     expect("the one start is taken back", standIn()["next_boot_once"].isNull());
 
-    scene("root-only");
-    says("root only", "administrator password");
-    QPushButton *read = window.homePage()->button("Read the two systems");
-    expect("the page asks first, with the focus on its button", read && window.focusWidget() == read);
-    save("read-admin");
-    key(read, Qt::Key_Return);
-    idle();
-    says("read as administrator", "A and B are the same");
-
     qputenv("RECAB_STANDIN_SCENARIO", "broken");
     QFile file(stateFile());
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
@@ -449,6 +487,22 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     idle();
     says("an answer that is not one", "Copy for agent");
     save("problem");
+
+    // Read for the first time, as a window just opened: nothing is shown to keep.
+    scene("root-only");
+    says("root only", "administrator password");
+    QPushButton *read = window.homePage()->button("Read the two systems");
+    expect("the page asks first, with the focus on its button", read && window.focusWidget() == read);
+    save("read-admin");
+    key(read, Qt::Key_Return);
+    idle();
+    says("read as administrator", "A and B are the same");
+    window.forgetPassword();
+    window.refresh();
+    settle(400);
+    idle();
+    says("read again without the password", "A and B have the same programs");
+    says("read again without the password", "Changes made by hand were not looked for yet");
 
     out << saved << " states, " << (ok ? "all as expected" : "not all as expected") << "\n";
     return ok ? 0 : 1;

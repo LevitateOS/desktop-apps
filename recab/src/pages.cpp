@@ -110,6 +110,12 @@ QLabel *wrapped(const QString &words)
     return text(words, true);
 }
 
+// A path may break after any of its slashes.
+QString breakable(QString words)
+{
+    return words.replace(QLatin1Char('/'), QStringLiteral("/\u200b"));
+}
+
 QHBoxLayout *actionRow(const QList<Act> &actions)
 {
     auto *row = new QHBoxLayout;
@@ -368,14 +374,21 @@ void HomePage::rows(QVBoxLayout *list, const HomeModel &m)
             QLabel *keep = strong(tr("Keep one:"));
             warnColour(keep);
             row->addWidget(keep);
+        }
+        QList<QRadioButton *> below;
+        if (!r.sides.isEmpty()) {
+            const bool stacked = !r.sides.first().detail.isEmpty();
             auto *group = new QButtonGroup(line);
             for (const RowModel::Side &side : r.sides) {
                 QRadioButton *radio = radioButton(side.text);
                 radio->setChecked(side.on);
-                radio->setAccessibleName(tr("Keep %1, %2").arg(r.name, side.text));
+                radio->setAccessibleName(tr("Keep %1, %2").arg(r.name, side.text + QLatin1Char(' ') + side.detail).trimmed());
                 group->addButton(radio);
                 QObject::connect(radio, &QRadioButton::clicked, this, side.pick);
-                row->addWidget(radio);
+                if (stacked)
+                    below << radio;
+                else
+                    row->addWidget(radio);
             }
         } else {
             QLabel *where = text(r.where);
@@ -383,6 +396,18 @@ void HomePage::rows(QVBoxLayout *list, const HomeModel &m)
             row->addWidget(where);
         }
         list->addWidget(line);
+        for (int i = 0; i < below.size(); ++i) {
+            auto *choice = new QHBoxLayout;
+            choice->setContentsMargins(46, 0, 0, 6);
+            choice->setSpacing(12);
+            choice->addWidget(below[i], 0, Qt::AlignTop);
+            auto *detail = new ClickLabel(breakable(r.sides[i].detail));
+            detail->setFocusPolicy(Qt::NoFocus);
+            detail->setWordWrap(true);
+            connect(detail, &ClickLabel::clicked, below[i], &QRadioButton::click);
+            choice->addWidget(detail, 1);
+            list->addLayout(choice);
+        }
         if (r.open) {
             auto *box = new QFrame;
             box->setFrameShape(QFrame::Box);
@@ -406,7 +431,7 @@ void HomePage::rows(QVBoxLayout *list, const HomeModel &m)
                     side->setPalette(sp);
                     one->addWidget(side, 0, Qt::AlignTop);
                 }
-                QLabel *code = text(l.second, true);
+                QLabel *code = text(breakable(l.second), true);
                 code->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
                 QPalette cp = code->palette();
                 cp.setColor(QPalette::WindowText, ink);
@@ -448,7 +473,7 @@ int HomePage::percentShown() const
     return bar_ && bar_->maximum() > 0 ? bar_->value() : -1;
 }
 
-void HomePage::showProblem(const QString &problem, bool asAdministrator, const std::function<void()> &again)
+void HomePage::showProblem(const QString &problem, const QString &details, bool asAdministrator, const std::function<void()> &again)
 {
     bands_ = nullptr;
     bar_ = nullptr;
@@ -468,7 +493,7 @@ void HomePage::showProblem(const QString &problem, bool asAdministrator, const s
         column->addWidget(wrapped(problem));
         main = push({tr("Try again"), again, true});
         buttons->addWidget(main);
-        buttons->addWidget(copyForAgentButton([problem] { return problem; }));
+        buttons->addWidget(copyForAgentButton([details] { return details; }));
     }
     buttons->addStretch();
     column->addLayout(buttons);

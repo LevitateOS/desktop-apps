@@ -8,6 +8,7 @@
 #include "release.h"
 #include "status.h"
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QMap>
 #include <QPointer>
@@ -43,6 +44,8 @@ public:
     bool busy() const { return reading_ || run_; }
     // Files or settings are being compared in the background.
     bool looking() const { return lookRun_ || compareRun_; }
+    // As when the few minutes the password is kept have passed.
+    void forgetPassword() { password_.invalidate(); }
     QString statusLine() const { return frame_->statusText(); }
     QString openedFolder() const { return opened_; }
 
@@ -71,7 +74,11 @@ private:
     };
 
     // ---- reading
-    void reload();
+    // Reads with `status`; with `compare` by `changes`, which asks for the password.
+    void reload(bool compare = false);
+    void take(const Status &status);
+    // `changes` runs without asking for the password again.
+    bool passwordKept() const;
     void startLook(bool afterFailure = false);
     void lookDone(bool ok);
     void startCompare();
@@ -90,7 +97,8 @@ private:
     void jobModel(HomeModel &m);
     void notices(HomeModel &m);
     RowModel row(const Change &change);
-    void showOutput(const QString &title, const QString &words, const QStringList &lines, bool failed);
+    // `said`: recab's words. Its commands are left to Output; `after` follows in the window's own.
+    void showOutput(const QString &title, const QString &said, QStringList lines, bool failed, const QString &after = QString());
     void showPage(QWidget *page);
 
     // ---- doing
@@ -123,11 +131,13 @@ private:
     RecabClient client_;
     Status status_;
     bool read_ = false;   // A and B were read at least once
-    bool asRoot_ = false; // reading needs the administrator's rights here
+    QElapsedTimer password_; // since `changes` last had to ask
+    QElapsedTimer asked_;    // since the running one started
     Run *reading_ = nullptr, *run_ = nullptr, *lookRun_ = nullptr, *compareRun_ = nullptr;
 
     Look look_ = Look::Idle, compare_ = Look::Idle;
     QString lookProblem_, compareProblem_;
+    QString lookSaid_, compareSaid_; // recab's own words, for "Copy for agent"
     QList<Change> full_; // the last answer of `recab changes`, with the paths of the files
     QList<HiddenSetting> hidden_;
     bool hiddenKnown_ = false;

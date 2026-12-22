@@ -15,13 +15,13 @@ class RecabClient : public QObject {
 public:
     explicit RecabClient(QObject *parent = nullptr);
 
-    // `recab status --json`. `asRoot`: through the root helper, when the person
-    // cannot read the boot entries themselves.
-    Run *read(bool asRoot = false);
+    // `recab status --json`, as the person.
+    Run *read();
     // Reads the answer. `permission` is set when the read failed for lack of rights.
     bool understand(Run *finished, bool ok, Status *into, QString *error, bool *permission = nullptr);
 
-    // `recab changes`: what differs, files changed by hand included.
+    // `recab changes`: what differs, files changed by hand included, and the
+    // whole status beside it.
     Run *changes();
     // `recab combine --dry-run --json`: what combining would do.
     Run *combinePlan();
@@ -52,7 +52,6 @@ public:
     static bool changedByHand(int exitCode, const QString &said);
     static bool waitsForKeep(int exitCode, const QString &said);
     static bool otherRefused(int exitCode, const QString &said);
-    static bool combineUnfinished(int exitCode, const QString &said);
 
     // Whether changes go through a root helper (pkexec), which asks for the
     // administrator password. Without one (the stand-in) they run as the person.
@@ -64,6 +63,6 @@ private:
     // it at its next safe point, through the helper as well.
     Run *stoppable(const QStringList &arguments);
     // A short command: gives up after five minutes, saying it may still finish.
-    Run *bounded(const QStringList &arguments, const QString &what);
+    Run *bounded(const QStringList &arguments);
     QString program_, rootHelper_, reboot_;
 };

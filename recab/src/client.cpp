@@ -2,6 +2,7 @@
 #include "progpath.h"
 
 #include <QJsonDocument>
+#include <QJsonObject>
 
 RecabClient::RecabClient(QObject *parent)
     : QObject(parent)
@@ -26,25 +27,21 @@ Run *RecabClient::stoppable(const QStringList &arguments)
     return run;
 }
 
-Run *RecabClient::bounded(const QStringList &arguments, const QString &what)
+Run *RecabClient::bounded(const QStringList &arguments)
 {
     Run *run = asRoot(arguments);
     // Through pkexec the process is root's once the password is accepted: it
     // cannot be signalled from here, so after the limit the Run gives up on it
     // while it may still run. The text must not claim that nothing changed.
-    run->setTimeLimit(300, tr("`recab %1` gave no answer in 300 seconds. It may still be running and may "
-                              "finish. Press F5 to see how things are before you try again.")
-                               .arg(what));
+    run->setTimeLimit(300, tr("No answer came in 5 minutes. It may still be running and may finish. Press F5 to "
+                              "see how things are before you try again."));
     return run;
 }
 
-Run *RecabClient::read(bool root)
+Run *RecabClient::read()
 {
-    const QStringList arguments{"status", "--json"};
-    Run *run = root ? asRoot(arguments) : new Run(program_, arguments, this);
-    // Bounded, so a hung status cannot wedge the window. Through pkexec the
-    // limit also covers the password prompt, so it is generous.
-    run->setTimeLimit(root ? 300 : 60);
+    Run *run = new Run(program_, {"status", "--json"}, this);
+    run->setTimeLimit(60); // so that a hung status cannot wedge the window
     return run;
 }
 
@@ -53,14 +50,23 @@ bool RecabClient::understand(Run *finished, bool ok, Status *into, QString *erro
     if (permission)
         *permission = false;
     if (!ok) {
-        *error = tr("`%1 status --json` failed: %2").arg(program_, finished->problem());
+        *error = finished->problem();
         if (permission)
             *permission = finished->failure()["class"] == QLatin1String("permission")
                           || finished->problem().contains(QLatin1String("Permission denied"));
         return false;
     }
     error->clear();
-    *into = Status::fromJson(QJsonDocument::fromJson(finished->answer()).object(), error);
+    // `changes` holds the whole status, and the files with their paths beside it.
+    const QJsonObject answer = QJsonDocument::fromJson(finished->answer()).object();
+    const bool compared = answer["status"].isObject();
+    *into = Status::fromJson(compared ? answer["status"].toObject() : answer, error);
+    if (compared && answer["changes"].isArray()) {
+        into->byHandChecked = answer["by_hand_checked"].toBool();
+        into->changes = Change::list(answer["changes"]);
+        if (!answer["relation"].toString().isEmpty())
+            into->relation = answer["relation"].toString();
+    }
     return error->isEmpty();
 }
 
@@ -99,8 +105,7 @@ Run *RecabClient::copy(bool discardChanges)
 Run *RecabClient::copyWhen(int days)
 {
     return bounded(days > 0 ? QStringList{"copy-when", "days", QString::number(days)}
-                            : QStringList{"copy-when", "before-change"},
-                   QStringLiteral("copy-when"));
+                            : QStringList{"copy-when", "before-change"});
 }
 
 Run *RecabClient::bootOther(bool older, bool unchecked)
@@ -110,17 +115,17 @@ Run *RecabClient::bootOther(bool older, bool unchecked)
         arguments << "--older";
     if (unchecked)
         arguments << "--unchecked";
-    return bounded(arguments << "--json", QStringLiteral("boot-other"));
+    return bounded(arguments << "--json");
 }
 
 Run *RecabClient::cancelBootOther()
 {
-    return bounded({"boot-other", "--cancel", "--json"}, QStringLiteral("boot-other"));
+    return bounded({"boot-other", "--cancel", "--json"});
 }
 
 Run *RecabClient::keep()
 {
-    return bounded({"keep"}, QStringLiteral("keep"));
+    return bounded({"keep"});
 }
 
 Run *RecabClient::update(bool reinstall, bool discardChanges)
@@ -142,17 +147,17 @@ Run *RecabClient::compare()
 
 Run *RecabClient::settingsSave()
 {
-    return bounded({"settings", "save", "--json"}, QStringLiteral("settings save"));
+    return bounded({"settings", "save", "--json"});
 }
 
 Run *RecabClient::settingsReset(const QString &path)
 {
-    return bounded({"settings", "reset", path}, QStringLiteral("settings reset"));
+    return bounded({"settings", "reset", path});
 }
 
 Run *RecabClient::settingsRestore(const QString &name)
 {
-    return bounded({"settings", "restore", name, "--yes"}, QStringLiteral("settings restore"));
+    return bounded({"settings", "restore", name, "--yes"});
 }
 
 Run *RecabClient::reboot()
@@ -173,9 +178,4 @@ bool RecabClient::waitsForKeep(int exitCode, const QString &said)
 bool RecabClient::otherRefused(int exitCode, const QString &said)
 {
     return exitCode == 21 && said.contains(QLatin1String("--unchecked"));
-}
-
-bool RecabClient::combineUnfinished(int exitCode, const QString &said)
-{
-    return exitCode == 21 && said.contains(QLatin1String("recab combine")) && said.contains(QLatin1String("finish"));
 }

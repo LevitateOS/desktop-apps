@@ -128,7 +128,7 @@ void WarnDialog::show(const WarnModel &m)
         button->setMinimumSize(button->sizeHint().width() + 16, 28);
         connect(button, &QPushButton::clicked, this, act.go, Qt::QueuedConnection);
         buttons->addWidget(button);
-        if (button->isEnabled())
+        if (button->isEnabled() && !m.cancelSuggested)
             suggested = button;
     }
     column->addLayout(buttons);
