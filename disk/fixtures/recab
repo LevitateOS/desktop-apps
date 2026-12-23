@@ -5,7 +5,7 @@ of the CLI that window uses and nothing else:
   recab status --json
   recab compare --json --machine-events
 
-as tools/recab does (status schema 12, docs/status.schema.json; comparison schema 2,
+as tools/recab does (status schema 13, docs/status.schema.json; comparison schema 2,
 docs/comparison.schema.json; the events are `plan`, `step` and `done`, with no
 `progress`, as the real compare sends). It reads no disk.
 
@@ -79,7 +79,8 @@ def read(step, total):
 
 
 def only(side, path, size):
-    return {"path": path, "change": "only-" + side, side + "_bytes": size}
+    sizes = {"running_bytes": 0, "other_bytes": 0, side + "_bytes": size}
+    return {"path": path, "change": "only-" + side, **sizes}
 
 
 def content(path, running, other):
@@ -109,7 +110,7 @@ def differences(newer):
         changed("/usr/share/recipe/installed.json", 41 * KIB, 38 * KIB),
         changed("/etc/ld.so.cache", 96 * KIB, 94 * KIB),
         {"path": "/etc/ssh/sshd_config", "change": "metadata", "running_bytes": 3 * KIB, "other_bytes": 3 * KIB,
-         "detail": "mode 0600 here, 0644 in the other"},
+         "detail": "mode 600 and 644"},
     ]
     for number in range(1, 13):
         found.append(only(newer, "/usr/share/terminfo/x/xterm-%d" % number, 3 * KIB))
@@ -164,9 +165,45 @@ def status():
                                      "message": "the roots could not be read: no boot entry for either root"}) + "\n")
         sys.exit(21)
     booted, other = ("B", "A") if STORY == "booted-b" else ("A", "B")
+    # What the other root has of its own: the programs `compare` finds there.
+    changes = [] if STORY == "identical" else [
+        {"root": other, "kind": "package", "name": name, "action": action, "from": before, "to": after,
+         "by_hand": False, "count": 1}
+        for name, action, before, after in (("htop", "installed", None, "3.4.1"),
+                                            ("curl", "updated", "8.11.1", "8.12.0"))
+    ]
     print(json.dumps({
-        "schema_version": 12, "booted": booted, "other": other, "other_mount": "/run/recab/other",
-        "other_bootable": True, "boot_default": booted, "next_boot_once": None,
+        "schema_version": 13,
+        "booted": booted,
+        "other": other,
+        "other_mount": "/run/recab/other",
+        "other_bootable": True,
+        "boot_default": booted,
+        "next_boot_once": None,
+        "settings": "shared",
+        "settings_reason": None,
+        "settings_set_aside": None,
+        "settings_saved": [],
+        "settings_save_points": [],
+        "settings_requests": [],
+        "relation": "ahead" if changes else "same",
+        "changes": changes,
+        "by_hand_checked": False,
+        "relation_note": None,
+        "unfinished": None,
+        "copy_when": {"mode": "before-change", "days": None, "due": None},
+        "other_holds": "copy",
+        "other_serial": None,
+        "other_recorded": "2026-12-20T14:05:00Z",
+        "other_changed": False,
+        "other_writing": None,
+        "booted_is_default": True,
+        "startup": "default",
+        "new_failures": [],
+        "other_healthy": None,
+        "other_problems": [],
+        "other_notes": [],
+        "encryption": "none",
     }, indent=2))
 
 
@@ -225,7 +262,7 @@ def main():
         "running": running,
         "other": other,
         "same": {"files": same_files, "bytes": same_bytes},
-        "own": ["/etc/fstab", "/usr/lib/recab/immutable", "/etc/kernel/cmdline"],
+        "own": ["/etc/fstab", "/usr/lib/recab/immutable"],
         "folders": tree,
         "differences": found,
         "more": 0,

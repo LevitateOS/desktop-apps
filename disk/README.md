@@ -30,7 +30,7 @@ disk, Browse and Mess were built against stand-ins for `lsblk` and
 **recab compare has only run on sample trees.** It answers in the shape written down
 under "What it asks of recab"; the two-root form, which mounts the other partition, has never
 run on an A/B computer with this window. The stories use `fixtures/recab`, which speaks
-`status` (schema 12) and `compare` without a disk.
+`status` (schema 13) and `compare` without a disk.
 
 ## What a person sees
 ### The disk (the first page)
@@ -108,7 +108,8 @@ The fourth entry, only on a computer with two roots:
    "Other — unlocked") and shows two empty frames. If a comparison was kept from
    before, it is shown instead, with when it was made; when another root is booted
    than at that comparison, it says so and offers to compare again. "Open Recab…"
-   starts the Recab window, where the other root is copied and started.
+   starts the Recab window, where the booted root is copied to the other, the changes
+   of both are combined and the other root is started.
 2. **Compare.** "Compare" first shows the shared Before page: both roots are
    read from start to end, neither is changed, it takes a few minutes, whether the
    administrator's password is asked (it follows the root helper this window
@@ -299,7 +300,7 @@ The stand-ins, all in `fixtures/`:
   `DISK_STANDIN_LSBLK_HOME_SIZE` bytes; nothing else is mounted, so no real disk
   of the computer it runs on is mistaken for one of the partitions.
   `DISK_STANDIN_LSBLK_FAIL=1` makes it fail.
-- `recab` reads no disk and speaks `status --json` (schema 12) and `compare --json
+- `recab` reads no disk and speaks `status --json` (schema 13) and `compare --json
   --machine-events --stop-on-stdin-close` only. `DISK_STANDIN_SCENARIO` picks what it says: `normal` (A booted),
   `booted-b`, `identical` (the two roots hold the same), `failing`. `DISK_STANDIN_NO_STOP`
   ("part:seconds") makes the comparison emit a `stoppable:false` zone first. `DISK_STANDIN_LOG`
@@ -308,7 +309,7 @@ The stand-ins, all in `fixtures/`:
 
 ## What it asks of recab
 
-`recab status --json` (schema 12), for which root is booted and which is the other:
+`recab status --json` (schema 13), for which root is booted and which is the other:
 `booted`, `other`, `other_mount`. The partitions come from where `/` and `other_mount` are
 mounted, or from the last comparison's `device` fields. A comparison made while another root
 was booted is shown as out of date.
@@ -339,7 +340,7 @@ When done it writes one JSON object on its standard output:
 | `hidden_settings` | settings in this computer's `/etc` that hide what the booted root ships; the window does not read it |
 
 `change` is `only-running`, `only-other`, `content` (the content differs) or
-`metadata` (same content; owner, mode, links or attributes differ, said in
+`metadata` (same content; owner, mode, links, attributes or time differ, said in
 `detail`). This is what `inventory` already reads for one system, taken for
 both and set side by side.
 
@@ -403,7 +404,8 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
   sample trees. It says no byte progress, so the bar cannot say how far it is.
 - The kept comparison is one file in the person's cache
   (`DISK_GUI_KEPT`); nothing checks that it belongs to this computer's disks
-  beyond which root was booted.
+  beyond which root was booted. So a copy, a combine or a change in the other
+  root does not mark it as out of date.
 - Seeing what changed inside a file whose content differs; searching the list of
   differences.
 - Recipe's own folders are left alone because Recipe has no command that clears

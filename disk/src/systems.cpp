@@ -461,8 +461,8 @@ SystemsState SystemsState::fromJson(const QJsonObject &object)
 {
     SystemsState s;
     const int schema = object["schema_version"].toInt();
-    if (schema != 12) {
-        s.problem = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 12).").arg(schema);
+    if (schema != 13) {
+        s.problem = QObject::tr("recab answered in a form this window does not know (schema %1; it reads schema 13).").arg(schema);
         return s;
     }
     s.booted = object["booted"].toString();
@@ -532,7 +532,7 @@ void SystemsPage::showState(const SystemsState &state, const QString &why)
                             true)));
     header->addLayout(top, 1);
     auto *system = new QPushButton(tr("Open Recab…"));
-    system->setToolTip(tr("Copying a root and starting the other root are done there"));
+    system->setToolTip(tr("Copying, combining and starting the other root are done there"));
     connect(system, &QPushButton::clicked, this, &SystemsPage::openSystem);
     header->addWidget(system, 0, Qt::AlignBottom);
     column->addLayout(header);
@@ -649,7 +649,7 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale)
     top->addWidget(dim(text(under, true)));
     header->addLayout(top, 1);
     auto *system = new QPushButton(tr("Open Recab…"));
-    system->setToolTip(tr("Copying a root and starting the other root are done there"));
+    system->setToolTip(tr("Copying, combining and starting the other root are done there"));
     connect(system, &QPushButton::clicked, this, &SystemsPage::openSystem);
     header->addWidget(system, 0, Qt::AlignBottom);
     auto *again = new QPushButton(tr("Compare again"));

@@ -511,7 +511,7 @@ void Window::readState()
     reading_->start();
 }
 
-// The comparison is out of date when either system has changed since.
+// The comparison is out of date when another root is booted than then.
 bool Window::stale() const
 {
     return compared_ && state_.known && !comparedKey_.isEmpty() && state_.key != comparedKey_;

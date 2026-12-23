@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setApplicationName("disk-gui");
     QApplication::setApplicationDisplayName(QObject::tr("Recdirstat"));
-    QApplication::setApplicationVersion("0.1");
+    QApplication::setApplicationVersion("0.2");
     QApplication::setDesktopFileName("org.levitateos.disk");
     QApplication::setWindowIcon(QIcon::fromTheme("org.levitateos.disk", QIcon::fromTheme("drive-harddisk")));
 
