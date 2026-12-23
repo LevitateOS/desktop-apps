@@ -510,8 +510,9 @@ void Window::drawHome()
         } else {
             (lane.booted ? lane.full : lane.ring) = int(own.size());
             lane.side = !own.isEmpty() ? (fork ? tr("%1 of its own").arg(changesWords(own.size())) : changesWords(own.size()))
-                        : lane.booted  ? tr("No changes")
-                                       : tr("Missing %1").arg(changesWords(mine.size()));
+                        : lane.booted    ? tr("No changes")
+                        : mine.isEmpty() ? QString()
+                                         : tr("Missing %1").arg(changesWords(mine.size()));
             lane.warn = old;
         }
     }
