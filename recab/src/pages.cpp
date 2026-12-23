@@ -394,7 +394,7 @@ void RootsPage::showProblem(const QString &problem, bool asAdministrator)
     if (asAdministrator) {
         // No fault: recab reads the boot entries, which this person may not.
         column->addWidget(heading(tr("The two roots")));
-        column->addWidget(text(tr("Recab shows the two copies of the system on this computer, root A and root B: the booted "
+        column->addWidget(text(tr("Recab shows the two root partitions of this computer, root A and root B: the booted "
                                   "one and the other one. It asks for the administrator password to read them."),
                                true));
         auto *read = new QPushButton(tr("Read the two systems"));
