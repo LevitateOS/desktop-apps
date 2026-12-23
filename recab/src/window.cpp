@@ -1401,8 +1401,13 @@ void Window::jobDone(Run *run, bool ok)
                 left << item;
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
-        showOutput(title,
-                   tr("%1 was not finished. Copy %2 to %1 again, or run it again: that overwrites it.").arg(other(), booted()),
+        // A copy or update starts over; combining goes on with what it saved.
+        const QString words = job_.kind == QLatin1String("combine")
+                                  ? tr("%1 was not finished. Go back and combine again to finish it: the changes of %1 are not lost.")
+                                        .arg(other())
+                                  : tr("%1 was not finished. Copy %2 to %1 again, or run it again: that overwrites it.")
+                                        .arg(other(), booted());
+        showOutput(title, words,
                    output, true);
         reload();
         return;
@@ -1539,18 +1544,29 @@ void Window::answerMoment()
     if (run_)
         return;
     const QString choice = moment_;
+    // Hidden for as long as recab runs; remembered only once it kept the choice.
     answered_ = bootId();
-    if (!pictureMode())
-        QSettings(QStringLiteral("LevitateOS"), QStringLiteral("recab")).setValue("answered", answered_);
     view_ = View::Auto;
+    const auto remember = [this] {
+        if (!pictureMode())
+            QSettings(QStringLiteral("LevitateOS"), QStringLiteral("recab")).setValue("answered", answered_);
+    };
     if (choice == QLatin1String("now")) {
+        remember();
         copyOver(false);
         return;
     }
     const int days = choice == QLatin1String("week") ? 7 : 0;
-    afterLooking([this, days] {
-        command(client_.copyWhen(days), [this](Run *run, bool ok, const QString &said) {
-            if (!ok && !declined(run))
+    afterLooking([this, days, remember] {
+        command(client_.copyWhen(days), [this, remember](Run *run, bool ok, const QString &said) {
+            if (ok) {
+                remember();
+                return;
+            }
+            // Not kept, so still to be answered.
+            answered_.clear();
+            view_ = View::Works;
+            if (!declined(run))
                 showOutput(tr("Your choice was not kept"), said, {}, true);
         });
     });

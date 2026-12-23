@@ -1,7 +1,7 @@
 # recab-gui
 
-The desktop window for recab, titled "Recab". It shows the two copies of the
-system on an A/B computer, A and B, what differs between them, and what can be
+The desktop window for recab, titled "Recab". It shows the two root
+partitions of an A/B computer, A and B, what differs between them, and what can be
 done about it. Qt 6 Widgets, C++20, CMake; the shared widgets are in `../kit`.
 The one in use is locked, the other one is open and is where changes go. There
 is no agent inside; a page that reports a failure has "Copy for agent", and
@@ -99,7 +99,7 @@ has changes of its own, the warning comes first.
 
 F5, Ctrl+R and coming back to the window after twenty seconds read again. Reading
 is `recab status`, which needs no password where the boot entries can be read.
-Where it is refused, the page shows no error: **Read the two systems** asks for
+Where it is refused, the page shows no error: **Read both roots** asks for
 the password and runs `recab changes`, which answers with the status too. Once it
 is no longer kept, a new reading keeps what is shown and offers **Look**.
 Everything is reached with Tab and
@@ -112,7 +112,7 @@ it opens at 1100 x 700 the first time.
 | Command | When |
 |---|---|
 | `recab status --json` | to read (schema 13 only), as the person |
-| `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read the two systems" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
+| `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read both roots" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
 | `recab combine --dry-run --json` | the combine page |
 | `recab combine [--take A\|B ID]... --json --machine-events --stop-on-stdin-close` | combine; run again to finish one that was cut off; `--take` then leaves a program out |
 | `recab copy [--discard-changes] --machine-events --stop-on-stdin-close` | copy; "Undo the changes" adds `--discard-changes` |

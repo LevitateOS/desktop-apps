@@ -516,11 +516,17 @@ def combine():
 def copy_when():
     state = load()
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if args[1] == "days":
-        state["copy_when"] = {"mode": "days", "days": int(args[2]), "due": None}
+    if len(args) > 1:
+        days = int(args[2]) if args[1] == "days" else None
+        state["copy_when"] = {"mode": "days" if days else "before-change", "days": days, "due": None}
+        save(state)
+    when = state["copy_when"]
+    if JSON:
+        print(json.dumps(when))
+    elif when["mode"] == "before-change":
+        print("Next copy: right before the next change of a program")
     else:
-        state["copy_when"] = {"mode": "before-change", "days": None, "due": None}
-    save(state)
+        print("Next copy: %d days after the other root falls behind" % when["days"])
 
 
 def boot_other():
@@ -550,12 +556,20 @@ def boot_other():
 
 def keep():
     state = load()
-    state["boot_default"] = state["booted"]
+    booted, other = state["booted"], state["other"]
+    made_default = state["boot_default"] != booted
+    state["boot_default"] = booted
     state["booted_is_default"] = True
     state["new_failures"] = []
     state["startup"] = "made_default"
     save(state)
-    print("%s is now the boot default." % state["booted"])
+    if JSON:
+        print(json.dumps({"schema_version": 1, "booted": booted, "previous": other, "made_default": made_default}))
+    elif made_default:
+        print("Root %s is now the boot default. Root %s is the previous system; 'recab copy' or 'recab update' will "
+              "overwrite it, unless it has changes of its own." % (booted, other))
+    else:
+        print("Root %s already is the boot default." % booted)
 
 
 def event(obj):
@@ -578,17 +592,18 @@ def update():
     if refusal:
         tell({"event": "failed", "error": refusal, "class": "state_or_detection", "code": 21}, sys.stdout)
         sys.exit(21)
-    event({"event": "step", "n": 1, "of": 4, "text": "Downloading release %s" % version})
+    event({"event": "step", "n": 1, "of": 5, "text": "Downloading and checking release %s" % version})
     for done in (0, 400, 812):
         event({"event": "progress", "source": "recupdate", "done": done * 1024 * 1024, "total": 812 * 1024 * 1024})
     event({"event": "note", "text": "Your settings in /etc were saved."})
-    event({"event": "step", "n": 2, "of": 4, "text": "Copying %s into %s" % (state["booted"], other)})
-    event({"event": "step", "n": 3, "of": 4, "text": "Installing release %s into %s" % (version, other)})
+    event({"event": "step", "n": 2, "of": 5, "text": "Copying %s into %s" % (state["booted"], other)})
+    event({"event": "step", "n": 3, "of": 5, "text": "Installing release %s into %s" % (version, other)})
     if SCENARIO == "saved":
         event({"event": "hidden_settings", "version": version, "entries": [
             {"path": "/etc/ssh/sshd_config", "kind": "file"},
             {"path": "/etc/xdg/autostart/org.kde.discover.notifier.desktop", "kind": "whiteout"}]})
-    event({"event": "step", "n": 4, "of": 4, "text": "Writing %s's boot files" % other})
+    event({"event": "step", "n": 4, "of": 5, "text": "Writing %s's boot files" % other})
+    event({"event": "step", "n": 5, "of": 5, "text": "Checking %s and starting it at the next boot, once" % other})
     made_same(state)
     state["changes"] = [change(other, "LevitateOS", "updated", version, kind="release")]
     done = {"event": "done", "restart_needed": True, "up_to_date": False, "version": version, "serial": serial,

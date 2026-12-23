@@ -64,7 +64,7 @@ Bands::Bands(QWidget *parent)
 {
     setFixedHeight(196);
     setMinimumWidth(480);
-    setAccessibleName(tr("The two systems"));
+    setAccessibleName(tr("A and B"));
 }
 
 void Bands::setModel(const BandsModel &model)

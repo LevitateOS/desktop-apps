@@ -263,6 +263,12 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("works", "B started");
     says("works", "When should A become the same as B?");
     save("works");
+    // A closed password dialog keeps nothing, so the question stays.
+    qputenv("RECAB_STANDIN_CANCEL", "1");
+    home("OK");
+    idle();
+    says("works declined", "When should A become the same as B?");
+    qunsetenv("RECAB_STANDIN_CANCEL");
     home("OK");
     idle();
     expect("OK keeps the suggested moment: " + standIn()["copy_when"].toObject()["mode"].toString(),
@@ -491,7 +497,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     // Read for the first time, as a window just opened: nothing is shown to keep.
     scene("root-only");
     says("root only", "administrator password");
-    QPushButton *read = window.homePage()->button("Read the two systems");
+    QPushButton *read = window.homePage()->button("Read both roots");
     expect("the page asks first, with the focus on its button", read && window.focusWidget() == read);
     save("read-admin");
     key(read, Qt::Key_Return);
