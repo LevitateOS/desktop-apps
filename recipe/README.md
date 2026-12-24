@@ -435,7 +435,7 @@ Needs the Qt 6 base and SVG development files (`qt6-qtbase-devel`,
 `fixtures/recipe` is a stand-in for `recipe` that answers in the real shapes
 from `fixtures/catalog.json` and a state folder (`RECIPE_STANDIN_STATE`). It
 downloads and installs nothing. It speaks section 8 of the recipe format and the commands of section 6.3:
-`list`, `installed`, `updates` (with `--upstream`, answered from `upstream_latest` in the catalog),
+`snapshot` (the reads of one store in one call, `--include-storage`), `list`, `installed`, `updates` (with `--upstream`, answered from `upstream_latest` in the catalog),
 `--system installed`, `--system updates`, `--system history`, `storage` (all seven kinds), `state`,
 the single steps with `--keep` and `--no-keep`, `update NAME…` for several programs at once (each in
 turn, one failure not stopping the others, `outcomes` in the result), `remove` (`--keep`),

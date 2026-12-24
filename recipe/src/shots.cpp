@@ -1176,7 +1176,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         waitUntilIdle(window, 60);
         settle(200);
         expect(QStringLiteral("a copy that recab refuses shows recab's words and starts no change (%1)").arg(runs(before)),
-               wordsOn(window).contains("The copy did not finish") && wordsOn(window).contains("has changes A does not have")
+               wordsOn(window).contains("The copy did not finish") && wordsOn(window).contains("has changes that root A does not have")
                    && runs(before) == "system" && copies("behind-remove") == 1);
         save(window, "p23-behind-copy-refused");
     }

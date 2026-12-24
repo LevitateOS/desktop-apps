@@ -11,6 +11,9 @@ tools/recipe/docs/recipe-format.md, section 8, and the commands of section 6.3:
   installed --json              the installed programs: the receipt (`files` too), `hidden`, `state`,
                                 `keep`, `on_disk` and the `update` mark
   updates --json                what `update` would change, from the recipes as fetched
+  snapshot [--include-storage] --json   `list`, `installed`, `updates` and `history` of the store in one
+                                answer, {schema_version, list, installed, updates, history}; `storage`
+                                only with --include-storage. What the front end reads first.
   updates --upstream --json [NAME...]   also asks "upstream" (catalog.json `upstream_latest`); the
                                 `upstream` list is the "Newer upstream" mark, apart from `updates`
   storage --json                all seven kinds, each with its `programs`
@@ -93,7 +96,7 @@ Environment:
   RECIPE_STANDIN_LINGER   seconds the command stays alive after its last event (`done`), as a
                           recipe that tears its sandbox down slowly does
   RECIPE_STANDIN_INFO     nofile: `recipe info` does not print the Recipe: line
-  RECIPE_STANDIN_SLOW_READS  seconds `list`, `installed` and `updates` take before they answer
+  RECIPE_STANDIN_SLOW_READS  seconds `list`, `installed`, `updates` and `snapshot` take before they answer
   RECIPE_STANDIN_SPEED    time factor for an install; 0 runs it at once (default 1)
   RECIPE_STANDIN_NEWER    "name:version,...": those recipes name that version now (more updates to run)
   RECIPE_STANDIN_NOT_IN_RELEASE  "name:reason": the person's update of it is kept as it is, `not_in_release`
@@ -1267,6 +1270,31 @@ def updates(upstream=None):
     return answer
 
 
+def list_view():
+    """`recipe list --json`."""
+    # A recipe that cannot be read is named as `list --json` does: its path and why. One appears
+    # once a second source is added, so the Sources page has something to show.
+    problems = [{"path": os.path.join(STATE_DIR, "recipes", "yazi.rhai"),
+                 "problem": "it names nothing to download"}] if len(sources()) > 1 else []
+    material = load_material()
+    items = installed()
+    listed = []
+    for each in recipes():
+        made = dict(each)
+        current = next((item for item in items if item["name"] == each["name"]), None)
+        made.update(state=state_of(each["name"], items, material),
+                    installed_version=current["version"] if current else None,
+                    keep=held(each["name"], material)["keep"])
+        listed.append(made)
+    return {"schema_version": 1, "host_libc": HOST_LIBC, "collections": [OWN], "sources": listed_sources(),
+            "recipes": listed, "problems": problems}
+
+
+def history_view():
+    """`recipe history --json`."""
+    return {"schema_version": 1, "history": history()}
+
+
 def refuse_system_reads(what):
     """RECIPE_STANDIN_REFUSE_SYSTEM_READS: `--system updates` and `--system history` fail, as a Recipe that
     cannot read the records of the root does."""
@@ -1824,27 +1852,19 @@ def main(args):
         return
     if system and command not in ("state",):
         fail("--system supports install, update, remove, installed, updates, history and state")
-    if command in ("list", "installed", "updates") and SLOW_READS > 0:
+    if command in ("list", "installed", "updates", "snapshot") and SLOW_READS > 0:
         time.sleep(SLOW_READS)
     if command == "info" and len(words) == 2:
         info(words[1])
     elif command == "list":
-        # A recipe that cannot be read is named as `list --json` does: its path and why. One appears
-        # once a second source is added, so the Sources page has something to show.
-        problems = [{"path": os.path.join(STATE_DIR, "recipes", "yazi.rhai"),
-                     "problem": "it names nothing to download"}] if len(sources()) > 1 else []
-        material = load_material()
-        items = installed()
-        listed = []
-        for each in recipes():
-            made = dict(each)
-            current = next((item for item in items if item["name"] == each["name"]), None)
-            made.update(state=state_of(each["name"], items, material),
-                        installed_version=current["version"] if current else None,
-                        keep=held(each["name"], material)["keep"])
-            listed.append(made)
-        print(json.dumps({"schema_version": 1, "host_libc": HOST_LIBC, "collections": [OWN], "sources": listed_sources(),
-                          "recipes": listed, "problems": problems}))
+        print(json.dumps(list_view()))
+    elif command == "snapshot":
+        # The reads of one store in one call; `storage` only when asked for.
+        answer = {"schema_version": 1, "list": list_view(), "installed": installed_view(), "updates": updates(),
+                  "history": history_view()}
+        if "--include-storage" in args:
+            answer["storage"] = storage()
+        print(json.dumps(answer))
     elif command == "refresh":
         refresh(words[1] if len(words) > 1 else "")
     elif command == "source" and words[1:2] == ["add"] and len(words) == 3:
@@ -1861,7 +1881,7 @@ def main(args):
         answer = state_answer(words[1])
         print(json.dumps(answer) if "--json" in args or not sys.stdout.isatty() else answer["state"])
     elif command == "history":
-        print(json.dumps({"schema_version": 1, "history": history()}))
+        print(json.dumps(history_view()))
     elif command == "update" and len(words) >= 2:
         # One program or several: brief 7 of tools/recweb/PLAN.md, one failure not stopping the others.
         run_update(words[1:], keep)
