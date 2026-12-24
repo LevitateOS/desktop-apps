@@ -203,7 +203,8 @@ first, the page shows that real result instead. In a short part that cannot be
 stopped at once the command says `stoppable:false`, and Stop is disabled with
 what cannot be stopped and how long it takes. It ends on its last event: `done` or `failed` shows the
 result at once (no Stop, no bar), whenever the command exits and before the lists
-are read again. A system change ("for everyone", on both kinds of computer) is
+are read again. An update waits for the command's exit: whether it changed
+anything is in the final answer, which may arrive after `done`. A system change ("for everyone", on both kinds of computer) is
 different: the recipe's `done` comes before the software is written into the root
 and before the root's caches are rebuilt (the effects recipe, which sends its own
 plan, steps and `done` or `failed` under the name `effects`), so the page says

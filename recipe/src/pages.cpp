@@ -1984,7 +1984,8 @@ void RunPage::onEvent(const QJsonObject &event)
         // The recipe's last event. For a system change the writing into the root (and then the
         // rebuilding of its caches) is still to come: say so, and wait for the command to exit.
         // "Update all" names one program after another: its last event is each program's, so it too
-        // waits for the command to exit. Otherwise this is the end, whenever the command exits.
+        // waits for the command to exit. So does an update: whether it changed anything is in the answer,
+        // which may arrive after this event. Otherwise this is the end, whenever the command exits.
         for (StepMark *stepMark : marks_)
             if (stepMark->state() == StepMark::Running)
                 stepMark->setState(StepMark::Done);
@@ -2002,7 +2003,7 @@ void RunPage::onEvent(const QJsonObject &event)
                 state_->setText(tr("%1 is ready. Writing it into %2…").arg(shown, into));
                 emit status(tr("Writing %1 into %2").arg(shown, into));
             }
-        } else if (!all_) {
+        } else if (!all_ && updatingFrom_.isEmpty()) {
             conclude(true);
         }
     } else if (kind == QLatin1String("failed")) {

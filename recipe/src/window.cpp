@@ -77,7 +77,12 @@ Window::Window(QWidget *parent)
     auto *searchDebounce = new QTimer(this);
     searchDebounce->setSingleShot(true);
     searchDebounce->setInterval(120);
-    connect(searchDebounce, &QTimer::timeout, this, [this] { showBrowse(category_); });
+    // A search still pending must not bring back a page the person has left: it draws only while the list
+    // and its search box are what shows. Coming back to Browse reads the box again.
+    connect(searchDebounce, &QTimer::timeout, this, [this] {
+        if (stack_->currentWidget() == browse_ && browse_->searchBox()->isVisibleTo(browse_))
+            showBrowse(category_);
+    });
     connect(browse_->searchBox(), &QLineEdit::textChanged, this, [searchDebounce] { searchDebounce->start(); });
     connect(browse_->categoryBox(), &QComboBox::activated, this,
             [this](int index) { showBrowse(browse_->categoryBox()->itemData(index).toString()); });

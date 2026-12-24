@@ -53,6 +53,21 @@ static void waitUntilIdle(Window &window, int seconds = 30)
 
 namespace {
 
+// Types into the search box and waits until the list is drawn for those words (the header says
+// "Search: WORDS", and nothing of the kind for an empty box): the window draws it a moment later.
+void searchFor(Window &window, const QString &words)
+{
+    window.browsePage()->searchBox()->setText(words);
+    const QString header = words.isEmpty() ? QString() : QStringLiteral("Search: %1").arg(words);
+    waitFor([&] {
+        QString shown;
+        for (const QLabel *label : window.browsePage()->findChildren<QLabel *>())
+            if (label->text().startsWith(QLatin1String("Search: ")))
+                shown = label->text();
+        return shown == header;
+    }, 10);
+}
+
 using Save = std::function<void(QWidget &, const QString &)>;
 using Expect = std::function<void(const QString &, bool)>;
 
@@ -278,17 +293,26 @@ void frameShots(Window &window, const Save &save, const Expect &expect)
     save(window, "f1-browse");
 
     // Search still filters, and says so in the header.
-    window.browsePage()->searchBox()->setText("htop");
-    settle(100);
+    searchFor(window, "htop");
     expect(QStringLiteral("a search lists htop and fewer than all"),
            window.browsePage()->listed().contains("htop") && window.browsePage()->listed().size() < all);
     save(window, "f1b-browse-search");
-    window.browsePage()->searchBox()->setText("zzzz-nothing");
-    settle(100);
+    searchFor(window, "zzzz-nothing");
     expect(QStringLiteral("a search that matches nothing lists nothing"), window.browsePage()->listed().isEmpty());
-    window.browsePage()->searchBox()->clear();
-    settle(100);
+    searchFor(window, QString());
     expect(QStringLiteral("clearing the search lists all again"), window.browsePage()->listed().size() == all);
+
+    // A program opened before the list was drawn for what was typed: the pending search leaves its page alone.
+    window.browsePage()->searchBox()->setText("htop");
+    window.showRecipe("gimp");
+    settle(500); // well past the search's own delay
+    expect(QStringLiteral("a program opened right after typing a search stays open"),
+           window.recipePage()->isVisible() && !window.browsePage()->isVisible());
+    window.showBrowse();
+    expect(QStringLiteral("back on Browse, the list is what the search box says"),
+           window.browsePage()->searchBox()->text() == "htop" && window.browsePage()->listed().contains("htop")
+               && window.browsePage()->listed().size() < all);
+    searchFor(window, QString());
 
     // A kind still filters.
     const QStringList kinds = window.catalog().categories();
@@ -1447,8 +1471,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                    && line == "steam: it is made for the systems levitateos (os-release ID); this system is acornos (ID=acornos), which it does not list."
                    && !window.catalog().unavailable("plasma").isEmpty() && window.catalog().unavailable("lxqt").isEmpty());
         window.showBrowse();
-        window.browsePage()->searchBox()->setText("steam");
-        settle(150);
+        searchFor(window, "steam");
         expect(QStringLiteral("Browse says it in a line and offers no Install (%1)").arg(buttonTexts(window).join("|")),
                wordsOn(window).contains(line) && wordsOn(window).contains("Not available") && !buttonTexts(window).contains("Install"));
         window.browsePage()->searchBox()->clear();
@@ -2361,8 +2384,7 @@ void availabilityShots(Window &window, const Save &save, const Expect &expect)
     expect(QStringLiteral("this system says glibc, and steam is installable"),
            window.catalog().hostLibc == "glibc" && window.catalog().unavailable("steam").isEmpty());
     window.showBrowse();
-    window.browsePage()->searchBox()->setText("steam");
-    settle(150);
+    searchFor(window, "steam");
     expect(QStringLiteral("Browse flags steam as proprietary, with Install (%1)").arg(buttonTexts(window).join("|")),
            wordsOn(window).contains("Proprietary software") && buttonTexts(window).contains("Install"));
     window.browsePage()->searchBox()->clear();
@@ -2399,8 +2421,7 @@ void availabilityShots(Window &window, const Save &save, const Expect &expect)
                !catalog.unavailable("claude-code").isEmpty() && catalog.unavailable("htop").isEmpty()
                    && catalog.unavailable("krita").isEmpty());
         other.showBrowse();
-        other.browsePage()->searchBox()->setText("steam");
-        settle(150);
+        searchFor(other, "steam");
         QString words = wordsOn(other);
         // Browse and the page say the reason as one line: without the command that installs it anyway.
         const QString line = catalog.unavailableLine("steam");
