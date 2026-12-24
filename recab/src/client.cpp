@@ -75,11 +75,6 @@ Run *RecabClient::changes()
     return stoppable({"changes", "--json", "--machine-events"});
 }
 
-Run *RecabClient::copyPlan()
-{
-    return asRoot({"copy", "--dry-run", "--json"});
-}
-
 static QStringList takeArguments(const RecabClient::Takes &takes)
 {
     QStringList arguments;

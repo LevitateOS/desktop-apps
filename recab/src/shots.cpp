@@ -479,7 +479,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     dialog("Cancel");
     home("Copy A to B");
     idle();
-    says("unreadable, before the copy", "What root B has of its own could not be read");
+    says("unreadable, the copy", "What root B has of its own could not be read");
     save("unreadable-copy");
     expect("nothing was written", standIn()["relation"].toString() == "unknown");
 

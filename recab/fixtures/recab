@@ -4,7 +4,6 @@ CLI the window uses and nothing else:
 
   recab status --json
   recab changes --json --machine-events --stop-on-stdin-close
-  recab copy --dry-run --json
   recab copy [--take A|B ID ...] --json --machine-events --stop-on-stdin-close
   recab boot-other [--older] [--unchecked] --json | boot-other --cancel --json
   recab keep
@@ -299,12 +298,12 @@ def wait(command, seconds=0.3):
     check_stopped()
 
 
-def fail(code, message, klass="state_or_detection"):
+def fail(code, message, klass="state_or_detection", **more):
     if "--machine-events" in sys.argv:
         sys.stderr.write(json.dumps({"schema_version": 1, "event": "failed", "operation": sys.argv[1],
                                      "message": message, "code": code}) + "\n")
     if JSON:
-        sys.stderr.write(json.dumps({"schema_version": 13, "class": klass, "code": code, "message": message}) + "\n")
+        sys.stderr.write(json.dumps({"schema_version": 13, "class": klass, "code": code, "message": message, **more}) + "\n")
     else:
         sys.stderr.write("recab: %s\n" % message)
     sys.exit(code)
@@ -472,17 +471,12 @@ def copy():
     state = load()
     booted, other = state["booted"], state["other"]
     takes = takes_given()
-    if "--dry-run" in sys.argv:
-        _stopped.wait(0.3 * SPEED)
-        unreadable(state)
-        print(json.dumps(copy_plan(state)))
-        return
     watch_stdin()
     unreadable(state)
     unfinished = state["unfinished"] == "copy"
     clashes = open_clashes(state, takes)
     if clashes:
-        fail(21, refusal_of_clashes(clashes))
+        fail(21, refusal_of_clashes(clashes), plan=copy_plan(state))
     if unfinished:
         takes = dict(state.get("_takes", {}), **takes)
     kept = kept_changes(state, takes)
@@ -578,7 +572,7 @@ def update():
     if clashes:
         tell({"event": "failed", "error": refusal_of_clashes(clashes), "class": "state_or_detection", "code": 21},
              sys.stdout)
-        sys.exit(21)
+        fail(21, refusal_of_clashes(clashes), plan=copy_plan(state))
     kept = kept_changes(state, takes)
     event({"event": "step", "n": 1, "of": 5, "text": "Downloading and checking release %s" % version})
     for done in (0, 400, 812):

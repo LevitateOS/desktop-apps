@@ -23,10 +23,8 @@ public:
     // `recab changes`: what differs, files changed by hand included, and the
     // whole status beside it.
     Run *changes();
-    // Which root's version of each clash `copy --dry-run` found is kept: (letter, id).
+    // Which root's version of each clash in the plan is kept: (letter, id).
     using Takes = QList<QPair<QString, QString>>;
-    // `recab copy --dry-run --json`: what copying the booted root to the other would do.
-    Run *copyPlan();
     // `recab copy [--take A|B ID]...`: copies the booted root to the other, which keeps what it
     // has of its own.
     Run *copy(const Takes &takes);

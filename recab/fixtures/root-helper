@@ -12,7 +12,6 @@ STOP = r"( --stop-on-stdin-close)"
 KEEP = r"( --take [AB] (root|(package|file):.+?))*"
 ALLOWED = [
     r"changes --json --machine-events" + STOP,
-    r"copy --dry-run --json",
     r"copy" + KEEP + r" --json --machine-events" + STOP,
     r"boot-other( --older)?( --unchecked)? --json",
     r"boot-other --cancel --json",

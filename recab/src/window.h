@@ -109,7 +109,6 @@ private:
     void startCopy();
     // A release into the other root; the same question first where the other root may have something of its own.
     void startUpdate(bool reinstall);
-    void planCopy(bool forUpdate, bool reinstall);
     void runCopy(const RecabClient::Takes &takes);
     void runUpdate(bool reinstall, const RecabClient::Takes &takes);
     void startJob(Run *run, const Job &job);
@@ -147,7 +146,8 @@ private:
     View view_ = View::Auto;
     Job job_;
     CopyPlan plan_;
-    bool planKnown_ = false;
+    // The programs of the other root that a copy may fail to put back.
+    QStringList programs_;
     bool planForUpdate_ = false, planReinstall_ = false;
     bool releaseWaiting_ = false; // the running copy removes a release that waits in the other root
     bool releaseRemoved_ = false; // it did: said until the next one

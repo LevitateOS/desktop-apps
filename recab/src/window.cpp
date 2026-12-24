@@ -745,12 +745,8 @@ void Window::listModel(HomeModel &m)
 
 void Window::chooseModel(HomeModel &m)
 {
-    m.looking = !planKnown_;
-    const bool cannotTell = planKnown_ && plan_.cannotTell();
-    if (!planKnown_) {
-        m.title = tr("Looking at A and B");
-        m.body = tr("recab looks at what each one has before anything is written.");
-    } else if (cannotTell) {
+    const bool cannotTell = plan_.cannotTell();
+    if (cannotTell) {
         m.title = tr("Overwrite %1?").arg(other());
         m.body = tr("recab cannot tell what %1 has of its own. Copying %2 to %1 overwrites what is in %1.")
                      .arg(other(), booted());
@@ -816,8 +812,6 @@ void Window::chooseModel(HomeModel &m)
                       view_ = View::Auto;
                       draw();
                   }}};
-    if (!planKnown_)
-        return;
     const auto go = [this] {
         RecabClient::Takes takes;
         for (const QString &id : plan_.clashes())
@@ -1142,71 +1136,12 @@ void Window::openFiles()
 
 void Window::startCopy()
 {
-    if (run_ || !read_)
-        return;
-    // What was chosen for a copy that was cut off is kept by recab: running it again finishes it.
-    if (status_.copyUnfinished())
-        runCopy({});
-    else
-        planCopy(false, false);
+    runCopy({});
 }
 
 void Window::startUpdate(bool reinstall)
 {
-    if (run_ || !read_)
-        return;
-    const bool nothingOfItsOwn = status_.byHandChecked && status_.relation != QLatin1String("unknown")
-                                 && status_.changesOf(other()).isEmpty();
-    if (status_.copyUnfinished() || nothingOfItsOwn)
-        runUpdate(reinstall, {});
-    else
-        planCopy(true, reinstall);
-}
-
-void Window::planCopy(bool forUpdate, bool reinstall)
-{
-    view_ = View::Choose;
-    plan_ = CopyPlan();
-    planKnown_ = false;
-    planForUpdate_ = forUpdate;
-    planReinstall_ = reinstall;
-    picks_.clear();
-    open_.clear();
-    frame_->select("home");
-    showPage(home_);
-    afterLooking([this] {
-        command(client_.copyPlan(), [this](Run *run, bool ok, const QString &said) {
-            QString problem = said;
-            CopyPlan plan;
-            if (ok)
-                plan = CopyPlan::fromJson(QJsonDocument::fromJson(run->answer()).object(), &problem);
-            // Cancelled while recab was still reading: the answer is not wanted.
-            if (view_ != View::Choose)
-                return;
-            if (plan.into.isEmpty() || plan.from.isEmpty()) {
-                view_ = View::Auto;
-                if (declined(run))
-                    return;
-                showOutput(planForUpdate_ ? tr("The update is not possible") : tr("The copy is not possible"), problem, {}, true);
-                return;
-            }
-            plan_ = plan;
-            planKnown_ = true;
-            if (!plan_.clashes().isEmpty())
-                return;
-            // Nothing to ask: go on, once this run is over.
-            view_ = View::Job;
-            job_ = Job();
-            const bool forUpdate = planForUpdate_, reinstall = planReinstall_;
-            QMetaObject::invokeMethod(this, [this, forUpdate, reinstall] {
-                if (forUpdate)
-                    runUpdate(reinstall, {});
-                else
-                    runCopy({});
-            }, Qt::QueuedConnection);
-        });
-    });
-    draw();
+    runUpdate(reinstall, {});
 }
 
 void Window::runCopy(const RecabClient::Takes &takes)
@@ -1219,6 +1154,13 @@ void Window::runCopy(const RecabClient::Takes &takes)
     job.body = tr("You can keep using %1. %2 cannot be started until this is finished.").arg(booted(), other());
     job.words = tr("%1 goes into %2").arg(booted(), other());
     releaseWaiting_ = hasRelease(status_.changesOf(other()));
+    // A copy that finishes one that was cut off keeps what that one knew.
+    if (!status_.copyUnfinished()) {
+        programs_.clear();
+        for (const Change &c : status_.changesOf(other()))
+            if (c.kind == QLatin1String("package"))
+                programs_ << c.name;
+    }
     releaseRemoved_ = false;
     view_ = View::Job;
     showPage(home_);
@@ -1372,15 +1314,31 @@ void Window::jobDone(Run *run, bool ok)
     }
     QStringList output = job_.output;
     const int code = run->exitCode();
+    // Clashes stopped it before anything was written: the error carries the plan.
+    if (code == 21 && run->failure()["plan"].isObject()) {
+        QString problem;
+        const CopyPlan plan = CopyPlan::fromJson(run->failure()["plan"].toObject(), &problem);
+        if (!plan.clashes().isEmpty()) {
+            plan_ = plan;
+            planForUpdate_ = job_.kind == QLatin1String("update");
+            planReinstall_ = job_.reinstall;
+            picks_.clear();
+            open_.clear();
+            view_ = View::Choose;
+            showPage(home_);
+            draw();
+            reload();
+            return;
+        }
+    }
     const bool copying = job_.kind == QLatin1String("copy");
     const QString title = run->stopped() ? tr("It was stopped") : copying ? tr("The copy stopped") : tr("The update stopped");
     // The programs a copy could not put back; the booted root's answer leaves one out.
-    QList<CopyItem> left;
+    QStringList left;
     if (copying && code == 22)
-        for (const CopyItem &item : std::as_const(plan_.items))
-            if (item.change.kind == QLatin1String("package") && item.fate != QLatin1String("copied")
-                && item.fate != QLatin1String("same") && reason.contains(item.change.name))
-                left << item;
+        for (const QString &name : std::as_const(programs_))
+            if (reason.contains(name))
+                left << name;
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
         const QString words = tr("%1 was not finished. Copy %2 to %1 again to finish it.").arg(other(), booted());
@@ -1389,22 +1347,19 @@ void Window::jobDone(Run *run, bool ok)
         return;
     }
     if (copying && code == 22) {
-        QStringList names;
-        for (const CopyItem &item : std::as_const(left))
-            names << item.change.name;
         QString words = tr("%1 could not be put back into %2, so %2 cannot be started yet. Its changes are saved, and %3, which "
                            "you are using, was not changed.")
-                            .arg(names.isEmpty() ? tr("A program") : names.join(tr(" and ")), other(), booted());
+                            .arg(left.isEmpty() ? tr("A program") : left.join(tr(" and ")), other(), booted());
         QStringList offers;
-        for (const QString &name : std::as_const(names))
+        for (const QString &name : std::as_const(left))
             offers << tr("\u201cLeave out %1\u201d finishes without it.").arg(name);
         offers << tr("\u201cFinish copying\u201d tries again.");
         words += QStringLiteral("\n\n") + offers.join(QLatin1Char(' '));
         output << reason.split(QLatin1Char('\n'));
         showOutput(title, words, output, true);
-        for (const CopyItem &item : std::as_const(left)) {
-            const QString id = item.id;
-            if (QPushButton *b = output_->offer(tr("Leave out %1").arg(item.change.name)))
+        for (const QString &name : std::as_const(left)) {
+            const QString id = QStringLiteral("package:") + name;
+            if (QPushButton *b = output_->offer(tr("Leave out %1").arg(name)))
                 connect(b, &QPushButton::clicked, this, [this, id] { runCopy({qMakePair(booted(), id)}); }, Qt::QueuedConnection);
         }
         if (QPushButton *b = output_->offer(tr("Finish copying")))

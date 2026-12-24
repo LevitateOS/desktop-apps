@@ -53,8 +53,8 @@ one cannot be mounted or read), the dialog says why and that the list is not
 complete, **Cancel** is the suggested button, and the choice stays possible. It
 offers **Copy A to B first** and **Start the older B**.
 
-**Copy A to B** first asks recab what the copy would do. What B has of its own is
-kept. When both changed the same thing, the page lists what the copy does, with a
+**Copy A to B** copies at once. What B has of its own is kept. When both changed
+the same thing, recab writes nothing and the page lists what the copy does, with a
 choice for each such thing, the one in use picked first, and **Compare** for the
 lines that differ. Where what recab says of a side is long ("0.1, with
 /usr/bin/kitty changed by hand"), the two choices are below the name and the text
@@ -109,8 +109,7 @@ it opens at 1100 x 700 the first time.
 |---|---|
 | `recab status --json` | to read (schema 13 only), as the person |
 | `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read both roots" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
-| `recab copy --dry-run --json` | "Copy", and before an update that may have to copy over changes |
-| `recab copy [--take A\|B ID...] --json --machine-events --stop-on-stdin-close` | copy; `--take` answers a clash or leaves a program out |
+| `recab copy [--take A\|B ID...] --json --machine-events --stop-on-stdin-close` | copy; when clashes stop it, the error on stderr carries the plan (`plan`), and it is run again with `--take` |
 | `recab boot-other [--older] [--unchecked] --json`, `boot-other --cancel --json` | Restart into B, Start the older B; take a pick back |
 | `recab keep` | Keep |
 | `recab update [--take A\|B ID...] [--reinstall] --json --stop-on-stdin-close` | a release |

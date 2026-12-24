@@ -1,6 +1,6 @@
 // What recab says as JSON, as structs: `status --json` (schema 13) with how the
 // two roots relate and what differs, the answer of `changes --json`, the plan of
-// `copy --dry-run --json` and the settings of `compare --json`.
+// the plan of a copy and the settings of `compare --json`.
 #pragma once
 
 #include <QJsonObject>
@@ -92,7 +92,7 @@ struct Status {
     static Status fromJson(const QJsonObject &object, QString *error);
 };
 
-// One side of a clash in the plan of `copy --dry-run`.
+// One side of a clash in the plan of a copy.
 struct ClashSide {
     QString words;     // a version or a short description
     QStringList lines; // the differing lines of a small text file
