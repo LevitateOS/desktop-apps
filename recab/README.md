@@ -28,51 +28,44 @@ password was not given, or comparing failed, the row says so, with **Look** or
 
 | State | Title | Buttons |
 |---|---|---|
-| no changes | "A and B are the same" | Open the files of B, Put the newest release in B |
-| the other has changes | "B has 3 changes to try" | Undo the changes..., Restart into B |
-| the booted one has changes | "B is older than A" | Start B..., Choose another moment..., Copy A to B now |
-| both have changes | "A and B each have changes the other does not" | Copy A over B..., Start B..., Combine them... |
-| both, and the other holds another release | the same, and "To combine them, start B and combine there." | Copy A over B..., Start B... |
-| started, but something new failed | "B is running, but not everything started" | Keep B, Restart into A |
-| recab has no record | "recab cannot tell how A and B compare" | Start B..., Copy A over B... |
-| a copy or update did not finish | "B is not finished" | Copy A to B now |
-| a combine did not finish | "Combining into B did not finish": B's changes are saved, B cannot be started, A is untouched | Copy A over B..., Finish combining |
+| no changes | "A and B are the same" | Open the files of B, Copy A to B, Put the newest release in B |
+| the other has changes | "B has 3 changes to try" | Copy A to B, Restart into B |
+| the booted one has changes | "B is older than A" | Start B..., Copy A to B |
+| both have changes | "A and B each have changes the other does not" | Start B..., Copy A to B |
+| started, but something new failed | "B is running, but not everything started" | Copy B to A, Keep B, Restart into A |
+| recab has no record | "recab cannot tell how A and B compare" | Open the files of B, Start B..., Copy A to B |
+| a copy or update did not finish | "B is not finished" | Copy A to B |
 
-In the last two rows the bands show B as "Not finished" (recab's `unfinished`).
+In the last row the bands show B as "Not finished" (recab's `unfinished`).
 
 Notices above the list: a changed `/etc/fstab` that was set aside; an unfinished
 change into the other one; problems that say it should not be started; other
-notes; "still starting" or "the next start does not use A" with **Keep A** (until
-then nothing writes the other one); a one-time pick with **Do not start B**; what
-the last update said (up to date, with **Reinstall**; to be chosen in the boot
-menu; settings that hide files the release ships).
+notes; "still starting" or "the next start does not use A" with **Keep A**; a
+one-time pick with **Do not start B**; what the last update said (up to date, with
+**Reinstall**; to be chosen in the boot menu; settings that hide files the release
+ships); a waiting release that a copy removed.
 
-**The warning.** Before the older one is started, and before changes are written
-over, a dialog lists what would be missing. Files are compared again when it
-opens, and its other buttons stay off while that runs or when the password was
-not given; **Cancel** and Escape always work. When recab looked and could not
-read everything (the other one cannot be mounted or read), the dialog says why
-and that the list is not complete, **Cancel** is the suggested button, and the
-choice stays possible. From "Start B..." it offers **Copy A to B first** (or
-**Combine them first...**) and **Start the older B**.
+**The warning.** Before an other one that lacks changes is started, a dialog lists
+what would be missing. Files are compared again when it opens, and its other
+buttons stay off while that runs or when the password was not given; **Cancel**
+and Escape always work. When recab looked and could not read everything (the other
+one cannot be mounted or read), the dialog says why and that the list is not
+complete, **Cancel** is the suggested button, and the choice stays possible. It
+offers **Copy A to B first** and **Start the older B**.
 
-**When to copy.** After the first good start of a changed system ("B started"),
-and from "Choose another moment...", the window asks when the other one becomes
-the same: now, after a week, or right before the next change. It asks by itself
-once per start.
+**Copy A to B** first asks recab what the copy would do. What B has of its own is
+kept. When both changed the same thing, the page lists what the copy does, with a
+choice for each such thing, the one in use picked first, and **Compare** for the
+lines that differ. Where what recab says of a side is long ("0.1, with
+/usr/bin/kitty changed by hand"), the two choices are below the name and the text
+wraps. When recab cannot tell what B has of its own, the page asks "Overwrite
+B?". An update that has to copy over changes asks the same way.
 
-**Combine into B** shows what is copied from A, what is put back in B, and for
-each thing changed in both a choice, the one in use picked first, with
-**Compare** for the lines that differ.
-Where what recab says of a side is long ("0.1, with /usr/bin/kitty changed by
-hand"), the two choices are below the name and the text wraps.
-
-**A copy, a combine or an update** shows a bar, what recab says ("Step 2 of 3:
-Copy the booted root"), and **Stop** (after the current step). recab gives no
-figure for how far a copy or combine is, so their bar only moves; an update's
-fills. Closing the window asks first. A failure has a page with the reason, the
-output, **Copy for agent**, and where it helps **Keep A**, **Discard the
-changes...**, **Finish combining** or **Leave out Podman** (a program a combine
+**A copy or an update** shows a bar, what recab says ("Step 2 of 3: Copy the
+booted root"), and **Stop** (after the current step). recab gives no figure for
+how far a copy is, so its bar only moves; an update's fills. Closing the window
+asks first. A failure has a page with the reason, the output, **Copy for agent**,
+and where it helps **Finish copying** or **Leave out Podman** (a program a copy
 cannot put back).
 
 **No commands for the person.** Where recab's words name a command, the page says
@@ -96,7 +89,7 @@ the start-up set aside, and other requests that wait.
 
 "Check for updates" runs `recupdate check --json` and offers **Put release 1.2
 into B**, or **Reinstall** when the system is up to date (kit `release.*`). If B
-has changes of its own, the warning comes first.
+has changed the same things, the copy question comes first.
 
 ### Reading, password, keyboard
 
@@ -106,8 +99,8 @@ Where it is refused, the page shows no error: **Read both roots** asks for
 the password and runs `recab changes`, which answers with the status too. Once it
 is no longer kept, a new reading keeps what is shown and offers **Look**.
 Everything is reached with Tab and
-pressed with Space or Enter; Escape leaves the warning, the combine page, the
-"when" question, updates and a failure page. The smallest window is 800 x 600;
+pressed with Space or Enter; Escape leaves the warning, the copy question,
+updates and a failure page. The smallest window is 800 x 600;
 it opens at 1100 x 700 the first time.
 
 ## What it asks of recab
@@ -116,13 +109,11 @@ it opens at 1100 x 700 the first time.
 |---|---|
 | `recab status --json` | to read (schema 13 only), as the person |
 | `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read both roots" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
-| `recab combine --dry-run --json` | the combine page |
-| `recab combine [--take A\|B ID]... --json --machine-events --stop-on-stdin-close` | combine; run again to finish one that was cut off; `--take` then leaves a program out |
-| `recab copy [--discard-changes] --machine-events --stop-on-stdin-close` | copy; "Undo the changes" adds `--discard-changes` |
-| `recab copy-when before-change \| days 7` | the answer to "when" |
+| `recab copy --dry-run --json` | "Copy", and before an update that may have to copy over changes |
+| `recab copy [--take A\|B ID...] --json --machine-events --stop-on-stdin-close` | copy; `--take` answers a clash or leaves a program out |
 | `recab boot-other [--older] [--unchecked] --json`, `boot-other --cancel --json` | Restart into B, Start the older B; take a pick back |
 | `recab keep` | Keep |
-| `recab update [--reinstall] [--discard-changes] --json --stop-on-stdin-close` | a release |
+| `recab update [--take A\|B ID...] [--reinstall] --json --stop-on-stdin-close` | a release |
 | `recab compare --json --machine-events --stop-on-stdin-close` | the changed settings files (`hidden_settings`) |
 | `recab settings save --json`, `reset /etc/PATH`, `restore NAME --yes` | Settings of both |
 | `recupdate check --json` | Check for updates, as the person |

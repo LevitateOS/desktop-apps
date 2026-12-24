@@ -23,15 +23,13 @@ public:
     // `recab changes`: what differs, files changed by hand included, and the
     // whole status beside it.
     Run *changes();
-    // `recab combine --dry-run --json`: what combining would do.
-    Run *combinePlan();
-    // `recab combine [--take A|B ID]...`.
-    static QStringList combineArguments(const QList<QPair<QString, QString>> &takes);
-    Run *combine(const QList<QPair<QString, QString>> &takes);
-    // `recab copy`: make the other root a copy of the booted root.
-    Run *copy(bool discardChanges);
-    // `recab copy-when before-change` (days 0) or `recab copy-when days N`.
-    Run *copyWhen(int days);
+    // Which root's version of each clash `copy --dry-run` found is kept: (letter, id).
+    using Takes = QList<QPair<QString, QString>>;
+    // `recab copy --dry-run --json`: what copying the booted root to the other would do.
+    Run *copyPlan();
+    // `recab copy [--take A|B ID]...`: copies the booted root to the other, which keeps what it
+    // has of its own.
+    Run *copy(const Takes &takes);
     // `recab boot-other --json`: picks the other root for the next start, once.
     // `older`: although it lacks what the booted root has; `unchecked`: although
     // its checks found a problem. `cancel` takes the pick back.
@@ -40,7 +38,7 @@ public:
     // `recab keep`: the booted root becomes the boot default now.
     Run *keep();
     // `recab update --json`: a release into the other root, its JSON lines on standard output.
-    Run *update(bool reinstall, bool discardChanges);
+    Run *update(bool reinstall, const Takes &takes);
     // `recab compare --json`: here for the settings that hide what the root ships.
     Run *compare();
     Run *settingsSave();
@@ -48,9 +46,7 @@ public:
     Run *settingsRestore(const QString &name);
     Run *reboot();
 
-    // The refusals of copy, update and boot-other that name the way on (exit 21).
-    static bool changedByHand(int exitCode, const QString &said);
-    static bool waitsForKeep(int exitCode, const QString &said);
+    // The refusal of boot-other that names the way on (exit 21).
     static bool otherRefused(int exitCode, const QString &said);
 
     // Whether changes go through a root helper (pkexec), which asks for the

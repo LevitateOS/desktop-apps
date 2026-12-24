@@ -35,21 +35,20 @@ public:
     void showInstalled(const QString &selected = QString(), int place = -1);
     // Install and Update start at once and show the run page: the program's page says what
     // will happen before its button. Also "Try again".
-    // `withoutCopy`: the person's "Go on" after the pause about the other root.
-    void startInstall(const QString &name, Place place = Place::Computer, bool withoutCopy = false);
+    void startInstall(const QString &name, Place place = Place::Computer);
     // A list row's Update: at once, or the program's page when the update raises or adds what the recipe may use.
     void updateFromRow(const QString &name, Place place);
     // "Update all" on Installed: one run for everyone, then one for the person, on one page.
-    void updateAll(const QStringList &forEveryone, const QStringList &forMe, bool withoutCopy = false);
+    void updateAll(const QStringList &forEveryone, const QStringList &forMe);
     void askRemove(const QString &name, Place place = Place::Computer);
     // "One step at a time": one single step (download, build or install) of one program, with its own run page.
-    void runStep(const QString &name, Place place, const QString &step, bool withoutCopy = false);
+    void runStep(const QString &name, Place place, const QString &step);
     // Deletes a program's downloads and build material, or one of them; an empty name: every program's.
     void cleanupNow(const QString &name, Place place, Cleanup what);
     void cleanupLogsNow(Place place);
     void removeBuildImageNow(Place place);
     // Removes only the installed program; its downloads and build material stay.
-    void removeOnlyProgram(const QString &name, Place place, bool withoutCopy = false);
+    void removeOnlyProgram(const QString &name, Place place);
     // "Check for updates": asks upstream for the newest version of these programs (none named: every
     // installed one). Only when the person presses it; it never runs by itself.
     void checkUpstream(const QStringList &names);
@@ -71,7 +70,7 @@ public:
     Places places() const { return client_.places(); }
     bool busy() const { return run_ != nullptr || changeRun_ != nullptr || client_.loading() || checking_; }
     // From a checkout: remove without the question.
-    void removeNow(const QString &name, Place place = Place::Computer, bool withoutCopy = false);
+    void removeNow(const QString &name, Place place = Place::Computer);
     StoragePage *storagePage() const { return storage_; }
     InstalledPage *installedPage() const { return installed_; }
     RecipePage *recipePage() const { return recipe_; }
@@ -111,8 +110,6 @@ private:
     void leaveChange();
     // `run`: the change that ended.
     void changeEnded(bool ok, const Run *run);
-    // "Copy first" on a pause: `recab copy` on the change page, then the paused change again.
-    void copyThenRepeat(const QJsonObject &facts);
     // `stay`: the software is in, but the system's caches could not be rebuilt; the run page stays.
     void runEnded(const QString &name, bool ok, bool stay = false);
     // "Update all": the run for everyone ended; the person's own follows.
@@ -134,8 +131,6 @@ private:
     Run *run_ = nullptr;
     // The short change that is running (remove, a source), if any.
     Run *changeRun_ = nullptr;
-    // Makes the change that runs (or paused) again, for the pause about the other root.
-    std::function<void(bool withoutCopy)> repeat_;
     std::function<Run *()> remake_;
     ChangePage::Words changeWords_;
     // What the install or update that runs is, for the question when the window closes.

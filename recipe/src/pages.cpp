@@ -1225,164 +1225,6 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
     column->addWidget(scroll, 1);
 }
 
-// ---------------------------------------------------------------- The pause about the other root
-
-namespace {
-
-// One of recab's change entries as the text names it (`entry` in tools/recipe's behind.rs). `beside`
-// is what the other side has of the same program (empty: nothing), `besideRoot` that side's name.
-QString changeWords(const QJsonObject &change, const QJsonObject &beside, const QString &besideRoot)
-{
-    const QString kind = change["kind"].toString(), action = change["action"].toString();
-    const QString hand = change["by_hand"].toBool() ? QObject::tr(" by hand") : QString();
-    if (kind == QLatin1String("file"))
-        return QObject::tr("%1, %2%3").arg(change["name"].toString(), action, hand);
-    if (kind == QLatin1String("files"))
-        return QObject::tr("%1 files in %2, %3%4").arg(change["count"].toInteger()).arg(change["name"].toString(), action, hand);
-    const QString name = kind == QLatin1String("release") ? QObject::tr("release") : change["name"].toString();
-    if (action == QLatin1String("removed"))
-        return QObject::tr("%1, removed in %2").arg(name, change["root"].toString());
-    const QString version = change["to"].toString();
-    if (beside["action"] == QLatin1String("removed"))
-        return QObject::tr("%1 %2 (removed in %3)").arg(name, version, besideRoot);
-    const QJsonValue held = beside.isEmpty() ? change["from"] : beside["to"];
-    if (held.isString() && held.toString() != version)
-        return QObject::tr("%1 %2 (%3 has %4)").arg(name, version, besideRoot, held.toString());
-    return QObject::tr("%1 %2").arg(name, version);
-}
-
-// `a; b; and 3 more`: at most ten, then how many more.
-QString shortList(const QStringList &entries)
-{
-    constexpr int most = 10;
-    QString words = entries.mid(0, most).join(QStringLiteral("; "));
-    if (entries.size() > most)
-        words += QObject::tr("; and %1 more").arg(entries.size() - most);
-    return words;
-}
-
-bool sameProgram(const QJsonObject &a, const QJsonObject &b)
-{
-    return a["kind"] == b["kind"] && a["name"] == b["name"];
-}
-
-struct PauseWays {
-    std::function<void()> copy, openRecab, goOn, back;
-};
-
-// What Recipe's `other_root_behind` failure says, with the ways on its facts allow.
-Panel *pausePanel(const QJsonObject &failure, const QString &note, const PauseWays &ways)
-{
-    const QJsonObject facts = failure["other_root_behind"].toObject();
-    const QString other = facts["other_root"].toString(), running = facts["running_root"].toString();
-    const QString relation = facts["relation"].toString();
-    const bool canCopy = facts["copy"].isString(), canCombine = facts["combine"].isString();
-    const QJsonArray missing = facts["missing"].toArray(), theirs = facts["only_other"].toArray();
-
-    QStringList notThere, onlyThere;
-    for (const QJsonValue &value : missing) {
-        QJsonObject beside;
-        for (const QJsonValue &their : theirs)
-            if (sameProgram(their.toObject(), value.toObject())) {
-                beside = their.toObject();
-                break;
-            }
-        notThere << changeWords(value.toObject(), beside, other);
-    }
-    for (const QJsonValue &their : theirs) {
-        // Where the running root has another version, the line above says so.
-        const bool said = std::any_of(missing.begin(), missing.end(), [&](const QJsonValue &own) {
-            return own.toObject()["action"] != QLatin1String("removed") && sameProgram(own.toObject(), their.toObject());
-        });
-        if (!said)
-            onlyThere << changeWords(their.toObject(), QJsonObject(), running);
-    }
-
-    // Recipe's message: what differs, the line "If you change …", then its ways on. Between the two
-    // lists and that line stands recab's note when it cannot tell; the facts carry neither.
-    QStringList recabSays, recipeWays;
-    const QStringList message = failure["message"].toString().split(QLatin1Char('\n'));
-    bool after = false;
-    for (qsizetype i = 1; i < message.size(); ++i) {
-        const QString line = message[i].simplified();
-        if (line.startsWith(QLatin1String("If you change ")))
-            after = true;
-        else if (after && !line.startsWith(QLatin1String("Go on as it is:")))
-            recipeWays << line;
-        else if (!after && !line.startsWith(QLatin1String("Not in ")) && !line.startsWith(QLatin1String("Only in "))
-                 && !line.startsWith(QLatin1String("Files changed by hand ")))
-            recabSays << line;
-    }
-    if (!after) // not the message as it is known: all of it
-        recipeWays = message;
-
-    auto *panel = new Panel;
-    QVBoxLayout *column = panel->column();
-    column->addWidget(strong(QObject::tr("Nothing was changed yet")));
-    column->addWidget(text(relation == QLatin1String("both")
-                               ? QObject::tr("%1 and %2 each have changes the other does not.").arg(running, other)
-                               : QObject::tr("%1 does not have everything %2, the one you are using, has.").arg(other, running),
-                           true));
-    QStringList lines;
-    if (!notThere.isEmpty())
-        lines << QObject::tr("Not in %1: %2").arg(other, shortList(notThere));
-    if (!onlyThere.isEmpty())
-        lines << QObject::tr("Only in %1: %2").arg(other, shortList(onlyThere));
-    if (!facts["by_hand_checked"].toBool())
-        lines << QObject::tr("Files changed by hand were not checked. Recab looks at them.");
-    if (relation == QLatin1String("unknown"))
-        lines << recabSays;
-    lines << QObject::tr("If you change %1 now and start it, you will not have these there.").arg(other);
-    for (const QString &line : lines)
-        column->addWidget(text(line, true));
-    if (canCopy)
-        column->addWidget(dim(text(QObject::tr("Copy first makes %1 a copy of %2, then makes your change. What %1 holds "
-                                               "now is then gone.").arg(other, running), true)));
-    if (canCombine)
-        column->addWidget(dim(text(QObject::tr("To keep both, open Recab and choose \u201cCombine them\u201d. Answer what "
-                                               "it asks, then make your change again."), true)));
-    if (!canCopy && !canCombine) {
-        column->addWidget(strong(QObject::tr("Ways on")));
-        for (const QString &line : recipeWays)
-            column->addWidget(text(line, true));
-    }
-    if (!note.isEmpty())
-        column->addWidget(dim(text(note, true)));
-
-    auto *buttons = new QHBoxLayout;
-    auto add = [&](QPushButton *button, const std::function<void()> &go) {
-        QObject::connect(button, &QPushButton::clicked, panel, go);
-        buttons->addWidget(button);
-    };
-    if (canCopy)
-        add(primary(QObject::tr("Copy first")), ways.copy);
-    if (canCombine)
-        add(primary(QObject::tr("Open Recab")), ways.openRecab);
-    add(new QPushButton(QObject::tr("Go on without the copy")), ways.goOn);
-    add(new QPushButton(QObject::tr("Back")), ways.back);
-    buttons->addStretch();
-    column->addLayout(buttons);
-    return panel;
-}
-
-bool paused(const QJsonObject &failure)
-{
-    return failure["class"] == QLatin1String("other_root_behind");
-}
-
-} // namespace
-
-void RunPage::showPause(const QJsonObject &failure, const QString &note)
-{
-    const QJsonObject facts = failure["other_root_behind"].toObject();
-    outputTitle_->hide();
-    output_->hide();
-    column_->insertWidget(1, pausePanel(failure, note,
-                                        {[this, facts] { emit copyFirst(facts); }, [this] { emit openRecab(); },
-                                         [this] { emit goOn(); }, [this] { emit back(); }}));
-    column_->addStretch();
-}
-
 // ---------------------------------------------------------------- A run
 
 void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place place, bool system, const QString &doing,
@@ -1667,22 +1509,6 @@ void RunPage::endAllPhase(Run *run, bool ok)
     const int exitCode = run->exitCode();
     const QString problem = run->problem();
     const QStringList names = phaseNames_;
-    // The pause comes before anything is written, and the run for everyone is first: nothing of
-    // this "Update all" has run, so either way on starts the whole of it again.
-    if (const QJsonObject failure = run->failure(); paused(failure)) {
-        bar_->hide();
-        stop_->hide();
-        stopNote_->hide();
-        state_->setText(tr("Nothing was changed."));
-        run_ = nullptr;
-        concluded_ = true;
-        emit status(QString());
-        showPause(failure,
-                  mine_.isEmpty() ? QString()
-                                  : tr("Your own programs have not been updated yet either: both buttons run the whole update."));
-        emit allEnded(false);
-        return;
-    }
     if (bar_)
         bar_->hide();
     if (stop_)
@@ -2133,13 +1959,6 @@ void RunPage::onFinished(bool ok)
     bar_->hide();
     stop_->hide();
     stopNote_->hide();
-    if (paused(failure)) {
-        planBox_->hide();
-        title_->setText(shown);
-        showPause(failure, QString());
-        emit failed(name_);
-        return;
-    }
     state_->setText(stoppedByUser ? tr("Stopped") : tr("Stopped at this step"));
     title_->setText(shown);
 
@@ -2440,17 +2259,6 @@ void ChangePage::onFinished(bool ok)
     progress_->hide();
     stop_->hide();
     stopNote_->hide();
-
-    if (paused(failure)) {
-        const QJsonObject facts = failure["other_root_behind"].toObject();
-        outputTitle_->hide();
-        output_->hide();
-        column_->insertWidget(1, pausePanel(failure, QString(),
-                                            {[this, facts] { emit copyFirst(facts); }, [this] { emit openRecab(); },
-                                             [this] { emit goOn(); }, [this] { emit back(); }}));
-        column_->addStretch();
-        return;
-    }
 
     // A system change that was made, and only rebuilding the system's caches failed: the change
     // stands, and the page says so (the command's final answer carries `effects.status`).

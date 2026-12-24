@@ -108,8 +108,8 @@ The fourth entry, only on a computer with two roots:
    "Other — unlocked") and shows two empty frames. If a comparison was kept from
    before, it is shown instead, with when it was made; when another root is booted
    than at that comparison, it says so and offers to compare again. "Open Recab…"
-   starts the Recab window, where the booted root is copied to the other, the changes
-   of both are combined and the other root is started.
+   starts the Recab window, where the booted root is copied to the other and the other
+   root is started.
 2. **Compare.** "Compare" first shows the shared Before page: both roots are
    read from start to end, neither is changed, it takes a few minutes, whether the
    administrator's password is asked (it follows the root helper this window
@@ -404,7 +404,7 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
   sample trees. It says no byte progress, so the bar cannot say how far it is.
 - The kept comparison is one file in the person's cache
   (`DISK_GUI_KEPT`); nothing checks that it belongs to this computer's disks
-  beyond which root was booted. So a copy, a combine or a change in the other
+  beyond which root was booted. So a copy or a change in the other
   root does not mark it as out of date.
 - Seeing what changed inside a file whose content differs; searching the list of
   differences.

@@ -285,41 +285,6 @@ void HomePage::rows(QVBoxLayout *list, const HomeModel &m)
         return;
     }
 
-    if (m.panel == HomeModel::Works) {
-        list->addSpacing(8);
-        QLabel *title = strong(m.worksTitle);
-        title->setWordWrap(true);
-        list->addWidget(title);
-        list->addSpacing(12);
-        auto *group = new QButtonGroup(list->parentWidget());
-        for (const PlanModel &plan : m.plans) {
-            auto *row = new QHBoxLayout;
-            row->setSpacing(10);
-            QRadioButton *radio = radioButton();
-            radio->setChecked(plan.on);
-            radio->setAccessibleName(plan.name);
-            radio->setAccessibleDescription(plan.words);
-            group->addButton(radio);
-            QObject::connect(radio, &QRadioButton::clicked, this, plan.pick);
-            row->addWidget(radio, 0, Qt::AlignTop);
-            auto *words = new QVBoxLayout;
-            words->setSpacing(0);
-            auto *name = new ClickLabel(plan.name);
-            name->setFocusPolicy(Qt::NoFocus);
-            QFont bold = name->font();
-            bold.setBold(true);
-            name->setFont(bold);
-            connect(name, &ClickLabel::clicked, radio, &QRadioButton::click);
-            words->addWidget(name);
-            words->addWidget(wrapped(plan.words));
-            row->addLayout(words, 1);
-            list->addLayout(row);
-            list->addSpacing(14);
-        }
-        list->addStretch();
-        return;
-    }
-
     if (m.panel == HomeModel::Copy) {
         list->addStretch();
         auto *middle = new QVBoxLayout;

@@ -107,12 +107,6 @@ QString etcRelative(const QString &path)
     return relative;
 }
 
-QString bootId()
-{
-    QFile file(QStringLiteral("/proc/sys/kernel/random/boot_id"));
-    return file.open(QIODevice::ReadOnly) ? QString::fromLatin1(file.readAll()).trimmed() : QStringLiteral("this boot");
-}
-
 // polkit keeps the password of `changes` for five minutes; a little less is counted on.
 constexpr qint64 PasswordKept = 270 * 1000;
 
@@ -120,7 +114,7 @@ constexpr qint64 PasswordKept = 270 * 1000;
 bool namesCommand(const QString &text)
 {
     static const QRegularExpression command(QStringLiteral("'(recab|recipe|recupdate)\\b|`(recab|recipe|recupdate)\\b|"
-                                                           "\\brecab (status|changes|copy|combine|keep|boot-other|update|compare|settings)\\b|"
+                                                           "\\brecab (status|changes|copy|keep|boot-other|update|compare|settings)\\b|"
                                                            "(^|\\s|')--[a-z]"));
     return command.match(text).hasMatch();
 }
@@ -151,6 +145,11 @@ QStringList plain(const QStringList &lines)
 bool declined(const Run *run)
 {
     return run->exitCode() == 126;
+}
+
+bool hasRelease(const QList<Change> &changes)
+{
+    return std::any_of(changes.cbegin(), changes.cend(), [](const Change &c) { return c.kind == QLatin1String("release"); });
 }
 
 } // namespace
@@ -209,13 +208,9 @@ Window::Window(QWidget *parent)
         draw();
     });
     connect(updates_, &UpdatesPage::install, this, [this] {
-        // A release is written over the other root: what only it has is said first.
-        if (status_.changesOf(other()).isEmpty() && status_.relation != QLatin1String("unknown"))
-            runUpdate(false, false);
-        else
-            warn(Warn::Release);
+        startUpdate(false);
     });
-    connect(updates_, &UpdatesPage::reinstall, this, [this] { runUpdate(true, false); });
+    connect(updates_, &UpdatesPage::reinstall, this, [this] { startUpdate(true); });
     connect(release_, &ReleaseCheck::changed, this, [this] {
         if (stack_->currentWidget() == updates_)
             drawUpdates();
@@ -254,9 +249,7 @@ QWidget *Window::shownPage() const { return stack_->currentWidget(); }
 // Escape leaves what has not started yet.
 void Window::keyPressEvent(QKeyEvent *event)
 {
-    if (event->key() == Qt::Key_Escape && !run_ && shownPage() == home_ && (view_ == View::Combine || view_ == View::Works)) {
-        if (view_ == View::Works)
-            answered_ = bootId();
+    if (event->key() == Qt::Key_Escape && !run_ && shownPage() == home_ && view_ == View::Choose) {
         view_ = View::Auto;
         draw();
         return;
@@ -336,8 +329,6 @@ void Window::take(const Status &status)
 {
     status_ = status;
     read_ = true;
-    if (view_ == View::Works && status_.relation == QLatin1String("same"))
-        view_ = View::Auto; // there is nothing to choose a moment for
     refresher_->fresh();
     if (status_.byHandChecked) {
         look_ = Look::Idle;
@@ -471,23 +462,12 @@ void Window::draw()
         drawHome();
 }
 
-bool Window::momentOpen() const
-{
-    if (view_ == View::Works)
-        return true;
-    // Asked by itself once: after the start that made the booted root the default.
-    return status_.startup == QLatin1String("made_default") && status_.relation == QLatin1String("behind")
-           && status_.otherBootable && answered_ != bootId()
-           && (pictureMode()
-               || QSettings(QStringLiteral("LevitateOS"), QStringLiteral("recab")).value("answered").toString() != bootId());
-}
-
 void Window::drawHome()
 {
     HomeModel m;
     const QList<Change> mine = status_.changesOf(booted()), its = status_.changesOf(other());
     const bool fork = !mine.isEmpty() && !its.isEmpty();
-    const bool combining = view_ == View::Combine;
+    const bool choosing = view_ == View::Choose;
     m.bands.apart = !mine.isEmpty() || !its.isEmpty();
     for (int i = 0; i < 2; ++i) {
         LaneModel &lane = m.bands.lanes[i];
@@ -497,8 +477,8 @@ void Window::drawHome()
         const bool old = !lane.booted && !mine.isEmpty();
         lane.word = lane.booted ? tr("Locked") : tr("Open");
         lane.note = lane.booted ? tr("You are using this one") : old ? tr("The system from before") : tr("Changes go in here");
-        if (combining && !lane.booted) {
-            for (const CombineItem &item : std::as_const(plan_.items)) {
+        if (choosing && !lane.booted && !plan_.cannotTell()) {
+            for (const CopyItem &item : std::as_const(plan_.items)) {
                 if (item.fate == QLatin1String("put_back"))
                     ++lane.ring;
                 else if (item.fate == QLatin1String("clash"))
@@ -524,7 +504,7 @@ void Window::drawHome()
     }
 
     // A root that a change did not finish in is not A or B yet.
-    if (view_ != View::Job && (!status_.otherBootable || status_.unfinished == QLatin1String("combine"))) {
+    if (view_ != View::Job && (!status_.otherBootable || status_.copyUnfinished())) {
         m.bands.apart = true;
         for (LaneModel &lane : m.bands.lanes) {
             lane.full = lane.ring = 0;
@@ -537,10 +517,8 @@ void Window::drawHome()
 
     if (view_ == View::Job)
         jobModel(m);
-    else if (combining)
-        combineModel(m);
-    else if (momentOpen())
-        worksModel(m);
+    else if (choosing)
+        chooseModel(m);
     else
         listModel(m);
     home_->show(m);
@@ -589,17 +567,16 @@ void Window::notices(HomeModel &m)
             {}};
     if ((s.unfinished == QLatin1String("recipe") && s.otherBootable) || (s.unfinished.isEmpty() && s.otherWriting))
         m.notices << NoticeModel{tr("A change into %1 is not finished").arg(other()),
-                                 {tr("Recipe is still writing into %1, or was interrupted. What it wrote stays; copying %2 to %1 overwrites it.")
-                                      .arg(other(), booted())},
+                                 {tr("Recipe is still writing into %1, or was interrupted. Wait for it, or ask for the change again.")
+                                      .arg(other())},
                                  true,
                                  {}};
     if (s.otherUnhealthy()) {
         QStringList words = plain(s.otherProblems);
         if (words.isEmpty())
             words << tr("The checks at this start found a problem.");
-        words << tr("Copying %1 to %2 fixes this.").arg(booted(), other());
-        m.notices << NoticeModel{tr("%1 should not be started").arg(other()), words, true,
-                                 {{tr("Copy %1 to %2...").arg(booted(), other()), [this] { warn(Warn::Drop); }, false, !s.waitsForKeep()}}};
+        words << tr("Copying %1 to %2 may fix this.").arg(booted(), other());
+        m.notices << NoticeModel{tr("%1 should not be started").arg(other()), words, true, {}};
     }
     if (const QStringList notes = plain(s.otherNotes); !notes.isEmpty())
         m.notices << NoticeModel{tr("About %1").arg(other()), notes, false, {}};
@@ -609,7 +586,7 @@ void Window::notices(HomeModel &m)
             starting ? tr("%1 is still starting").arg(booted()) : tr("The next start does not use %1").arg(booted()),
             {starting ? tr("When it has started well it stays. You can also keep it now.")
                       : tr("It goes back to %1, unless you keep %2.").arg(s.bootDefault.isEmpty() ? other() : s.bootDefault, booted()),
-             tr("Nothing is written into %1 before %2 is kept.").arg(other(), booted())},
+             },
             true,
             {{tr("Keep %1").arg(booted()), [this] { keep(); }}}};
     }
@@ -630,8 +607,13 @@ void Window::notices(HomeModel &m)
         m.notices << NoticeModel{tr("Release %1 is up to date").arg(version),
                                  {tr("This computer already runs it. Nothing was changed, and %1 was not touched.").arg(other())},
                                  false,
-                                 {{tr("Reinstall %1").arg(version), [this] { runUpdate(true, false); }, false, !s.waitsForKeep()}}};
+                                 {{tr("Reinstall %1").arg(version), [this] { startUpdate(true); }}}};
     }
+    if (releaseRemoved_)
+        m.notices << NoticeModel{tr("The release that was waiting in %1 was removed").arg(other()),
+                                 {tr("\u201cCheck for updates\u201d puts it in again.")},
+                                 false,
+                                 {}};
     if (hiddenKnown_ && !installed_.isEmpty() && !hidden_.isEmpty())
         m.notices << NoticeModel{
             hidden_.size() == 1 ? tr("1 of your settings hides a file release %1 ships").arg(installed_)
@@ -676,9 +658,10 @@ void Window::listModel(HomeModel &m)
     const bool split = !mine.isEmpty() || !its.isEmpty();
     const bool held = s.startup == QLatin1String("held_back");
     const bool unknown = s.relation == QLatin1String("unknown");
-    const bool keepFirst = s.waitsForKeep();
-    const QString keepTip = keepFirst ? tr("Keep %1 first").arg(booted()) : QString();
     const Act startOlder{tr("Start %1...").arg(other()), [this] { warn(Warn::Start); }, false, s.otherBootable};
+    const Act copy{tr("Copy %1 to %2").arg(booted(), other()), [this] { startCopy(); }};
+    Act suggestedCopy = copy;
+    suggestedCopy.def = true;
 
     if (held) {
         m.title = tr("%1 is running, but not everything started").arg(booted());
@@ -693,7 +676,8 @@ void Window::listModel(HomeModel &m)
                                   .arg(title, booted(), words, other(), s.newFailures.join(QStringLiteral(", ")));
         m.notices << NoticeModel{title, {words}, true,
                                  {{tr("Copy for agent"), [agent] { QApplication::clipboard()->setText(agent); }}}};
-        m.actions = {{tr("Keep %1").arg(booted()), [this] { keep(); }},
+        m.actions = {copy,
+                     {tr("Keep %1").arg(booted()), [this] { keep(); }},
                      {tr("Restart into %1").arg(other()),
                       [this] { restart(other(), QString()); }, true}};
         return;
@@ -706,18 +690,9 @@ void Window::listModel(HomeModel &m)
         m.rows << row(change);
     m.looking = lookRun_ != nullptr;
 
-    const bool release = std::any_of(its.cbegin(), its.cend(), [](const Change &c) { return c.kind == QLatin1String("release"); });
-    if (s.unfinished == QLatin1String("combine")) {
-        m.title = tr("Combining into %1 did not finish").arg(other());
-        m.body = tr("Finish it, or give it up by copying %1 over %2.").arg(booted(), other());
-        m.notices.prepend({tr("The changes of %1 are saved").arg(other()),
-                           {tr("%1 cannot be started until this is finished. %2, which you are using, is untouched.")
-                                .arg(other(), booted())},
-                           true,
-                           {}});
-        m.actions = {{tr("Copy %1 over %2...").arg(booted(), other()), [this] { warn(Warn::Drop); }, false, !keepFirst, keepTip},
-                     {tr("Finish combining"), [this] { finishCombine({}); }, true, !keepFirst, keepTip}};
-    } else if (!s.otherBootable) {
+    const Act files{tr("Open the files of %1").arg(other()), [this] { openFiles(); }, false, !s.otherMount.isEmpty(),
+                    s.otherMount.isEmpty() ? tr("%1 is not mounted").arg(other()) : s.otherMount};
+    if (s.copyUnfinished() || !s.otherBootable) {
         m.title = tr("%1 is not finished").arg(other());
         m.body = tr("Copy %1 to %2 to finish it.").arg(booted(), other());
         m.notices.prepend({s.unfinished == QLatin1String("recipe") ? tr("A change into %1 did not finish").arg(other())
@@ -726,42 +701,24 @@ void Window::listModel(HomeModel &m)
                                 .arg(other(), booted())},
                            true,
                            {}});
-        m.actions = {{tr("Copy %1 to %2 now").arg(booted(), other()), [this] { copyOver(false); }, true, !keepFirst, keepTip}};
+        m.actions = {suggestedCopy};
     } else if (!split && m.looking) {
         m.title = tr("Looking at %1").arg(other());
         m.body = tr("recab compares the files of %1 with how they were when A and B were last the same.").arg(other());
+        m.actions = {copy};
     } else if (unknown) {
         m.title = tr("recab cannot tell how A and B compare");
         const QString why = whyUnknown();
-        if (why.isEmpty()) {
-            m.body = tr("There is no record yet of when they were last the same. Copy %1 to %2 once, and recab can tell from then on.")
-                         .arg(booted(), other());
-        } else {
-            // A copy drops what only the other root has: that is looked at first.
-            QString first;
-            if (m.looking)
-                first = tr("Copying %1 over %2 drops what only %2 has, so wait until recab has looked for it.");
-            else if (!its.isEmpty() && s.byHandChecked)
-                first = tr("Copying %1 over %2 drops what only %2 has, so look first at what only %2 has, listed below.");
-            else if (!its.isEmpty())
-                first = tr("Copying %1 over %2 drops what only %2 has, so look first at what only %2 has. The list below may "
-                           "not be complete.");
-            else if (s.byHandChecked)
-                first = tr("Copying %1 over %2 drops what only %2 has. recab lists nothing that only %2 has.");
-            else
-                first = tr("Copying %1 over %2 drops what only %2 has, and recab cannot list it.");
-            m.body = why + QLatin1Char(' ') + first.arg(booted(), other());
-        }
-        m.actions = {{tr("Open the files of %1").arg(other()), [this] { openFiles(); }, false, !s.otherMount.isEmpty(),
-                      s.otherMount.isEmpty() ? tr("%1 is not mounted").arg(other()) : s.otherMount},
-                     startOlder,
-                     {tr("Copy %1 over %2...").arg(booted(), other()), [this] { warn(Warn::Drop); }, true, !keepFirst, keepTip}};
+        m.body = why.isEmpty() ? tr("There is no record yet of when they were last the same. Copy %1 to %2 once, and recab "
+                                    "can tell from then on.")
+                                     .arg(booted(), other())
+                               : why;
+        m.actions = {files, startOlder, suggestedCopy};
     } else if (!split) {
         m.title = s.byHandChecked ? tr("A and B are the same") : tr("A and B have the same programs");
         m.body = tr("You are using %1. Changes go into %2, so there is always one that works.").arg(booted(), other());
-        m.actions = {{tr("Open the files of %1").arg(other()), [this] { openFiles(); }, false, !s.otherMount.isEmpty(),
-                      s.otherMount.isEmpty() ? tr("%1 is not mounted").arg(other()) : s.otherMount},
-                     {tr("Put the newest release in %1").arg(other()), [this] { runUpdate(false, false); }, true, !keepFirst, keepTip}};
+        m.actions = {files, copy,
+                     {tr("Put the newest release in %1").arg(other()), [this] { startUpdate(false); }, true}};
         if (m.notices.isEmpty()) {
             m.panel = HomeModel::Empty;
             m.emptyTitle = tr("Nothing is different");
@@ -770,67 +727,42 @@ void Window::listModel(HomeModel &m)
         }
     } else if (!mine.isEmpty() && !its.isEmpty()) {
         m.title = tr("A and B each have changes the other does not");
-        m.body = release ? tr("%1 holds another release. To combine them, start %1 and combine there.").arg(other())
-                         : tr("%1 was changed before it was made the same as %2. Combine them to lose nothing.").arg(other(), booted());
-        m.actions = {{tr("Copy %1 over %2...").arg(booted(), other()), [this] { warn(Warn::Drop); }, false, !keepFirst, keepTip},
-                     startOlder};
-        if (release)
-            m.actions.last().def = true;
-        else
-            m.actions << Act{tr("Combine them..."), [this] { startCombine(); }, true, !keepFirst, keepTip};
+        m.body = hasRelease(its)
+                     ? tr("%1 holds another release, waiting to be started. Copying %2 to %1 removes that release.")
+                           .arg(other(), booted())
+                     : tr("Copying %1 to %2 can keep what only %2 has.").arg(booted(), other());
+        m.actions = {startOlder, suggestedCopy};
     } else if (!its.isEmpty()) {
         m.title = tr("%1 has %2 to try").arg(other(), changesWords(its.size()));
         m.body = tr("Restart to use %1. If it does not start, this computer starts %2 again by itself.").arg(other(), booted());
-        m.actions = {{tr("Undo the changes..."), [this] { warn(Warn::Drop); }, false, !keepFirst, keepTip},
-                     {tr("Restart into %1").arg(other()), [this] { boot(false, false); }, true}};
+        m.actions = {copy, {tr("Restart into %1").arg(other()), [this] { boot(false, false); }, true}};
     } else {
         m.title = tr("%1 is older than %2").arg(other(), booted());
-        if (s.copyMode == QLatin1String("days")) {
-            const QDateTime due = QDateTime::fromString(s.copyDue, Qt::ISODate);
-            const int days = due.isValid() ? qMax(1, int((QDateTime::currentDateTimeUtc().secsTo(due) + 86399) / 86400))
-                                           : s.copyDays;
-            m.body = days == 1 ? tr("It is your way back. In 1 day, %1 is copied to it.").arg(booted())
-                               : tr("It is your way back. In %1 days, %2 is copied to it.").arg(days).arg(booted());
-        } else {
-            m.body = tr("It is your way back. %1 is copied to it right before the next change.").arg(booted());
-        }
-        m.actions = {startOlder,
-                     {tr("Choose another moment..."), [this] {
-                          view_ = View::Works;
-                          moment_.clear();
-                          draw();
-                      }},
-                     {tr("Copy %1 to %2 now").arg(booted(), other()), [this] { copyOver(false); }, true, !keepFirst, keepTip}};
+        m.body = tr("It is your way back, until you copy %1 to it.").arg(booted());
+        m.actions = {startOlder, suggestedCopy};
     }
 }
 
-void Window::worksModel(HomeModel &m)
+void Window::chooseModel(HomeModel &m)
 {
-    m.title = tr("%1 started").arg(booted());
-    m.body = tr("Use it for a while and see if it works. %1 is still the system from before.").arg(other());
-    m.panel = HomeModel::Works;
-    m.worksTitle = tr("When should %1 become the same as %2?").arg(other(), booted());
-    if (moment_.isEmpty())
-        moment_ = status_.copyMode == QLatin1String("days") ? QStringLiteral("week") : QStringLiteral("last");
-    auto plan = [this](const QString &id, const QString &name, const QString &words) {
-        return PlanModel{name, words, moment_ == id, [this, id] { moment_ = id; }};
-    };
-    m.plans = {plan("now", tr("Now"), tr("Both are the same right away. The system from before is gone.")),
-               plan("week", tr("After a week"),
-                    tr("If you find a problem in the next 7 days, %1 is still there to go back to.").arg(other())),
-               plan("last", tr("Right before the next change (suggested)"),
-                    tr("%1 stays your way back as long as possible, and a new change always starts from the system that works.")
-                        .arg(other()))};
-    m.actions = {{tr("OK"), [this] { answerMoment(); }, true}};
-}
-
-void Window::combineModel(HomeModel &m)
-{
-    m.title = tr("Combine into %1").arg(other());
-    m.body = tr("%1 becomes a copy of %2, and its own changes go back on top. %2 is not touched.").arg(other(), booted());
     m.looking = !planKnown_;
-    for (const CombineItem &item : std::as_const(plan_.items)) {
-        if (item.fate != QLatin1String("clash"))
+    const bool cannotTell = planKnown_ && plan_.cannotTell();
+    if (!planKnown_) {
+        m.title = tr("Looking at A and B");
+        m.body = tr("recab looks at what each one has before anything is written.");
+    } else if (cannotTell) {
+        m.title = tr("Overwrite %1?").arg(other());
+        m.body = tr("recab cannot tell what %1 has of its own. Copying %2 to %1 overwrites what is in %1.")
+                     .arg(other(), booted());
+        m.panel = HomeModel::Empty;
+        m.emptyTitle = tr("What only %1 has cannot be listed").arg(other());
+        m.emptyWords = tr("If something in %1 matters, look at its files first.").arg(other());
+    } else {
+        m.title = tr("%1 and %2 changed the same thing").arg(booted(), other());
+        m.body = tr("Keep one of each. The rest of what %1 has of its own stays.").arg(other());
+    }
+    for (const CopyItem &item : std::as_const(plan_.items)) {
+        if (item.fate != QLatin1String("clash") || item.id == QLatin1String("root"))
             continue;
         const Change &c = item.change;
         RowModel r = row(c);
@@ -868,21 +800,37 @@ void Window::combineModel(HomeModel &m)
         }
         m.rows << r;
     }
-    for (const char *fate : {"copied", "put_back", "same"})
-        for (const CombineItem &item : std::as_const(plan_.items)) {
+    // What the other root has of its own, then what comes with the copy.
+    for (const char *fate : {"put_back", "copied", "same"})
+        for (const CopyItem &item : std::as_const(plan_.items)) {
             if (item.fate != QLatin1String(fate))
                 continue;
             RowModel r = row(item.change);
             r.where = item.fate == QLatin1String("copied")     ? tr("Copied from %1").arg(booted())
-                      : item.fate == QLatin1String("put_back") ? tr("Put back in %1").arg(other())
+                      : item.fate == QLatin1String("put_back") ? tr("Only in %1").arg(other())
                                                                : tr("The same in both");
             m.rows << r;
         }
+
     m.actions = {{tr("Cancel"), [this] {
                       view_ = View::Auto;
                       draw();
-                  }},
-                 {tr("Combine into %1").arg(other()), [this] { combine(); }, true, planKnown_}};
+                  }}};
+    if (!planKnown_)
+        return;
+    const auto go = [this] {
+        RecabClient::Takes takes;
+        for (const QString &id : plan_.clashes())
+            takes << qMakePair(picks_.value(id, booted()), id);
+        if (planForUpdate_)
+            runUpdate(planReinstall_, takes);
+        else
+            runCopy(takes);
+    };
+    m.actions << Act{cannotTell ? tr("Overwrite %1").arg(other())
+                     : planForUpdate_ ? tr("Put the release in %1").arg(other())
+                                      : tr("Copy %1 to %2").arg(booted(), other()),
+                     go, true};
 }
 
 void Window::jobModel(HomeModel &m)
@@ -1074,9 +1022,7 @@ void Window::drawDialog()
         dialog_->show(w);
         return;
     }
-    const QList<Change> mine = status_.changesOf(booted()), its = status_.changesOf(other());
-    const bool starting = warn_ == Warn::Start, release = warn_ == Warn::Release;
-    for (const Change &c : starting ? mine : its)
+    for (const Change &c : status_.changesOf(booted()))
         w.missing << qMakePair(changeName(c), changeWords(c));
     w.waiting = lookRun_ != nullptr || compareRun_ != nullptr;
     if (!w.waiting && look_ != Look::Idle) {
@@ -1088,84 +1034,31 @@ void Window::drawDialog()
     }
     // recab has looked and could not list everything: the choice is still the person's.
     w.partial = !w.waiting && look_ != Look::Declined && !status_.byHandChecked && status_.otherBootable
-                && status_.unfinished != QLatin1String("combine");
+                && !status_.copyUnfinished();
     const bool unknown = status_.relation == QLatin1String("unknown");
     const QString why = unknown || w.partial ? whyUnknown() : QString();
     const QString reason = why.isEmpty() ? QString() : QLatin1Char(' ') + why;
-    if (starting) {
-        w.bar = tr("Start %1").arg(other());
-        w.head = tr("%1 is older than %2").arg(other(), booted());
-        w.body = tr("These are in %1, but not in %2. If you start %2 now, you will not have them until you go back to %1.")
-                     .arg(booted(), other());
-        if (unknown) {
-            w.head = tr("%1 may be older than %2").arg(other(), booted());
-            w.body = (w.missing.isEmpty()
-                          ? tr("recab cannot list what %1 lacks.").arg(other())
-                          : tr("These are in %1, but may not be in %2. If you start %2 now, you may not have them until you go "
-                               "back to %1.")
-                                .arg(booted(), other()))
-                     + reason;
-        }
-        const bool fork = !mine.isEmpty() && !its.isEmpty();
-        const bool releases = std::any_of(its.cbegin(), its.cend(), [](const Change &c) { return c.kind == QLatin1String("release"); });
-        w.cancelSuggested = fork && releases;
-        w.actions = {{tr("Start the older %1").arg(other()), [this] {
-                          closeDialog();
-                          boot(true, false);
-                      }}};
-        if (fork && releases)
-            ; // nothing to do first: combining is done after the start
-        else if (unknown || w.partial)
-            // recab copies over this only when told to drop what the other one has: that is said first.
-            w.actions << Act{tr("Copy %1 over %2...").arg(booted(), other()), [this] {
-                                 closeDialog();
-                                 warn(Warn::Drop);
-                             }, true, !status_.waitsForKeep()};
-        else if (fork)
-            w.actions << Act{tr("Combine them first..."), [this] {
-                                 closeDialog();
-                                 startCombine();
-                             }, true, !status_.waitsForKeep()};
-        else
-            w.actions << Act{tr("Copy %1 to %2 first").arg(booted(), other()), [this] {
-                                 closeDialog();
-                                 copyOver(false);
-                             }, true, !status_.waitsForKeep()};
-    } else {
-        w.bar = tr("Copy %1 over %2").arg(booted(), other());
-        w.head = tr("%1 loses its own changes").arg(other());
-        w.body = tr("%1 becomes the same as %2. These are gone from %1 afterwards.").arg(other(), booted());
-        if (release) {
-            w.bar = tr("Put the release into %1").arg(other());
-            w.body = tr("%1 is copied from %2 before the release goes in. These are gone from %1 afterwards.").arg(other(), booted());
-        }
-        if (!release && status_.unfinished == QLatin1String("combine"))
-            w.body = tr("The combine is given up. The changes of %1 that were saved for it are gone, and %1 becomes the same as %2.")
-                         .arg(other(), booted());
-        if (w.partial) {
-            w.body = release ? tr("%1 is copied from %2 before the release goes in.").arg(other(), booted())
-                             : tr("%1 becomes the same as %2.").arg(other(), booted());
-            w.body += QLatin1Char(' ')
-                      + (w.missing.isEmpty()
-                             ? tr("What only %1 has is gone afterwards, and recab cannot list it.").arg(other())
-                             : tr("These are gone from %1 afterwards, and there may be more that recab could not list.").arg(other()))
-                      + reason;
-            if (!status_.otherMount.isEmpty())
-                w.body += QLatin1Char(' ') + tr("Look at the files of %1 first.").arg(other());
-        } else if (w.missing.isEmpty() && !w.waiting && unknown) {
-            w.body += reason.isEmpty()
-                          ? QLatin1Char(' ') + tr("recab cannot list them: there is no record yet of when A and B were last the same.")
-                          : reason;
-        }
-        const QString go = release ? tr("Put the release in %1").arg(other()) : tr("Copy %1 over %2").arg(booted(), other());
-        w.actions = {{go, [this, release] {
-                          closeDialog();
-                          if (release)
-                              runUpdate(false, true);
-                          else
-                              copyOver(true);
-                      }}};
+    w.bar = tr("Start %1").arg(other());
+    w.head = tr("%1 is older than %2").arg(other(), booted());
+    w.body = tr("These are in %1, but not in %2. If you start %2 now, you will not have them until you go back to %1.")
+                 .arg(booted(), other());
+    if (unknown) {
+        w.head = tr("%1 may be older than %2").arg(other(), booted());
+        w.body = (w.missing.isEmpty()
+                      ? tr("recab cannot list what %1 lacks.").arg(other())
+                      : tr("These are in %1, but may not be in %2. If you start %2 now, you may not have them until you go "
+                           "back to %1.")
+                            .arg(booted(), other()))
+                 + reason;
     }
+    w.actions = {{tr("Start the older %1").arg(other()), [this] {
+                      closeDialog();
+                      boot(true, false);
+                  }},
+                 {tr("Copy %1 to %2 first").arg(booted(), other()), [this] {
+                      closeDialog();
+                      startCopy();
+                  }, true}};
     dialog_->show(w);
 }
 
@@ -1176,8 +1069,8 @@ void Window::warn(Warn kind)
     if (run_ || !read_)
         return;
     warn_ = kind;
-    if (kind != Warn::Setting) {
-        // What is lost is looked for again, now: files may have changed since.
+    if (kind == Warn::Start) {
+        // What is missing is looked for again, now: files may have changed since.
         look_ = Look::Idle;
         // Comparing settings holds recab's lock: it is ended first.
         if (compareRun_)
@@ -1247,7 +1140,76 @@ void Window::openFiles()
         frame_->flash(tr("No file manager opened. The files of %1 are in %2.").arg(other(), opened_));
 }
 
-void Window::copyOver(bool discardChanges)
+void Window::startCopy()
+{
+    if (run_ || !read_)
+        return;
+    // What was chosen for a copy that was cut off is kept by recab: running it again finishes it.
+    if (status_.copyUnfinished())
+        runCopy({});
+    else
+        planCopy(false, false);
+}
+
+void Window::startUpdate(bool reinstall)
+{
+    if (run_ || !read_)
+        return;
+    const bool nothingOfItsOwn = status_.byHandChecked && status_.relation != QLatin1String("unknown")
+                                 && status_.changesOf(other()).isEmpty();
+    if (status_.copyUnfinished() || nothingOfItsOwn)
+        runUpdate(reinstall, {});
+    else
+        planCopy(true, reinstall);
+}
+
+void Window::planCopy(bool forUpdate, bool reinstall)
+{
+    view_ = View::Choose;
+    plan_ = CopyPlan();
+    planKnown_ = false;
+    planForUpdate_ = forUpdate;
+    planReinstall_ = reinstall;
+    picks_.clear();
+    open_.clear();
+    frame_->select("home");
+    showPage(home_);
+    afterLooking([this] {
+        command(client_.copyPlan(), [this](Run *run, bool ok, const QString &said) {
+            QString problem = said;
+            CopyPlan plan;
+            if (ok)
+                plan = CopyPlan::fromJson(QJsonDocument::fromJson(run->answer()).object(), &problem);
+            // Cancelled while recab was still reading: the answer is not wanted.
+            if (view_ != View::Choose)
+                return;
+            if (plan.into.isEmpty() || plan.from.isEmpty()) {
+                view_ = View::Auto;
+                if (declined(run))
+                    return;
+                showOutput(planForUpdate_ ? tr("The update is not possible") : tr("The copy is not possible"), problem, {}, true);
+                return;
+            }
+            plan_ = plan;
+            planKnown_ = true;
+            if (!plan_.clashes().isEmpty())
+                return;
+            // Nothing to ask: go on, once this run is over.
+            view_ = View::Job;
+            job_ = Job();
+            const bool forUpdate = planForUpdate_, reinstall = planReinstall_;
+            QMetaObject::invokeMethod(this, [this, forUpdate, reinstall] {
+                if (forUpdate)
+                    runUpdate(reinstall, {});
+                else
+                    runCopy({});
+            }, Qt::QueuedConnection);
+        });
+    });
+    draw();
+}
+
+void Window::runCopy(const RecabClient::Takes &takes)
 {
     if (run_ || !read_)
         return;
@@ -1255,65 +1217,15 @@ void Window::copyOver(bool discardChanges)
     job.kind = QStringLiteral("copy");
     job.title = tr("Copying %1 to %2").arg(booted(), other());
     job.body = tr("You can keep using %1. %2 cannot be started until this is finished.").arg(booted(), other());
-    job.words = tr("Then both are the same");
-    view_ = View::Job;
-    afterLooking([this, job, discardChanges] { startJob(client_.copy(discardChanges), job); });
-}
-
-void Window::startCombine()
-{
-    if (run_ || !read_)
-        return;
-    view_ = View::Combine;
-    plan_ = CombinePlan();
-    planKnown_ = false;
-    picks_.clear();
-    open_.clear();
-    showPage(home_);
-    afterLooking([this] {
-        command(client_.combinePlan(), [this](Run *run, bool ok, const QString &said) {
-            QString problem = said;
-            if (ok) {
-                plan_ = CombinePlan::fromJson(QJsonDocument::fromJson(run->answer()).object(), &problem);
-                planKnown_ = !plan_.into.isEmpty() && !plan_.from.isEmpty();
-            }
-            // Cancelled while recab was still reading: the answer is not wanted.
-            if (view_ != View::Combine)
-                return;
-            if (!planKnown_) {
-                view_ = View::Auto;
-                if (!declined(run))
-                    showOutput(tr("Combining is not possible"), problem, {}, true);
-            }
-        });
-    });
-    draw();
-}
-
-void Window::combine()
-{
-    QList<QPair<QString, QString>> takes;
-    for (const CombineItem &item : std::as_const(plan_.items))
-        if (item.fate == QLatin1String("clash"))
-            takes << qMakePair(picks_.value(item.id, booted()), item.id);
-    finishCombine(takes);
-}
-
-void Window::finishCombine(const QList<QPair<QString, QString>> &takes)
-{
-    if (run_ || !read_)
-        return;
-    Job job;
-    job.kind = QStringLiteral("combine");
-    job.title = tr("Combining into %1").arg(other());
-    job.body = tr("You can keep using %1. %2 cannot be started until this is finished.").arg(booted(), other());
-    job.words = tr("Then the changes of %1 go back on top").arg(other());
+    job.words = tr("%1 goes into %2").arg(booted(), other());
+    releaseWaiting_ = hasRelease(status_.changesOf(other()));
+    releaseRemoved_ = false;
     view_ = View::Job;
     showPage(home_);
-    afterLooking([this, job, takes] { startJob(client_.combine(takes), job); });
+    afterLooking([this, job, takes] { startJob(client_.copy(takes), job); });
 }
 
-void Window::runUpdate(bool reinstall, bool discardChanges)
+void Window::runUpdate(bool reinstall, const RecabClient::Takes &takes)
 {
     if (run_ || !read_)
         return;
@@ -1326,9 +1238,10 @@ void Window::runUpdate(bool reinstall, bool discardChanges)
     job.words = tr("Then the release goes into %1").arg(other());
     upToDate_.clear();
     menu_.clear();
+    releaseRemoved_ = false;
     view_ = View::Job;
     showPage(home_);
-    afterLooking([this, job, reinstall, discardChanges] { startJob(client_.update(reinstall, discardChanges), job); });
+    afterLooking([this, job, reinstall, takes] { startJob(client_.update(reinstall, takes), job); });
 }
 
 void Window::startJob(Run *run, const Job &job)
@@ -1372,7 +1285,7 @@ void Window::jobEvent(const QJsonObject &e)
         job_.notes = {line};
         job_.percent = of > 0 ? (n - 1) * 100 / of : -1;
     } else if (kind == QLatin1String("step")) {
-        // `copy` and `combine` say which step runs, not how far it is: the bar only moves.
+        // `copy` says which step runs, not how far it is: the bar only moves.
         for (qsizetype i = 0; i < job_.plan.size(); ++i)
             if (job_.plan[i].first == e["step"].toString() && e["status"].toString() == QLatin1String("running")) {
                 const QString line = tr("Step %1 of %2: %3").arg(i + 1).arg(job_.plan.size()).arg(job_.plan[i].second);
@@ -1421,14 +1334,15 @@ void Window::jobDone(Run *run, bool ok)
         return;
     }
     if (ok) {
-        if (job_.kind == QLatin1String("combine")) {
+        if (job_.kind == QLatin1String("copy")) {
+            releaseRemoved_ = releaseWaiting_;
             // Nothing to do: recab says why.
             const QJsonObject answer = QJsonDocument::fromJson(run->answer()).object();
             QStringList notes;
             for (const QJsonValue &note : answer["notes"].toArray())
                 notes << note.toString();
             notes = plain(notes);
-            if (!notes.isEmpty() && !answer["changed"].toBool())
+            if (!notes.isEmpty() && answer["changed"].isBool() && !answer["changed"].toBool())
                 frame_->flash(notes.join(QLatin1Char(' ')));
         }
         if (job_.kind == QLatin1String("update")) {
@@ -1458,33 +1372,25 @@ void Window::jobDone(Run *run, bool ok)
     }
     QStringList output = job_.output;
     const int code = run->exitCode();
-    const QString title = run->stopped() ? tr("It was stopped")
-                          : job_.kind == QLatin1String("copy")    ? tr("The copy stopped")
-                          : job_.kind == QLatin1String("combine") ? tr("Combining stopped")
-                                                                  : tr("The update stopped");
-    // The programs a combine could not put back; the booted root's answer leaves one out.
-    QList<CombineItem> left;
-    if (job_.kind == QLatin1String("combine") && code == 22)
-        for (const CombineItem &item : std::as_const(plan_.items))
+    const bool copying = job_.kind == QLatin1String("copy");
+    const QString title = run->stopped() ? tr("It was stopped") : copying ? tr("The copy stopped") : tr("The update stopped");
+    // The programs a copy could not put back; the booted root's answer leaves one out.
+    QList<CopyItem> left;
+    if (copying && code == 22)
+        for (const CopyItem &item : std::as_const(plan_.items))
             if (item.change.kind == QLatin1String("package") && item.fate != QLatin1String("copied")
                 && item.fate != QLatin1String("same") && reason.contains(item.change.name))
                 left << item;
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
-        // A copy or update starts over; combining goes on with what it saved.
-        const QString words = job_.kind == QLatin1String("combine")
-                                  ? tr("%1 was not finished. Go back and combine again to finish it: the changes of %1 are not lost.")
-                                        .arg(other())
-                                  : tr("%1 was not finished. Copy %2 to %1 again, or run it again: that overwrites it.")
-                                        .arg(other(), booted());
-        showOutput(title, words,
-                   output, true);
+        const QString words = tr("%1 was not finished. Copy %2 to %1 again to finish it.").arg(other(), booted());
+        showOutput(title, words, output, true);
         reload();
         return;
     }
-    if (job_.kind == QLatin1String("combine") && code == 22) {
+    if (copying && code == 22) {
         QStringList names;
-        for (const CombineItem &item : std::as_const(left))
+        for (const CopyItem &item : std::as_const(left))
             names << item.change.name;
         QString words = tr("%1 could not be put back into %2, so %2 cannot be started yet. Its changes are saved, and %3, which "
                            "you are using, was not changed.")
@@ -1492,43 +1398,27 @@ void Window::jobDone(Run *run, bool ok)
         QStringList offers;
         for (const QString &name : std::as_const(names))
             offers << tr("\u201cLeave out %1\u201d finishes without it.").arg(name);
-        offers << tr("\u201cFinish combining\u201d tries again.");
+        offers << tr("\u201cFinish copying\u201d tries again.");
         words += QStringLiteral("\n\n") + offers.join(QLatin1Char(' '));
         output << reason.split(QLatin1Char('\n'));
         showOutput(title, words, output, true);
-        for (const CombineItem &item : std::as_const(left)) {
+        for (const CopyItem &item : std::as_const(left)) {
             const QString id = item.id;
             if (QPushButton *b = output_->offer(tr("Leave out %1").arg(item.change.name)))
-                connect(b, &QPushButton::clicked, this, [this, id] { finishCombine({qMakePair(booted(), id)}); }, Qt::QueuedConnection);
+                connect(b, &QPushButton::clicked, this, [this, id] { runCopy({qMakePair(booted(), id)}); }, Qt::QueuedConnection);
         }
-        if (QPushButton *b = output_->offer(tr("Finish combining")))
-            connect(b, &QPushButton::clicked, this, [this] { finishCombine({}); }, Qt::QueuedConnection);
+        if (QPushButton *b = output_->offer(tr("Finish copying")))
+            connect(b, &QPushButton::clicked, this, [this] { runCopy({}); }, Qt::QueuedConnection);
         reload();
         return;
     }
     QString shown = reason;
-    if (RecabClient::waitsForKeep(code, reason) || RecabClient::changedByHand(code, reason)) {
+    // A clash that was not asked about when this was started.
+    if (code == 21 && reason.contains(QLatin1String("--take"))) {
         output << reason.split(QLatin1Char('\n'));
-        shown = RecabClient::waitsForKeep(code, reason)
-                    ? tr("Nothing is written into %1 before %2 is kept.").arg(other(), booted())
-                    : reason.contains(QLatin1String("has changes that root"))
-                        ? tr("%1 has changes that %2 does not have, so nothing was written.").arg(other(), booted())
-                        : tr("It cannot be ruled out that %1 has something of its own, so nothing was written.").arg(other());
+        shown = tr("A and B changed the same thing differently, so nothing was written. Try again to choose which to keep.");
     }
     showOutput(title, shown, output, true, untouched + QLatin1Char(' ') + tr("Go back and try again, or copy this for your agent."));
-    if (RecabClient::waitsForKeep(code, reason)) {
-        if (QPushButton *b = output_->offer(tr("Keep %1").arg(booted())))
-            connect(b, &QPushButton::clicked, this, [this] { keep(); }, Qt::QueuedConnection);
-    } else if (RecabClient::changedByHand(code, reason)) {
-        // recab would not overwrite what only the other root has: losing it is a choice of its own.
-        const Warn kind = job_.kind == QLatin1String("update") ? Warn::Release : Warn::Drop;
-        if (QPushButton *b = output_->offer(tr("Discard the changes...")))
-            connect(b, &QPushButton::clicked, this, [this, kind] {
-                showPage(home_);
-                warn(kind);
-                draw();
-            }, Qt::QueuedConnection);
-    }
     reload();
 }
 
@@ -1561,12 +1451,8 @@ void Window::boot(bool older, bool unchecked)
             if (RecabClient::otherRefused(run->exitCode(), said)) {
                 if (QPushButton *b = output_->offer(tr("Start it anyway")))
                     connect(b, &QPushButton::clicked, this, [this, older] { boot(older, true); }, Qt::QueuedConnection);
-                if (QPushButton *b = output_->offer(tr("Copy %1 to %2...").arg(back, letter)))
-                    connect(b, &QPushButton::clicked, this, [this] {
-                        showPage(home_);
-                        warn(Warn::Drop);
-                        draw();
-                    }, Qt::QueuedConnection);
+                if (QPushButton *b = output_->offer(tr("Copy %1 to %2").arg(back, letter)))
+                    connect(b, &QPushButton::clicked, this, [this] { startCopy(); }, Qt::QueuedConnection);
             }
         });
     });
@@ -1601,48 +1487,9 @@ void Window::keep()
                 showOutput(tr("%1 was not kept").arg(booted()), said, {}, true);
                 return;
             }
-            // Kept: now the moment to copy is chosen.
             showPage(home_);
-            if (!status_.changesOf(booted()).isEmpty()) {
-                view_ = View::Works;
-                moment_.clear();
-            }
         });
     });
-}
-
-void Window::answerMoment()
-{
-    if (run_)
-        return;
-    const QString choice = moment_;
-    // Hidden for as long as recab runs; remembered only once it kept the choice.
-    answered_ = bootId();
-    view_ = View::Auto;
-    const auto remember = [this] {
-        if (!pictureMode())
-            QSettings(QStringLiteral("LevitateOS"), QStringLiteral("recab")).setValue("answered", answered_);
-    };
-    if (choice == QLatin1String("now")) {
-        remember();
-        copyOver(false);
-        return;
-    }
-    const int days = choice == QLatin1String("week") ? 7 : 0;
-    afterLooking([this, days, remember] {
-        command(client_.copyWhen(days), [this, remember](Run *run, bool ok, const QString &said) {
-            if (ok) {
-                remember();
-                return;
-            }
-            // Not kept, so still to be answered.
-            answered_.clear();
-            view_ = View::Works;
-            if (!declined(run))
-                showOutput(tr("Your choice was not kept"), said, {}, true);
-        });
-    });
-    draw();
 }
 
 void Window::settingsRequest(const QString &title, std::function<Run *()> run)

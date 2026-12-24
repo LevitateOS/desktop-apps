@@ -29,10 +29,10 @@ HelpText systemText()
     HelpText t;
     t.name = QObject::tr("Recab");
     t.purpose = QObject::tr(
-        "This computer has two copies of the system, A and B. Recab shows what differs between them, and copies, combines "
-        "or starts them. The one you are using is locked; the other one is open, and changes go in there.");
+        "This computer has two root partitions, A and B. Recab shows what differs between them, copies one over to the "
+        "other, and starts them. The one you are using is locked; the other one is open, and changes go in there.");
     t.never = QObject::tr(
-        "It asks before anything is lost: before an older system is started, and before changes are written over.");
+        "It warns before an older system is started.");
     t.ideas = {
         {QObject::tr("Locked and open"),
          QObject::tr("The system you are using is locked: it cannot be changed while it runs."),
@@ -48,9 +48,9 @@ HelpText systemText()
         {QObject::tr("Try a change"),
          QObject::tr("Ask your AI for it, or change files in the open system, then press \u201cRestart into\u201d."),
          QStringLiteral("home"), QObject::tr("A and B")},
-        {QObject::tr("Make both the same"),
-         QObject::tr("\u201cCopy\u201d writes the system you are using over the other one. When each has changes of its own, "
-                     "\u201cCombine them\u201d keeps both."),
+        {QObject::tr("Copy"),
+         QObject::tr("\u201cCopy\u201d brings what you are using into the other one. What the other one has of its own "
+                     "stays; when both changed the same thing, you choose."),
          QStringLiteral("home"), QObject::tr("A and B")},
         {QObject::tr("Get a new release"),
          QObject::tr("\u201cCheck for updates\u201d at the bottom right puts it into the open system."),
@@ -133,7 +133,7 @@ HelpText recipeText()
                      "and fetching have a page of their own with Stop; if one does "
                      "not finish it shows Recipe's message and “Try again”."),
          QString(), QString()}};
-    t.others = {{Frame::Recab, QObject::tr("See how A and B differ, copy or combine them, and restart into "
+    t.others = {{Frame::Recab, QObject::tr("See how A and B differ, copy one over to the other, and restart into "
                                             "the other one.")},
                 {Frame::Recdirstat, QObject::tr("See how full the disk is, find mess and set it aside, and compare the two "
                                           "roots where there are two.")}};
@@ -177,7 +177,7 @@ HelpText diskText()
                      "it takes minutes."),
          QStringLiteral("systems"), QObject::tr("The two roots")}};
     t.others = {{Frame::Recipe, QObject::tr("Find, install, update and remove software.")},
-                {Frame::Recab, QObject::tr("See how A and B differ, copy or combine them, and restart into "
+                {Frame::Recab, QObject::tr("See how A and B differ, copy one over to the other, and restart into "
                                             "the other one.")}};
     return t;
 }

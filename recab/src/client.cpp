@@ -75,37 +75,22 @@ Run *RecabClient::changes()
     return stoppable({"changes", "--json", "--machine-events"});
 }
 
-Run *RecabClient::combinePlan()
+Run *RecabClient::copyPlan()
 {
-    return asRoot({"combine", "--dry-run", "--json"});
+    return asRoot({"copy", "--dry-run", "--json"});
 }
 
-QStringList RecabClient::combineArguments(const QList<QPair<QString, QString>> &takes)
+static QStringList takeArguments(const RecabClient::Takes &takes)
 {
-    QStringList arguments{"combine"};
+    QStringList arguments;
     for (const auto &take : takes)
         arguments << "--take" << take.first << take.second;
-    arguments << "--json" << "--machine-events";
     return arguments;
 }
 
-Run *RecabClient::combine(const QList<QPair<QString, QString>> &takes)
+Run *RecabClient::copy(const Takes &takes)
 {
-    return stoppable(combineArguments(takes));
-}
-
-Run *RecabClient::copy(bool discardChanges)
-{
-    QStringList arguments{"copy"};
-    if (discardChanges)
-        arguments << "--discard-changes";
-    return stoppable(arguments << "--machine-events");
-}
-
-Run *RecabClient::copyWhen(int days)
-{
-    return bounded(days > 0 ? QStringList{"copy-when", "days", QString::number(days)}
-                            : QStringList{"copy-when", "before-change"});
+    return stoppable(QStringList{"copy"} + takeArguments(takes) + QStringList{"--json", "--machine-events"});
 }
 
 Run *RecabClient::bootOther(bool older, bool unchecked)
@@ -128,13 +113,11 @@ Run *RecabClient::keep()
     return bounded({"keep"});
 }
 
-Run *RecabClient::update(bool reinstall, bool discardChanges)
+Run *RecabClient::update(bool reinstall, const Takes &takes)
 {
-    QStringList arguments{"update"};
+    QStringList arguments = QStringList{"update"} + takeArguments(takes);
     if (reinstall)
         arguments << "--reinstall";
-    if (discardChanges)
-        arguments << "--discard-changes";
     Run *run = stoppable(arguments << "--json");
     run->setEventsOnStdout(true);
     return run;
@@ -163,16 +146,6 @@ Run *RecabClient::settingsRestore(const QString &name)
 Run *RecabClient::reboot()
 {
     return asRoot({}, reboot_);
-}
-
-bool RecabClient::changedByHand(int exitCode, const QString &said)
-{
-    return exitCode == 21 && (said.contains(QLatin1String("--discard-changes")));
-}
-
-bool RecabClient::waitsForKeep(int exitCode, const QString &said)
-{
-    return exitCode == 21 && said.contains(QLatin1String("recab keep"));
 }
 
 bool RecabClient::otherRefused(int exitCode, const QString &said)

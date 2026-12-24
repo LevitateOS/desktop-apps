@@ -4,13 +4,11 @@ CLI the window uses and nothing else:
 
   recab status --json
   recab changes --json --machine-events --stop-on-stdin-close
-  recab combine --dry-run --json
-  recab combine [--take A|B ID]... --json --machine-events --stop-on-stdin-close
-  recab copy [--discard-changes] --machine-events --stop-on-stdin-close
-  recab copy-when [before-change | days N]
+  recab copy --dry-run --json
+  recab copy [--take A|B ID ...] --json --machine-events --stop-on-stdin-close
   recab boot-other [--older] [--unchecked] --json | boot-other --cancel --json
   recab keep
-  recab update [--reinstall] [--discard-changes] --json --stop-on-stdin-close
+  recab update [--take A|B ID ...] [--reinstall] --json --stop-on-stdin-close
   recab compare --json --machine-events --stop-on-stdin-close
   recab settings save --json | reset PATH | restore NAME --yes
 
@@ -24,20 +22,18 @@ RECAB_STANDIN_SCENARIO:
   changed       B has three changes to try
   byhand        B has changes, some made by hand (a group of 340 files)
   looking       as changed, and the files have not been compared yet
-  works         B booted for the first time: A is the system from before
-  waiting       B booted: A is older, and B is copied before the next change
+  waiting       B booted: A is the system from before
   warn          as waiting, with a file changed by hand
-  fork          B booted; A and B each have changes of their own (also: combine)
+  fork          B booted; A and B each have changes of their own, two of them clash
   held          B booted and held back: bluetooth did not start
   settings      saved settings and three changed settings files
   unknown       no record of when A and B were last the same
-  unreadable    B cannot be mounted: `changes` says so, `copy` needs --discard-changes
+  unreadable    B cannot be mounted: `changes` says so, `copy` refuses
   damaged       B is mounted but reading it fails: `changes` ends in an error
-  by-hand-b     B was changed by hand: `copy` refuses (exit 21) unless --discard-changes
-  combine-unfinished  a combine was cut off: `copy` refuses, `combine` finishes it
-  combine-release     B holds another release: `combine` refuses
-  combine-program     as fork, but Podman cannot be put back until it is left out
-  combine-hand        A updated programs of which B changed files by hand
+  copy-unfinished  a copy was cut off: `copy` finishes it
+  fork-release     B holds another release, which a copy removes
+  copy-program     B's Podman cannot be put back until it is left out
+  copy-hand        A updated programs of which B changed files by hand
   not-bootable  a copy into B did not finish
   not-default   A booted but B is the boot default
   unhealthy     B's checks found a problem: `boot-other` refuses unless --unchecked
@@ -79,11 +75,10 @@ NO_BASE = ("recab has no record of the last copy, so it cannot tell which root m
 NOT_READ = "What root B holds could not be read. 'recab changes' (as root) reads it."
 NO_MOUNT = ("Root B could not be mounted, so what it holds is not known (mounting '/dev/vda3' at "
             "'/run/recab/changes' failed (exit status: 32): wrong fs type or bad superblock). If nothing in it matters, "
-            "'recab copy --discard-changes' overwrites it.")
+            "'recab copy --fresh' overwrites it.")
 
-
-COMBINE_HALF = ("'recab combine' did not finish: root %s does not have all of its changes back yet, and recab keeps "
-                "them. Run 'recab combine' again to finish it.")
+COPY_HALF = ("The last copy did not finish: root %s does not have all of its changes back yet, and recab keeps "
+             "them. Run 'recab copy' again to finish it.")
 
 
 def change(root, name, action, to=None, kind="package", by_hand=False, **more):
@@ -129,8 +124,7 @@ def relation(state):
 
 
 def fresh():
-    booted_b = SCENARIO in ("works", "waiting", "warn", "fork", "held", "combine-release", "combine-program",
-                            "combine-hand")
+    booted_b = SCENARIO in ("waiting", "warn", "fork", "held", "fork-release", "copy-program", "copy-hand")
     booted, other = ("B", "A") if booted_b else ("A", "B")
     state = {
         "schema_version": 13,
@@ -145,7 +139,6 @@ def fresh():
         "unfinished": "copy" if SCENARIO == "not-bootable" else None,
         "changes": [],
         "by_hand_checked": SCENARIO != "looking",
-        "copy_when": {"mode": "before-change", "days": None, "due": None},
         "settings": "shared",
         "settings_reason": None,
         "settings_set_aside": None,
@@ -171,15 +164,15 @@ def fresh():
         state["changes"] = [mesa("B"), rules("B"), gone("B"), files("B")]
     if SCENARIO == "looking":
         state["changes"] = [mesa("B"), podman("B")]
-    if SCENARIO in ("works", "waiting", "held"):
+    if SCENARIO in ("waiting", "held"):
         state["changes"] = [mesa("B"), podman("B"), connect("B")]
     if SCENARIO == "warn":
         state["changes"] = [mesa("B"), podman("B"), rules("B")]
     if SCENARIO == "fork":
         state["changes"] = [mesa("B"), podman("B"), rules("B"), mesa("A", "26.3.2"), rules("A"), files("A")]
-    if SCENARIO == "combine-program":
+    if SCENARIO == "copy-program":
         state["changes"] = [mesa("B"), podman("A"), mesa("A", "26.3.2")]
-    if SCENARIO == "combine-hand":
+    if SCENARIO == "copy-hand":
         state["changes"] = [change("A", "kitty", "updated", "0.2"), change("A", "Helix", "removed"),
                             change("B", "/usr/bin/kitty", "changed", kind="file", by_hand=True),
                             change("B", "/usr/share/helix", "changed", kind="files", by_hand=True, count=3)]
@@ -195,24 +188,19 @@ def fresh():
             "Helix": {"files": ["/usr/share/helix"],
                       "B": {"version": None, "description": "25.07, with 3 files changed by hand", "lines": lines},
                       "A": {"version": None, "description": "removed", "lines": []}}}
-    if SCENARIO == "combine-release":
+    if SCENARIO == "fork-release":
         state["changes"] = [mesa("B"), change("A", "base", "updated", "1.2", kind="release", count=40)]
-    if SCENARIO == "combine-unfinished":
-        state["unfinished"] = "combine"
+    if SCENARIO == "copy-unfinished":
+        state["unfinished"] = "copy"
         state["by_hand_checked"] = False
         state["other_bootable"] = False
         state["_unknown"] = True
-        state["relation_note"] = COMBINE_HALF % "B"
-    if SCENARIO == "works":
-        state["startup"] = "made_default"
+        state["relation_note"] = COPY_HALF % "B"
     if SCENARIO == "held":
         state["startup"] = "held_back"
         state["new_failures"] = ["bluetooth.service"]
         state["booted_is_default"] = False
         state["boot_default"] = other
-    if SCENARIO == "by-hand-b":
-        state["changes"] = [rules("B")]
-        state["by_hand_checked"] = False
     if SCENARIO == "unknown":
         state["_unknown"] = True
         state["relation_note"] = NO_BASE
@@ -366,13 +354,6 @@ def changes():
                       "status": public(state)}))
 
 
-def not_kept(state):
-    if not state["booted_is_default"] and state["other_bootable"]:
-        return ("%s is not the boot default: while %s can be started, nothing writes it. 'recab keep' makes %s the "
-                "boot default." % (state["booted"], state["other"], state["booted"]))
-    return None
-
-
 def made_same(state):
     state["changes"] = []
     state["by_hand_checked"] = True
@@ -385,9 +366,9 @@ def made_same(state):
 
 COPY_STEPS = [["check", "Look at both roots"], ["copy", "Copy the booted root"],
               ["boot", "Make the copy ready to start"]]
-COMBINE_STEPS = [["check", "Look at both roots"], ["save", "Save the changes of the other root"],
-                 ["copy", "Copy the booted root"], ["files", "Put changed files back"],
-                 ["programs", "Put programs back"], ["boot", "Make it ready to start"]]
+MERGE_STEPS = [["check", "Look at both roots"], ["save", "Save the changes of the other root"],
+               ["copy", "Copy the booted root"], ["files", "Put changed files back"],
+               ["programs", "Put programs back"], ["boot", "Make it ready to start"]]
 
 
 def progress(command, steps, stop_at=None):
@@ -407,52 +388,35 @@ def progress(command, steps, stop_at=None):
     tell({"event": "done"})
 
 
-def copy():
-    watch_stdin()
-    state = load()
-    booted, other = state["booted"], state["other"]
-    refusal = not_kept(state)
-    if refusal:
-        fail(21, refusal)
-    if state["unfinished"] == "combine" and "--discard-changes" not in sys.argv:
-        fail(21, COMBINE_HALF % other + " 'recab copy --discard-changes' drops what root %s has of its own." % other)
-    if "--discard-changes" not in sys.argv:
-        if SCENARIO in ("unreadable", "damaged"):
-            fail(21, "What root %s has of its own could not be read, so it was left as it is (Input/output error). If "
-                 "nothing in it matters, 'recab copy --discard-changes' overwrites it." % other)
-        if state.get("_unknown"):
-            fail(21, "Roots %s and %s differ, and recab has no record of the last copy, so it cannot tell whether root %s "
-                 "has changes that root %s lacks. If nothing in root %s matters, 'recab copy --discard-changes' "
-                 "overwrites it." % (booted, other, other, booted, other))
-        if any(c["root"] == other for c in state["changes"]):
-            fail(21, "Root %s has changes that root %s does not have, and a copy would remove them.\n'recab combine' "
-                 "keeps them; 'recab copy --discard-changes' drops them." % (other, booted))
-    state["other_bootable"] = False
-    state["unfinished"] = "copy"
-    state["next_boot_once"] = None
-    save(state)
-    say("copying %s into %s" % (booted, other))
-    if SCENARIO == "copy-failing":
-        tell({"event": "plan", "steps": COPY_STEPS})
-        tell({"event": "step", "step": "copy", "status": "running"})
-        fail(1, "copying into %s stopped at /usr/lib64/libLLVM.so.19: No space left on device (os error 28)" % other,
-             "unclassified")
-    progress("copy", COPY_STEPS)
-    made_same(state)
-    save(state)
-    print("%s is now a copy of %s." % (other, booted))
+def ident(c):
+    return ("package:" if c["kind"] in ("package", "release") else "file:") + c["name"]
 
 
-def combine_plan(state):
+def takes_given():
+    args = sys.argv[1:]
+    takes = {args[i + 2]: args[i + 1] for i, word in enumerate(args) if word == "--take"}
+    return takes
+
+
+def cannot_tell(state):
+    """Whether what the other root has of its own is one clash with the ID "root"."""
+    return bool(state.get("_unknown")) and SCENARIO in ("unknown", "damaged")
+
+
+def own_of_other(state):
+    """The other root's changes of its own. A release waiting there is none of the person's."""
+    return [c for c in state["changes"] if c["root"] == state["other"] and c["kind"] != "release"]
+
+
+def copy_plan(state):
     booted, other = state["booted"], state["other"]
+    if cannot_tell(state) or (SCENARIO == "damaged" and state["changes"]):
+        side = {"version": None, "description": "not known", "lines": []}
+        return {"schema_version": 1, "into": other, "from": booted, "items": [],
+                "clashes": [{"id": "root", "A": side, "B": side, "picked": None}]}
     mine = [c for c in state["changes"] if c["root"] == booted]
-    its = [c for c in state["changes"] if c["root"] == other]
-    both = [c["name"] for c in mine if any(o["name"] == c["name"] for o in its)]
+    its = own_of_other(state)
     items, clashes = [], []
-
-    def ident(c):
-        return ("package:" if c["kind"] in ("package", "release") else "file:") + c["name"]
-
     # A program of the other root that files changed by hand here stand in the way of.
     for name, hand in state.get("_hand", {}).items():
         o = next(o for o in its if o["name"] == name)
@@ -460,6 +424,7 @@ def combine_plan(state):
         clashes.append({"id": ident(o), "A": hand["A"], "B": hand["B"], "picked": None})
         its = [c for c in its if c["name"] != name]
         mine = [c for c in mine if c["name"] not in hand["files"]]
+    both = [c["name"] for c in mine if any(o["name"] == c["name"] for o in its)]
     for name in both:
         c = next(c for c in mine if c["name"] == name)
         o = next(o for o in its if o["name"] == name)
@@ -478,85 +443,76 @@ def combine_plan(state):
     return {"schema_version": 1, "into": other, "from": booted, "items": items, "clashes": clashes}
 
 
-def combine():
+def open_clashes(state, takes):
+    if state["unfinished"] == "copy":
+        return []
+    return [c["id"] for c in copy_plan(state)["clashes"] if c["id"] not in takes]
+
+
+def kept_changes(state, takes):
+    """What the other root still has of its own after a copy."""
+    if "root" in takes:
+        return []
+    other = state["other"]
+    return [c for c in own_of_other(state) if takes.get(ident(c), other) == other]
+
+
+def refusal_of_clashes(clashes):
+    return ("Both roots changed these, and only one of each can stay: %s\nPick a root for each with 'recab copy "
+            "--take A|B ID'." % ", ".join(clashes))
+
+
+def unreadable(state):
+    if SCENARIO == "unreadable" and state.get("_unknown"):
+        fail(21, "What root %s has of its own could not be read, so it was left as it is (Input/output error). If "
+             "nothing in it matters, 'recab copy --fresh' overwrites it." % state["other"])
+
+
+def copy():
     state = load()
     booted, other = state["booted"], state["other"]
-    args = sys.argv[1:]
-    takes = {args[i + 2]: args[i + 1] for i, word in enumerate(args) if word == "--take"}
-    unfinished = state["unfinished"] == "combine"
-    release = any(c["root"] == other and c["kind"] == "release" for c in state["changes"])
-
-    def refuse_impossible():
-        if release:
-            fail(21, "Root %s holds another release that root %s does not have. A release cannot be put back into a "
-                 "copy. Start root %s ('recab boot-other --older') and run 'recab combine' there, or drop its changes "
-                 "with 'recab copy --discard-changes' and run 'recab update' after that." % (other, booted, other))
-
-    if "--dry-run" in args:
+    takes = takes_given()
+    if "--dry-run" in sys.argv:
         _stopped.wait(0.3 * SPEED)
-        if unfinished:
-            fail(21, COMBINE_HALF % other)
-        refuse_impossible()
-        print(json.dumps(combine_plan(state)))
+        unreadable(state)
+        print(json.dumps(copy_plan(state)))
         return
     watch_stdin()
-    refusal = not_kept(state)
-    if refusal:
-        fail(21, refusal)
-    if not unfinished:
-        refuse_impossible()
-        if not any(c["root"] == booted for c in state["changes"]):
-            print(json.dumps({"schema_version": 1, "into": other, "from": booted, "changed": False,
-                              "notes": ["Root %s has no changes of its own: there is nothing to combine." % booted]}))
-            return
-        open_clashes = [c["id"] for c in combine_plan(state)["clashes"] if c["id"] not in takes]
-        if open_clashes:
-            fail(21, "Both roots changed these, and only one of each can stay: %s" % ", ".join(open_clashes))
-        state["_takes"] = takes
-    else:
-        state["_takes"] = dict(state.get("_takes", {}), **takes)
-    takes = state["_takes"]
+    unreadable(state)
+    unfinished = state["unfinished"] == "copy"
+    clashes = open_clashes(state, takes)
+    if clashes:
+        fail(21, refusal_of_clashes(clashes))
+    if unfinished:
+        takes = dict(state.get("_takes", {}), **takes)
+    kept = kept_changes(state, takes)
+    release = any(c["root"] == other and c["kind"] == "release" for c in state["changes"])
+    state["_takes"] = takes
     state["other_bootable"] = False
-    state["unfinished"] = "combine"
-    state["_unknown"] = True
-    state["relation"] = "unknown"
-    state["relation_note"] = COMBINE_HALF % other
+    state["unfinished"] = "copy"
+    state["next_boot_once"] = None
     save(state)
-    if SCENARIO == "combine-program" and takes.get("package:Podman") != booted:
-        progress("combine", COMBINE_STEPS, stop_at="programs")
+    say("copying %s into %s" % (booted, other))
+    if SCENARIO == "copy-failing":
+        tell({"event": "plan", "steps": COPY_STEPS})
+        tell({"event": "step", "step": "copy", "status": "running"})
+        fail(1, "copying into %s stopped at /usr/lib64/libLLVM.so.19: No space left on device (os error 28)" % other,
+             "unclassified")
+    steps = MERGE_STEPS if kept else COPY_STEPS
+    if SCENARIO == "copy-program" and any(c["name"] == "Podman" for c in kept):
+        progress("copy", steps, stop_at="programs")
         fail(22, "Not every program of root %s could be put back:\nPodman: recipe could not install it\nRoot %s "
-             "cannot be started yet; its changes are saved. Run 'recab combine' again to finish, or leave a program "
-             "out with 'recab combine --take %s package:NAME'." % (other, other, booted), "partial_update")
-    progress("combine", COMBINE_STEPS)
-
-    def stays(c):
-        key = ("package:" if c["kind"] == "package" else "file:") + c["name"]
-        return takes.get(key, other) == other
-
-    state["changes"] = [c for c in state["changes"] if c["root"] == other and stays(c)]
-    state.pop("_unknown")
-    state["unfinished"] = None
-    state["other_bootable"] = True
-    state["relation_note"] = None
-    state["by_hand_checked"] = True
+             "cannot be started yet; its changes are saved. Run 'recab copy' again to finish, or leave a program "
+             "out with 'recab copy --take %s package:NAME'." % (other, other, booted), "partial_update")
+    progress("copy", steps)
+    made_same(state)
+    state["changes"] = kept
     save(state)
-    print(json.dumps({"schema_version": 1, "into": other, "from": booted, "changed": True, "notes": []}))
-
-
-def copy_when():
-    state = load()
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) > 1:
-        days = int(args[2]) if args[1] == "days" else None
-        state["copy_when"] = {"mode": "days" if days else "before-change", "days": days, "due": None}
-        save(state)
-    when = state["copy_when"]
-    if JSON:
-        print(json.dumps(when))
-    elif when["mode"] == "before-change":
-        print("Next copy: right before the next change of a program")
-    else:
-        print("Next copy: %d days after the other root falls behind" % when["days"])
+    notes = []
+    if release:
+        notes.append("The release waiting in root %s was removed; 'recab update' puts it in again." % other)
+    print(json.dumps({"schema_version": 1, "from": booted, "into": other, "changed": True,
+                      "put_back": [ident(c) for c in kept], "given_up": [], "notes": notes}))
 
 
 def boot_other():
@@ -574,7 +530,7 @@ def boot_other():
              % (other, "\n  ".join(state["other_problems"])))
     if "--older" not in sys.argv and state["booted_is_default"] and state["relation"] in ("behind", "both"):
         missing = [c["name"] for c in state["changes"] if c["root"] == state["booted"]]
-        fail(21, "%s does not have: %s. 'recab copy', 'recab combine', or 'recab boot-other --older'."
+        fail(21, "%s does not have: %s. 'recab copy' or 'recab boot-other --older'."
              % (other, ", ".join(missing)))
     if SCENARIO == "menu":
         fail(20, "the firmware settings cannot be changed here. To start %s once: restart, and choose "
@@ -597,7 +553,7 @@ def keep():
         print(json.dumps({"schema_version": 1, "booted": booted, "previous": other, "made_default": made_default}))
     elif made_default:
         print("Root %s is now the boot default. Root %s is the previous system; 'recab copy' or 'recab update' will "
-              "overwrite it, unless it has changes of its own." % (booted, other))
+              "overwrite it." % (booted, other))
     else:
         print("Root %s already is the boot default." % booted)
 
@@ -616,13 +572,14 @@ def update():
                "root": other, "previous": state["booted"], "next_boot": None, "menu": None})
         return
     version, serial = ("1.1", 2) if SCENARIO == "up-to-date" else ("1.2", 3)
-    refusal = not_kept(state)
-    if refusal is None and "--discard-changes" not in sys.argv and any(c["root"] == other for c in state["changes"]):
-        refusal = ("Root %s has changes that root %s does not have, and an update would remove them.\n'recab update "
-                   "--discard-changes' drops them." % (other, state["booted"]))
-    if refusal:
-        tell({"event": "failed", "error": refusal, "class": "state_or_detection", "code": 21}, sys.stdout)
+    takes = takes_given()
+    unreadable(state)
+    clashes = open_clashes(state, takes)
+    if clashes:
+        tell({"event": "failed", "error": refusal_of_clashes(clashes), "class": "state_or_detection", "code": 21},
+             sys.stdout)
         sys.exit(21)
+    kept = kept_changes(state, takes)
     event({"event": "step", "n": 1, "of": 5, "text": "Downloading and checking release %s" % version})
     for done in (0, 400, 812):
         event({"event": "progress", "source": "recupdate", "done": done * 1024 * 1024, "total": 812 * 1024 * 1024})
@@ -636,7 +593,7 @@ def update():
     event({"event": "step", "n": 4, "of": 5, "text": "Writing %s's boot files" % other})
     event({"event": "step", "n": 5, "of": 5, "text": "Checking %s and starting it at the next boot, once" % other})
     made_same(state)
-    state["changes"] = [change(other, "LevitateOS", "updated", version, kind="release")]
+    state["changes"] = [change(other, "LevitateOS", "updated", version, kind="release")] + kept
     done = {"event": "done", "restart_needed": True, "up_to_date": False, "version": version, "serial": serial,
             "root": other, "previous": state["booted"], "next_boot": "picked", "menu": None}
     if SCENARIO == "menu":
@@ -688,7 +645,7 @@ def settings():
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     command = args[0] if args else ""
-    known = {"status": status, "changes": changes, "combine": combine, "copy": copy, "copy-when": copy_when,
+    known = {"status": status, "changes": changes, "copy": copy,
              "boot-other": boot_other, "keep": keep, "update": update, "compare": compare, "settings": settings}
     if command not in known:
         sys.stderr.write("error: the stand-in recab does not know '%s'\n" % command)

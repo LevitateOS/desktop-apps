@@ -8,16 +8,16 @@ import re
 import sys
 
 STOP = r"( --stop-on-stdin-close)"
+# A root for each clash.
+KEEP = r"( --take [AB] (root|(package|file):.+?))*"
 ALLOWED = [
     r"changes --json --machine-events" + STOP,
-    r"combine --dry-run --json",
-    r"combine( --take [AB] (package|file):.+?)* --json --machine-events" + STOP,
-    r"copy( --discard-changes)? --machine-events" + STOP,
-    r"copy-when (before-change|days 7)",
+    r"copy --dry-run --json",
+    r"copy" + KEEP + r" --json --machine-events" + STOP,
     r"boot-other( --older)?( --unchecked)? --json",
     r"boot-other --cancel --json",
     r"keep",
-    r"update( --reinstall)?( --discard-changes)? --json" + STOP,
+    r"update" + KEEP + r"( --reinstall)? --json" + STOP,
     r"compare --json --machine-events" + STOP,
     r"settings save --json",
     r"settings reset /etc/\S+",

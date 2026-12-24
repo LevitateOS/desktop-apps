@@ -54,15 +54,15 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
-    enum class View { Auto, Works, Combine, Job };
+    enum class View { Auto, Choose, Job };
     // What the comparing of files is at.
     enum class Look { Idle, Declined, Failed };
     // What the warning dialog is about.
-    enum class Warn { None, Start, Drop, Release, Setting };
+    enum class Warn { None, Start, Setting };
 
-    // A long change with the two bands and a bar: copy, combine, update.
+    // A long change with the two bands and a bar: copy, update.
     struct Job {
-        QString kind; // "copy", "combine", "update"
+        QString kind; // "copy", "update"
         QString title, body, words, step;
         int percent = -1;
         QStringList notes, output;
@@ -94,8 +94,7 @@ private:
     void listModel(HomeModel &m);
     // Why the two roots cannot be compared, without commands.
     QString whyUnknown() const;
-    void combineModel(HomeModel &m);
-    void worksModel(HomeModel &m);
+    void chooseModel(HomeModel &m);
     void jobModel(HomeModel &m);
     void notices(HomeModel &m);
     RowModel row(const Change &change);
@@ -106,11 +105,13 @@ private:
     // ---- doing
     void warn(Warn kind);
     void closeDialog();
-    void copyOver(bool discardChanges);
-    void combine();
-    void finishCombine(const QList<QPair<QString, QString>> &takes);
-    void startCombine();
-    void runUpdate(bool reinstall, bool discardChanges);
+    // The Copy button: asks recab what would happen, then copies, or asks what to keep first.
+    void startCopy();
+    // A release into the other root; the same question first where the other root may have something of its own.
+    void startUpdate(bool reinstall);
+    void planCopy(bool forUpdate, bool reinstall);
+    void runCopy(const RecabClient::Takes &takes);
+    void runUpdate(bool reinstall, const RecabClient::Takes &takes);
     void startJob(Run *run, const Job &job);
     void jobEvent(const QJsonObject &event);
     void jobDone(Run *run, bool ok);
@@ -118,8 +119,6 @@ private:
     void boot(bool older, bool unchecked);
     void restart(const QString &letter, const QString &promise);
     void keep();
-    void answerMoment();
-    bool momentOpen() const;
     // A short command: `then` is told how it ended and what it said.
     void command(Run *run, std::function<void(Run *, bool, const QString &)> then);
     void settingsRequest(const QString &title, std::function<Run *()> run);
@@ -147,12 +146,13 @@ private:
 
     View view_ = View::Auto;
     Job job_;
-    CombinePlan plan_;
+    CopyPlan plan_;
     bool planKnown_ = false;
+    bool planForUpdate_ = false, planReinstall_ = false;
+    bool releaseWaiting_ = false; // the running copy removes a release that waits in the other root
+    bool releaseRemoved_ = false; // it did: said until the next one
     QMap<QString, QString> picks_; // clash id to letter
     QSet<QString> open_;           // rows that are open
-    QString moment_;               // "now", "week", "last"
-    QString answered_;             // this boot's "when" question was answered
 
     Warn warn_ = Warn::None;
     std::function<void()> settingGo_;

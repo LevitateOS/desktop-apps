@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setApplicationName("recipe-gui");
     QApplication::setApplicationDisplayName(QObject::tr("Recipe"));
-    QApplication::setApplicationVersion("0.2");
+    QApplication::setApplicationVersion("0.3");
     QApplication::setDesktopFileName("org.levitateos.recipe");
     QApplication::setWindowIcon(QIcon::fromTheme("org.levitateos.recipe", QIcon::fromTheme("system-software-install")));
 

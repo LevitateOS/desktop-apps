@@ -8,13 +8,11 @@
        (flags written without their two leading dashes, which an XML comment
        may not hold; X is a name recab itself gave):
        recab changes (json, machine-events, stop-on-stdin-close);
-       recab combine (dry-run, json);
-       recab combine [take A|B X]... (json, machine-events, stop-on-stdin-close);
-       recab copy [discard-changes] (machine-events, stop-on-stdin-close);
-       recab copy-when before-change, and recab copy-when days 7;
+       recab copy (dry-run, json);
+       recab copy [take A|B X...] (json, machine-events, stop-on-stdin-close);
        recab boot-other [older] [unchecked] (json), and boot-other (cancel, json);
        recab keep, which makes the booted root the boot default;
-       recab update [reinstall] [discard-changes] (json, stop-on-stdin-close);
+       recab update [take A|B X...] [reinstall] (json, stop-on-stdin-close);
        recab compare (json, machine-events, stop-on-stdin-close);
        recab settings save (json), recab settings reset X, and
        recab settings restore X (yes).
@@ -35,7 +33,7 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">changes</annotate>
   </action>
   <action id="org.levitateos.recab.run">
-    <description>Copy, combine or start A and B, install a release, or save and bring back settings</description>
+    <description>Copy or start A and B, install a release, or save and bring back settings</description>
     <message>The administrator password is needed for Recab to read or change A and B</message>
     <icon_name>org.levitateos.recab</icon_name>
     <defaults>

@@ -2,8 +2,8 @@
 Type=Application
 Name=Recab
 GenericName=A and B
-Comment=See how A and B differ, copy or combine them, restart into the other one
+Comment=See how A and B differ, copy one over to the other, restart into the other one
 Exec=recab-gui
 Icon=org.levitateos.recab
 Categories=Qt;System;Settings;
-Keywords=root;system;copy;restart;boot;combine;settings;
+Keywords=root;system;copy;restart;boot;settings;

@@ -100,10 +100,6 @@ Environment:
   RECIPE_STANDIN_SPEED    time factor for an install; 0 runs it at once (default 1)
   RECIPE_STANDIN_NEWER    "name:version,...": those recipes name that version now (more updates to run)
   RECIPE_STANDIN_NOT_IN_RELEASE  "name:reason": the person's update of it is kept as it is, `not_in_release`
-  RECIPE_STANDIN_BEHIND  `both`, `unknown`, or any other value for `behind`: the other root lacks changes of the
-                          running one, so `--system install|update|remove` without `--without-copy` changes nothing
-                          and ends with `other_root_behind` (exit 21), until the stand-in recab's state
-                          (RECAB_STANDIN_STATE) says a copy finished
   RECIPE_STANDIN_RECAB_REFUSES   every system change of the other root is refused: exit 21
   RECIPE_STANDIN_STOP_AT  "name:step": stay in the middle of that step (build) forever
   --stop-on-stdin-close  a change watches standard input: closing it stops the
@@ -1452,78 +1448,6 @@ def recab_refuses():
     return bool(os.environ.get("RECIPE_STANDIN_RECAB_REFUSES"))
 
 
-def other_root_behind():
-    """RECIPE_STANDIN_BEHIND: the pause before a change of an other root that lacks changes of the running one."""
-    if not os.environ.get("RECIPE_STANDIN_BEHIND"):
-        return False
-    state = read(os.environ.get("RECAB_STANDIN_STATE") or os.devnull + "/none", None)
-    # A finished `recab copy` of the stand-in recab leaves no changes and a root that can be started.
-    return not (state and not state.get("changes") and not state.get("unfinished") and state.get("other_bootable"))
-
-
-def change_entry(root, name, action, to=None, since=None, kind="package", by_hand=False, count=1):
-    """One change entry as `recab status --json` has it."""
-    return {"root": root, "kind": kind, "name": name, "action": action, "from": since, "to": to,
-            "by_hand": by_hand, "count": count}
-
-
-def pause_for_other_root():
-    """RECIPE_STANDIN_BEHIND: `both` or `unknown`; any other value is `behind`. The facts and the message
-    as tools/recipe/src/bin/recipe/behind.rs makes them."""
-    relation = os.environ["RECIPE_STANDIN_BEHIND"]
-    relation = relation if relation in ("both", "unknown") else "behind"
-    rules = "/usr/lib/udev/rules.d/60-disk.rules"
-    note = None
-    if relation == "both":
-        missing = [change_entry("A", "Mesa", "updated", "26.3.2", "26.2"),
-                   change_entry("A", "Helix", "updated", "25.07", "25.01"),
-                   change_entry("A", "Podman", "installed", "5.7")]
-        only_other = [change_entry("B", "Mesa", "updated", "26.3.1", "26.2"),
-                      change_entry("B", "Helix", "removed"),
-                      change_entry("B", "KDE Connect", "removed"),
-                      change_entry("B", rules, "changed", kind="file", by_hand=True)]
-    elif relation == "unknown":
-        missing = [change_entry("A", "Mesa", "updated", "26.3.2", "26.2")]
-        only_other = []
-        note = ("There is no record of the last copy, so which root made which change cannot be told. "
-                "'sudo recab copy --discard-changes' makes one.")
-    else:
-        missing = [change_entry("A", "base", "updated", "1.2", "1.1", kind="release", count=40),
-                   change_entry("A", "gimp", "updated", "3.0.4", "3.0.2"),
-                   change_entry("A", "vlc", "removed"),
-                   change_entry("A", rules, "changed", kind="file", by_hand=True),
-                   change_entry("A", "/usr/local", "added", kind="files", by_hand=True, count=340)]
-        missing += [change_entry("A", "pkg%02d" % number, "installed", "1.0") for number in range(1, 8)]
-        only_other = []
-    checked = relation != "unknown"
-    text = ["Roots A and B each have changes the other lacks." if relation == "both"
-            else "Root B does not have everything the running root A has."]
-    for label, entries in (("Not in B", missing), ("Only in B", only_other)):
-        if entries:
-            text.append("  %s: %s" % (label, "; ".join(each["name"] for each in entries)))
-    if not checked:
-        text.append("  Files changed by hand were not checked; 'sudo recab changes' looks at them.")
-    if note:
-        text.append("  " + note)
-    text.append("If you change B now and start it, you will not have these there.")
-    if relation == "behind":
-        text.append("  Copy A to B first:   sudo recab copy   (B's old system is then gone)")
-    elif relation == "both":
-        text.append("  Bring both together: sudo recab combine")
-    else:
-        text.append("  Look first:          sudo recab changes")
-        text.append("  Copy A to B anyway:  sudo recab copy --discard-changes   (what only B has is lost)")
-    text.append("  Go on as it is:      sudo recipe --system install example --without-copy")
-    message = "\n".join(text)
-    facts = {"other_root": "B", "running_root": "A", "relation": relation, "by_hand_checked": checked,
-             "missing": missing, "only_other": only_other,
-             "copy": "recab copy" if relation == "behind" else None,
-             "combine": "recab combine" if relation == "both" else None, "go_on": "--without-copy"}
-    emit(event="failed", code=21, kind="other_root_behind", message=message, other_root_behind=facts,
-         **{"class": "other_root_behind"})
-    sys.exit(21)
-
-
 PAST = {"install": "installed", "update": "updated", "remove": "removed"}
 
 
@@ -1836,8 +1760,6 @@ def main(args):
         print(json.dumps({"schema_version": 1, "history": read_history(system_history_path())}))
         return
     if system and command in ("install", "update", "remove") and len(words) >= 2:
-        if AB and "--without-copy" not in args and other_root_behind():
-            pause_for_other_root()
         (one_root_change if not AB else system_change)(command, words[1:])
         return
     if system and AB and command == "state" and len(words) == 2:

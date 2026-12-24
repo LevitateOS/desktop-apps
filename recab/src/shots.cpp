@@ -107,7 +107,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
         QString read = window.shownPage() == window.homePage() ? window.homePage()->pageText() : QString();
         if (window.dialog()->isVisible())
             read += window.dialog()->pageText();
-        for (const char *command : {"'recab", "`recab", "recab combine", "recab copy", "recab status", "--"})
+        for (const char *command : {"'recab", "`recab", "recab copy", "recab status", "--"})
             expect(QStringLiteral("%1 names no command (%2)").arg(name, QLatin1String(command)), !read.contains(QLatin1String(command)));
         for (QAbstractButton *button : window.findChildren<QAbstractButton *>())
             if (button->isVisible() && button->isEnabled())
@@ -202,14 +202,12 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("changed", "B has 3 changes to try");
     says("changed", "Only in B");
     save("changed");
-    home("Undo the changes...");
+    // Changes of its own in B, none that clash: one press, and they are kept.
+    home("Copy A to B");
     idle();
-    says("undo", "B loses its own changes");
-    save("drop");
-    key(window.dialog(), Qt::Key_Escape);
-    settle(200);
-    expect("Escape closes the warning and nothing is changed",
-           !window.dialog()->isVisible() && standIn()["changes"].toArray().size() == 3);
+    expect("the copy keeps B's changes: " + standIn()["relation"].toString(), standIn()["changes"].toArray().size() == 3);
+    says("copied, kept", "B has 3 changes to try");
+    save("copied-kept");
 
     scene("byhand");
     says("byhand", "changed by hand");
@@ -258,28 +256,15 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     uncompared();
     says("password no longer kept", "Changes made by hand were not looked for yet");
 
-    // ---- B started for the first time.
-    scene("works");
-    says("works", "B started");
-    says("works", "When should A become the same as B?");
-    save("works");
-    // A closed password dialog keeps nothing, so the question stays.
-    qputenv("RECAB_STANDIN_CANCEL", "1");
-    home("OK");
-    idle();
-    says("works declined", "When should A become the same as B?");
-    qunsetenv("RECAB_STANDIN_CANCEL");
-    home("OK");
-    idle();
-    expect("OK keeps the suggested moment: " + standIn()["copy_when"].toObject()["mode"].toString(),
-           standIn()["copy_when"].toObject()["mode"].toString() == "before-change");
-
+    // ---- The older one is the other: nothing of its own, so one press copies.
     scene("waiting");
     says("waiting", "A is older than B");
     save("waiting");
-    home("Choose another moment...");
-    says("choose again", "When should A become the same as B?");
-    key(window.homePage(), Qt::Key_Escape);
+    home("Copy B to A");
+    idle();
+    expect("the copy ran without a question: " + standIn()["relation"].toString(), standIn()["relation"].toString() == "same");
+    says("copied", "A and B are the same");
+    save("copied");
 
     // ---- The warning before the older one is started, while it is being looked at.
     scene("warn", "changes");
@@ -298,70 +283,78 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     idle();
     expect("starting the older one picks it once", standIn()["next_boot_once"].toString() == "A");
 
-    // ---- Each has changes of its own.
+    // ---- Each has changes of its own, two of them clash.
     scene("fork");
     says("fork", "A and B each have changes the other does not");
     save("fork");
-    home("Combine them...");
+    home("Copy B to A");
     idle();
-    says("combine", "Combine into A");
-    says("combine", "Keep one:");
-    save("combine");
+    says("clashes", "B and A changed the same thing");
+    says("clashes", "Keep one:");
+    save("copy-clash");
     home("Compare");
     says("compare", "mq-deadline");
-    save("combine-compare");
-    qputenv("RECAB_STANDIN_HOLD", "combine");
-    home("Combine into A");
-    settle(600);
-    says("combining", "Combining into A");
-    save("combining");
+    save("copy-clash-compare");
+    home("Cancel");
+    idle();
+    expect("Cancel writes nothing", standIn()["changes"].toArray().size() == 6);
+    home("Copy B to A");
+    idle();
+    qputenv("RECAB_STANDIN_HOLD", "copy");
+    home("Copy B to A");
+    settle(800);
+    says("copying around them", "Copying B to A");
+    save("copying-merge");
     release();
-    says("combined", "A has");
+    says("merged", "A has");
 
-    // ---- What combining cannot do, and what is left to finish.
     // ---- A program clashes with files changed by hand: long words for each side.
-    scene("combine-hand");
-    home("Combine them...");
+    scene("copy-hand");
+    home("Copy B to A");
     idle();
     says("files by hand in a program", "0.1, with /");
-    save("combine-hand");
+    save("copy-hand");
     home("Compare");
     home("Compare"); // the second program's, with the long path
     says("files by hand in a program, compared", "my_very_own_dark_theme");
-    save("combine-hand-compare");
+    save("copy-hand-compare");
 
-    scene("combine-release");
-    says("another release", "To combine them, start A and combine there.");
-    expect("combining is not offered across releases", !window.homePage()->button("Combine them..."));
+    // ---- A release waits in A: copying removes it, and says so.
+    scene("fork-release");
+    says("another release", "removes that release");
     save("fork-release");
     home("Start A...");
     idle();
-    expect("nor before the start", !window.dialog()->button("Combine them first..."));
     save("warn-release");
     dialog("Cancel");
-    scene("combine-program");
-    home("Combine them...");
+    home("Copy B to A");
     idle();
-    home("Combine into A");
+    says("release removed", "The release that was waiting in A was removed");
+    save("release-removed");
+
+    // ---- A program that cannot be put back, and a copy that was cut off.
+    scene("copy-program");
+    home("Copy B to A");
+    idle();
+    home("Copy B to A");
     idle();
     says("a program that cannot be put back", "Podman could not be put back into A");
-    save("combine-program");
+    save("copy-program");
     click(window.outputPage()->button("Leave out Podman"), "Leave out Podman");
     idle();
-    expect("leaving the program out finishes the combine: " + standIn()["relation"].toString(),
+    expect("leaving the program out finishes the copy: " + standIn()["relation"].toString(),
            standIn()["other_bootable"].toBool() && standIn()["relation"].toString() != "unknown");
-    scene("combine-unfinished");
-    says("unfinished", "Combining into B did not finish");
-    says("unfinished", "The changes of B are saved");
-    save("combine-unfinished");
-    home("Finish combining");
+    scene("copy-unfinished");
+    says("unfinished", "B is not finished");
+    save("copy-unfinished");
+    home("Copy A to B");
     idle();
     expect("finishing it makes B startable", standIn()["other_bootable"].toBool());
 
-    // ---- Copying.
+    // ---- A copy that is stopped, and one that fails.
     scene("waiting");
     qputenv("RECAB_STANDIN_HOLD", "copy");
-    home("Copy B to A now");
+    home("Copy B to A");
     settle(800);
     says("copying", "Copying B to A");
     says("copying", "Step 2 of 3: Copy the booted root");
@@ -372,9 +365,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     save("stopped");
 
     scene("copy-failing");
-    home("Undo the changes...");
-    idle();
-    dialog("Copy A over B");
+    home("Copy A to B");
     idle();
     says("a failing copy", "No space left on device");
     QApplication::clipboard()->clear();
@@ -388,7 +379,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     save("held");
     home("Keep B");
     idle();
-    says("kept", "B started");
+    says("kept", "A is older than B");
     expect("Keep makes B the default", standIn()["boot_default"].toString() == "B");
 
     // ---- Restart into B: the screen says it, and the restart is asked for.
@@ -466,18 +457,19 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     scene("unknown");
     says("unknown", "cannot tell how A and B compare");
     says("unknown, its reason", "no record of the last copy");
-    says("unknown, look first", "look first at what only B has");
     save("unknown");
-    home("Copy A over B...");
+    home("Copy A to B");
     idle();
-    says("unknown, the warning", "B loses its own changes");
-    save("unknown-drop");
-    dialog("Cancel");
+    says("unknown, the question", "Overwrite B?");
+    says("unknown, the question", "cannot tell what B has of its own");
+    save("unknown-copy");
+    home("Overwrite B");
+    idle();
+    expect("B is copied over once the person says so", standIn()["relation"].toString() == "same");
 
     // ---- B cannot be mounted: nothing of it can be listed, and it can still be copied over.
     scene("unreadable");
     says("unreadable", "What root B holds could not be read.");
-    says("unreadable", "recab cannot list it");
     save("unreadable");
     home("Start B...");
     idle();
@@ -485,25 +477,19 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("unreadable, before the start", "The list is not complete.");
     save("unreadable-start");
     dialog("Cancel");
-    home("Copy A over B...");
+    home("Copy A to B");
     idle();
-    says("unreadable, before the copy", "Root B could not be mounted");
-    says("unreadable, before the copy", "recab cannot list it");
-    says("unreadable, before the copy", "The list is not complete.");
-    save("unreadable-drop");
-    dialog("Copy A over B");
-    idle();
-    expect("B is copied over although it could not be read", standIn()["relation"].toString() == "same");
+    says("unreadable, before the copy", "What root B has of its own could not be read");
+    save("unreadable-copy");
+    expect("nothing was written", standIn()["relation"].toString() == "unknown");
 
     // ---- B can be mounted but not read through.
     scene("damaged");
-    home("Undo the changes...");
+    home("Copy A to B");
     idle();
-    says("damaged", "recab could not compare the files.");
-    says("damaged", "there may be more that recab could not list");
-    says("damaged", "The list is not complete.");
-    save("damaged-drop");
-    dialog("Copy A over B");
+    says("damaged", "Overwrite B?");
+    save("damaged-copy");
+    home("Overwrite B");
     idle();
     expect("a damaged B can be copied over", standIn()["relation"].toString() == "same");
     scene("fstab");

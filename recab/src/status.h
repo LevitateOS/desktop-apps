@@ -1,6 +1,6 @@
 // What recab says as JSON, as structs: `status --json` (schema 13) with how the
 // two roots relate and what differs, the answer of `changes --json`, the plan of
-// `combine --dry-run --json` and the settings of `compare --json`.
+// `copy --dry-run --json` and the settings of `compare --json`.
 #pragma once
 
 #include <QJsonObject>
@@ -40,12 +40,8 @@ struct Status {
     // words; they can name commands. May be empty.
     QString relationNote;
     QList<Change> changes;
-    QString unfinished; // into the other root: "copy", "combine", "recipe" or empty
+    QString unfinished; // into the other root: "copy", "recipe" or empty
     bool byHandChecked = false; // false: files were not compared since the last write
-    // When the other root is made the same as the booted one.
-    QString copyMode = QStringLiteral("before-change"); // or "days"
-    int copyDays = 0;
-    QString copyDue; // RFC 3339; may be empty
 
     // The settings in /etc: "shared", "temporary", "locked", or empty when the
     // boot did not say. The reason (locked) or notes (temporary).
@@ -86,8 +82,8 @@ struct Status {
     QStringList otherProblems, otherNotes;
 
     bool notDefault() const { return bootedIsDefault.has_value() && !*bootedIsDefault; }
-    // Copy, update and Recipe's system changes wait for `recab keep`.
-    bool waitsForKeep() const { return notDefault() && otherBootable; }
+    // A copy that was cut off: running it again finishes it.
+    bool copyUnfinished() const { return !unfinished.isEmpty() && unfinished != QLatin1String("recipe"); }
     bool otherUnhealthy() const { return otherHealthy.has_value() && !*otherHealthy; }
     bool requested(const QString &line) const { return requests.contains(line); }
     // The changes root `letter` has and the other root does not.
@@ -96,24 +92,27 @@ struct Status {
     static Status fromJson(const QJsonObject &object, QString *error);
 };
 
-// One side of a clash in the plan of `combine --dry-run`.
+// One side of a clash in the plan of `copy --dry-run`.
 struct ClashSide {
     QString words;     // a version or a short description
     QStringList lines; // the differing lines of a small text file
 };
 
-// One line of the combine plan.
-struct CombineItem {
+// One line of the copy plan.
+struct CopyItem {
     Change change;
     QString fate; // "copied", "put_back", "same", "clash"
-    QString id;   // "package:NAME" or "file:PATH"
+    QString id;   // "package:NAME", "file:PATH" or "root"
     ClashSide a, b;
 };
 
-struct CombinePlan {
+struct CopyPlan {
     QString into, from;
-    QList<CombineItem> items;
-    static CombinePlan fromJson(const QJsonObject &object, QString *error);
+    QList<CopyItem> items; // the clash "root" (recab cannot tell) has no change
+    QStringList clashes() const;
+    // recab cannot tell what the other root has of its own.
+    bool cannotTell() const { return clashes().contains(QStringLiteral("root")); }
+    static CopyPlan fromJson(const QJsonObject &object, QString *error);
 };
 
 // A setting of this computer that hides a file a release ships (`compare

@@ -7,7 +7,7 @@ This repository contains the desktop applications and shared components used by 
 | Directory | Program | Purpose |
 |---|---|---|
 | [`recipe/`](recipe/) | `recipe-gui` | Browse software and recipes, inspect what software may use, and install, update, or remove software. |
-| [`recab/`](recab/) | `recab-gui` | Show how the two systems, A and B, differ; copy or combine them, restart into the other one, install a release, and save or bring back the settings they share. |
+| [`recab/`](recab/) | `recab-gui` | Show how the two systems, A and B, differ; copy one over to the other, restart into it, install a release, and save or bring back the settings they share. |
 | [`updater/`](updater/) | `updater-gui` | Mutable installs only: show the installed release, check for updates, install one into the one root and ask for a restart. |
 | [`disk/`](disk/) | `disk-gui` | Inspect disk usage, browse files and known leftovers, and, on an A/B computer, compare the two roots. |
 

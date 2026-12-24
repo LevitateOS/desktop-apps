@@ -56,15 +56,9 @@ struct NoticeModel {
     QList<Act> actions;
 };
 
-struct PlanModel {
-    QString name, words;
-    bool on = false;
-    std::function<void()> pick;
-};
-
 struct HomeModel {
     // What the panel holds under the bands.
-    enum Panel { List, Empty, Works, Copy };
+    enum Panel { List, Empty, Copy };
     QString title, body;
     BandsModel bands;
     Panel panel = List;
@@ -73,8 +67,6 @@ struct HomeModel {
     // The row under the list while files are compared.
     bool looking = false;
     QString emptyTitle, emptyWords;
-    QString worksTitle;
-    QList<PlanModel> plans;
     QString copyWords, copyStep;
     int percent = -1;
     QStringList copyNotes;

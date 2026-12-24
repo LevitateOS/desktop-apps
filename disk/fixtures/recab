@@ -191,7 +191,6 @@ def status():
         "by_hand_checked": False,
         "relation_note": None,
         "unfinished": None,
-        "copy_when": {"mode": "before-change", "days": None, "due": None},
         "other_holds": "copy",
         "other_serial": None,
         "other_recorded": "2026-12-20T14:05:00Z",

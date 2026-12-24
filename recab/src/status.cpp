@@ -93,12 +93,6 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
     s.unfinished = object["unfinished"].toString();
     s.changes = Change::list(object["changes"]);
     s.byHandChecked = object["by_hand_checked"].toBool();
-    const QJsonObject when = object["copy_when"].toObject();
-    if (!when["mode"].toString().isEmpty())
-        s.copyMode = when["mode"].toString();
-    s.copyDays = when["days"].toInt();
-    s.copyDue = when["due"].toString();
-
     s.settings = object["settings"].toString();
     s.settingsReason = object["settings_reason"].toString();
     const QJsonObject aside = object["settings_set_aside"].toObject();
@@ -135,13 +129,22 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
     return s;
 }
 
-CombinePlan CombinePlan::fromJson(const QJsonObject &object, QString *error)
+QStringList CopyPlan::clashes() const
 {
-    CombinePlan plan;
+    QStringList ids;
+    for (const CopyItem &item : items)
+        if (item.fate == QLatin1String("clash"))
+            ids << item.id;
+    return ids;
+}
+
+CopyPlan CopyPlan::fromJson(const QJsonObject &object, QString *error)
+{
+    CopyPlan plan;
     plan.into = object["into"].toString();
     plan.from = object["from"].toString();
     if (plan.into.isEmpty() || plan.from.isEmpty() || !object["items"].isArray()) {
-        *error = QObject::tr("recab did not say what combining would do. Update the system, then open Recab again.");
+        *error = QObject::tr("recab did not say what copying would do. Update the system, then open Recab again.");
         return plan;
     }
     QHash<QString, QJsonObject> clashes;
@@ -150,7 +153,7 @@ CombinePlan CombinePlan::fromJson(const QJsonObject &object, QString *error)
     QStringList listed;
     for (const QJsonValue &value : object["items"].toArray()) {
         const QJsonObject item = value.toObject();
-        CombineItem one;
+        CopyItem one;
         one.change = Change::fromJson(item);
         one.fate = item["fate"].toString();
         one.id = item["id"].toString();
@@ -165,6 +168,9 @@ CombinePlan CombinePlan::fromJson(const QJsonObject &object, QString *error)
         }
         plan.items << one;
     }
+    // The clash "root" is about no one change: it is only in the list of clashes.
+    if (clashes.contains(QStringLiteral("root")) && !listed.contains(QStringLiteral("root")))
+        plan.items << CopyItem{Change(), QStringLiteral("clash"), QStringLiteral("root"), {}, {}};
     return plan;
 }
 

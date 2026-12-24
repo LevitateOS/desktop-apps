@@ -1,5 +1,5 @@
-// The warning before something is lost: starting an older root, or writing over
-// a root that has changes of its own. Also asks before a setting is taken back.
+// The warning before an older root is started. Also asks before a setting is
+// taken back.
 // The buttons that go on stay off until the list is complete; Cancel always works.
 #pragma once
 
@@ -15,7 +15,6 @@ struct WarnModel {
     QString problem;                        // they could not be: said, with `again`
     std::function<void()> again;
     bool partial = false;                   // recab looked and could not list everything
-    bool cancelSuggested = false;           // every other button loses something
     QList<Act> actions;                     // after Cancel; the last one is the suggested one
 };
 
