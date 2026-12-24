@@ -163,6 +163,25 @@ command's answer lists packages it wrote, whether or not it ended well. A progra
 recipe this system cannot run is left out by name too. No `--keep`/`--no-keep` is sent, so each program keeps the choice Recipe
 remembers for it.
 
+**The other root lacks changes of the running one** (A/B). When nothing copies it by itself,
+Recipe changes nothing and ends a system install, update or removal with the class
+`other_root_behind`. The page that ran it says so from the facts of that failure: what is not in the
+other root and what only it has (versions, "removed in B", files changed by hand; ten entries, then
+how many more), and whether files changed by hand were not checked. The buttons follow the facts:
+
+- `copy` set (the other root is only behind): **Copy first** runs
+  `recab copy --machine-events --stop-on-stdin-close` through the root helper (`RECIPE_GUI_RECAB`
+  names another `recab`), showing its words and a Stop, then repeats the change. A copy that fails,
+  is refused or is stopped starts no change.
+- `combine` set (both have changes): **Open Recab** starts the Recab app (`LEVITATE_APP_SYSTEM` names
+  another program), where the person brings both together and answers its questions.
+- neither (recab cannot tell, or the other root has another release): Recipe's own ways on, from its
+  `message`, with recab's note when it cannot tell.
+
+**Go on without the copy** and **Back** are always there. "Go on" adds `--without-copy` to that one
+run; a later "Try again" asks again. For "Update all" the pause comes before the run for everyone,
+the first one, so the buttons start the whole update again.
+
 A recipe that this system cannot run is not offered: one line says why. The cause is
 `ABOUT.libc` (this system's C library cannot run it) or `ABOUT.systems` (it is made
 for other systems, Steam on AcornOS for example); `recipe list --json` carries `host_libc`
@@ -469,7 +488,10 @@ sentences, the failed-caches page), "Update all" (`p14` and `p15`: what it leave
 does not know, one run for everyone and then one for the person, one failing program not stopping
 the others, the result naming each), Update all on an A/B computer (`p16`) with what was done for
 everyone and the root it went into (`p17`), a stopped Update all (`p18`), a password turned down (`p19`),
-refused system reads (`p20`) and a system the recipes are not made for.
+refused system reads (`p20`) and a system the recipes are not made for. The pause about the other
+root (`p21` to `p25`, `RECIPE_STANDIN_BEHIND` and the stand-in of `../recab/fixtures`): one install
+and "Update all" with both buttons, a copy that recab refuses, and the pages for `both` and
+`unknown`.
 
 `--shots FOLDER --try NAME` runs against the real `recipe` instead: it shows the
 recipe, installs it into a test store, pictures each point and removes it again

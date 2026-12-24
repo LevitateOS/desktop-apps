@@ -30,6 +30,9 @@
 #include <QToolButton>
 #include <QUrl>
 
+#include <memory>
+#include <utility>
+
 Window::Window(QWidget *parent)
     : QMainWindow(parent)
 {
@@ -94,6 +97,18 @@ Window::Window(QWidget *parent)
         showBrowse();
     });
     connect(change_, &ChangePage::back, this, [this] { leaveChange(); });
+    connect(change_, &ChangePage::copyFirst, this, &Window::copyThenRepeat);
+    connect(change_, &ChangePage::openRecab, this, [this] { frame_->startApp(Frame::Recab); });
+    connect(change_, &ChangePage::goOn, this, [this] {
+        if (const auto repeat = repeat_)
+            repeat(true);
+    });
+    connect(runPage_, &RunPage::copyFirst, this, &Window::copyThenRepeat);
+    connect(runPage_, &RunPage::openRecab, this, [this] { frame_->startApp(Frame::Recab); });
+    connect(runPage_, &RunPage::goOn, this, [this] {
+        if (const auto repeat = repeat_)
+            repeat(true);
+    });
     connect(change_, &ChangePage::retry, this, [this] {
         if (remake_)
             change(changeWords_, remake_);
@@ -117,9 +132,10 @@ Window::Window(QWidget *parent)
     connect(recipe_, &RecipePage::remove, this, &Window::askRemove);
     connect(recipe_, &RecipePage::open, this, &Window::open);
     connect(recipe_, &RecipePage::readRecipe, this, &Window::viewSource);
-    connect(recipe_, &RecipePage::runStep, this, &Window::runStep);
+    connect(recipe_, &RecipePage::runStep, this,
+            [this](const QString &name, Place place, const QString &step) { runStep(name, place, step); });
     connect(recipe_, &RecipePage::cleanup, this, &Window::cleanupNow);
-    connect(recipe_, &RecipePage::removeProgramOnly, this, &Window::removeOnlyProgram);
+    connect(recipe_, &RecipePage::removeProgramOnly, this, [this](const QString &name, Place place) { removeOnlyProgram(name, place); });
     connect(recipe_, &RecipePage::keepChanged, this, [this](const QString &name, bool keep) { keepChoice_.insert(name, keep); });
     connect(recipe_, &RecipePage::checkUpstream, this, &Window::checkUpstream);
     connect(installed_, &InstalledPage::checkUpstream, this, [this] { checkUpstream({}); });
@@ -160,7 +176,8 @@ Window::Window(QWidget *parent)
     connect(storage_, &StoragePage::openInstalled, this, [this] { showInstalled(installedChoice_, installedPlace_); });
     connect(installed_, &InstalledPage::remove, this, &Window::askRemove);
     connect(installed_, &InstalledPage::update, this, &Window::updateFromRow);
-    connect(installed_, &InstalledPage::updateAll, this, &Window::updateAll);
+    connect(installed_, &InstalledPage::updateAll, this,
+            [this](const QStringList &forEveryone, const QStringList &forMe) { updateAll(forEveryone, forMe); });
     connect(installed_, &InstalledPage::selected, this, [this](const QString &name, Place place) {
         installedChoice_ = name;
         installedPlace_ = int(place);
@@ -344,7 +361,7 @@ void Window::updateFromRow(const QString &name, Place place)
 }
 
 // Install and Update start at once: the program's page says what will happen before the button.
-void Window::startInstall(const QString &name, Place place)
+void Window::startInstall(const QString &name, Place place, bool withoutCopy)
 {
     if (run_ || changeRun_) {
         frame_->flash(tr("One thing at a time: wait for the running one, or stop it."));
@@ -366,7 +383,9 @@ void Window::startInstall(const QString &name, Place place)
     runDone_.clear();
     stepAgain_ = nullptr;
     allUpdate_ = false;
-    run_ = installed ? client_.update(named, place, keepFor(name)) : client_.install(named, place, keepFor(name));
+    repeat_ = [this, name, place](bool without) { startInstall(name, place, without); };
+    run_ = installed ? client_.update(named, place, keepFor(name), withoutCopy)
+                     : client_.install(named, place, keepFor(name), withoutCopy);
     // "For everyone" is a system change on both kinds of computer: written into the other root (A/B) or
     // the running root after the recipe has run, then the root's caches are rebuilt. The recipe's own
     // `done` is not the end of that run, the command's exit is.
@@ -388,7 +407,7 @@ Keep Window::keepFor(const QString &name) const
 // "Update all": one run for everyone, then one for the person, both on the update-all run page.
 // The run for everyone comes first: if its password is turned down, the person's own never starts.
 // No `--keep`/`--no-keep`: each program keeps the choice Recipe remembers for it.
-void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
+void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe, bool withoutCopy)
 {
     if (run_ || changeRun_) {
         frame_->flash(tr("One thing at a time: wait for the running one, or stop it."));
@@ -414,6 +433,7 @@ void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
     runDone_.clear();
     stepAgain_ = nullptr;
     runUpdate_ = true;
+    repeat_ = [this, forEveryone, forMe](bool without) { updateAll(forEveryone, forMe, without); };
     runPage_->beginAll(catalog_, forEveryone, forMe);
     stack_->setCurrentWidget(runPage_);
     if (forEveryone.isEmpty()) {
@@ -422,7 +442,7 @@ void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
         runPage_->followPhase(run_, Place::Me, false);
     } else {
         runPlace_ = Place::Computer;
-        run_ = client_.updateAll(named(forEveryone), Place::Computer);
+        run_ = client_.updateAll(named(forEveryone), Place::Computer, withoutCopy);
         runPage_->followPhase(run_, Place::Computer, !client_.places().one);
     }
     run_->start();
@@ -460,7 +480,7 @@ void Window::updateAllEnded(bool failed)
 }
 
 // One single step of one program ("One step at a time"): it has the run page, with its own title.
-void Window::runStep(const QString &name, Place place, const QString &step)
+void Window::runStep(const QString &name, Place place, const QString &step, bool withoutCopy)
 {
     if (run_ || changeRun_) {
         frame_->flash(tr("One thing at a time: wait for the running one, or stop it."));
@@ -479,6 +499,7 @@ void Window::runStep(const QString &name, Place place, const QString &step)
     runStepName_ = step;
     allUpdate_ = false;
     stepAgain_ = [this, name, place, step] { runStep(name, place, step); };
+    repeat_ = [this, name, place, step](bool without) { runStep(name, place, step, without); };
     QString doing, done;
     if (step == QLatin1String("download")) {
         run_ = client_.download(named, place);
@@ -489,7 +510,7 @@ void Window::runStep(const QString &name, Place place, const QString &step)
         doing = tr("Building %1").arg(shown);
         done = tr("Built %1").arg(shown);
     } else {
-        run_ = client_.install(named, place, keepFor(name));
+        run_ = client_.install(named, place, keepFor(name), withoutCopy);
         doing = tr("Installing %1").arg(shown);
         done = tr("Installed %1").arg(shown);
     }
@@ -736,11 +757,15 @@ ChangePage::Words Window::removeWords(const QString &name, Place place) const
     return words;
 }
 
-void Window::removeOnlyProgram(const QString &name, Place place)
+void Window::removeOnlyProgram(const QString &name, Place place, bool withoutCopy)
 {
+    if (!run_ && !changeRun_)
+        repeat_ = [this, name, place](bool without) { removeOnlyProgram(name, place, without); };
     ChangePage::Words words = removeWords(name, place);
     words.subtitle = tr("Only the program is removed. Its downloads and build material stay: Storage lists them.");
-    change(words, [this, name, place] { return client_.remove(name, place, true); });
+    // The consent is for this one run: "Try again" asks again.
+    auto once = std::make_shared<bool>(withoutCopy);
+    change(words, [this, name, place, once] { return client_.remove(name, place, true, std::exchange(*once, false)); });
 }
 
 void Window::cleanupNow(const QString &name, Place place, Cleanup what)
@@ -845,9 +870,34 @@ void Window::checkUpstream(const QStringList &names)
     (*next)(0);
 }
 
-void Window::removeNow(const QString &name, Place place)
+void Window::removeNow(const QString &name, Place place, bool withoutCopy)
 {
-    change(removeWords(name, place), [this, name, place] { return client_.remove(name, place); });
+    // Not while something else runs: `change` refuses then, and that run's own change stays the one to repeat.
+    if (!run_ && !changeRun_)
+        repeat_ = [this, name, place](bool without) { removeNow(name, place, without); };
+    auto once = std::make_shared<bool>(withoutCopy); // as in removeOnlyProgram
+    change(removeWords(name, place),
+           [this, name, place, once] { return client_.remove(name, place, false, std::exchange(*once, false)); });
+}
+
+// The copy is a change like the others (its page shows what recab says, with Stop and "Try again");
+// only when it worked does the paused change start.
+void Window::copyThenRepeat(const QJsonObject &facts)
+{
+    const auto repeat = repeat_;
+    if (!repeat)
+        return;
+    const QString other = facts["other_root"].toString(), running = facts["running_root"].toString();
+    ChangePage::Words words;
+    words.title = tr("Copying %1 to %2").arg(running, other);
+    words.subtitle = tr("What %1 holds now is replaced. Your change starts when the copy is done.").arg(other);
+    words.doing = tr("recab copy is writing %1…").arg(other);
+    words.stopNote = tr("Stopping leaves %1 unfinished, and your change is not started.").arg(other);
+    words.failed = tr("The copy did not finish");
+    words.left = tr("Your change was not started.");
+    words.done = tr("The copy is done. Your change was not started.");
+    words.then = [repeat] { repeat(false); };
+    change(words, [this] { return client_.copyOtherRoot(); });
 }
 
 // A short change has its own page: what it does, Stop, what the command printed, and when it did
@@ -872,13 +922,13 @@ void Window::change(const ChangePage::Words &words, std::function<Run *()> make)
     connect(run, &Run::finished, this, [this, run](bool ok) {
         if (run != changeRun_)
             return;
-        changeEnded(ok);
+        changeEnded(ok, run);
         run->deleteLater();
     });
     run->start();
 }
 
-void Window::changeEnded(bool ok)
+void Window::changeEnded(bool ok, const Run *run)
 {
     changeRun_ = nullptr;
     buildingWords_.clear();
@@ -891,6 +941,12 @@ void Window::changeEnded(bool ok)
     const bool onThePage = stack_->currentWidget() == change_;
     if (!ok)
         addedWhere_.clear();
+    // Stop pressed too late to stop the copy still means: do not start the change.
+    if (ok && changeWords_.then && !run->stopping()) {
+        const auto then = changeWords_.then;
+        then();
+        return;
+    }
     if (ok) {
         frame_->flash(changeWords_.done);
         // Back where the person was, drawn from what was read after the change.
@@ -921,7 +977,9 @@ void Window::changeEnded(bool ok)
     // It did not finish: the page stays with what went wrong, and the read still happens so that
     // the other pages are true. Someone elsewhere is told in the status line.
     if (!onThePage)
-        frame_->flash(tr("%1. Its page is in the Recipe window.").arg(changeWords_.failed));
+        frame_->flash(run->failure()["class"] == QLatin1String("other_root_behind")
+                          ? tr("Nothing was changed. The page in the Recipe window asks how to go on.")
+                          : tr("%1. Its page is in the Recipe window.").arg(changeWords_.failed));
     reload(nullptr);
 }
 

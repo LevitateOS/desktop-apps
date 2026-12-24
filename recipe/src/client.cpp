@@ -13,6 +13,7 @@
 RecipeClient::RecipeClient(QObject *parent)
     : QObject(parent)
     , program_(toolPath("RECIPE_GUI_RECIPE", {"/usr/bin/recipe", "/usr/local/bin/recipe"}))
+    , recab_(toolPath("RECIPE_GUI_RECAB", {"/usr/bin/recab", "/usr/local/bin/recab"}))
     , rootHelper_(toolPath("RECIPE_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , recipesPath_(qEnvironmentVariable("RECIPE_GUI_RECIPES_PATH"))
     , packageRoot_(qEnvironmentVariable("RECIPE_GUI_PACKAGE_ROOT"))
@@ -537,28 +538,44 @@ Run *RecipeClient::build(const QString &name, Place place, Keep keep)
     return step("build", name, place, keepArguments(keep));
 }
 
-Run *RecipeClient::install(const QString &name, Place place, Keep keep)
+QStringList RecipeClient::consent(Place place, bool withoutCopy) const
 {
-    return step("install", name, place, keepArguments(keep));
+    return withoutCopy && !lead(place).isEmpty() ? QStringList{"--without-copy"} : QStringList();
 }
 
-Run *RecipeClient::update(const QString &name, Place place, Keep keep)
+Run *RecipeClient::install(const QString &name, Place place, Keep keep, bool withoutCopy)
 {
-    return step("update", name, place, keepArguments(keep));
+    return step("install", name, place, keepArguments(keep) + consent(place, withoutCopy));
+}
+
+Run *RecipeClient::update(const QString &name, Place place, Keep keep, bool withoutCopy)
+{
+    return step("update", name, place, keepArguments(keep) + consent(place, withoutCopy));
+}
+
+// The same words as recab's own app sends (../recab/src/client.cpp, copyArguments).
+Run *RecipeClient::copyOtherRoot()
+{
+    const QStringList arguments{"copy", "--machine-events", "--stop-on-stdin-close"};
+    Run *run = rootHelper_.isEmpty() ? new Run(recab_, arguments, this)
+                                     : new Run(rootHelper_, QStringList{recab_} + arguments, this);
+    run->setStopByInput(true);
+    return run;
 }
 
 // A run of several programs at once. No `--keep`/`--no-keep`: each program keeps the choice Recipe
 // remembers for it, which one flag for all of them would overwrite.
-Run *RecipeClient::updateAll(const QStringList &names, Place place)
+Run *RecipeClient::updateAll(const QStringList &names, Place place, bool withoutCopy)
 {
-    return changing(lead(place) + QStringList{"update"} + names + QStringList{"--machine-events"} + collection() + at(place),
+    return changing(lead(place) + QStringList{"update"} + names + QStringList{"--machine-events"} + consent(place, withoutCopy)
+                        + collection() + at(place),
                     place);
 }
 
-Run *RecipeClient::remove(const QString &name, Place place, bool onlyProgram)
+Run *RecipeClient::remove(const QString &name, Place place, bool onlyProgram, bool withoutCopy)
 {
     return changing(lead(place) + QStringList{"remove", name, "--machine-events"} + (onlyProgram ? QStringList{"--keep"} : QStringList())
-                        + collection() + at(place),
+                        + consent(place, withoutCopy) + collection() + at(place),
                     place);
 }
 

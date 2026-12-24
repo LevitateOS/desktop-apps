@@ -1072,6 +1072,151 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                    && done.contains("in root B") && done.contains("for everyone · in root B") && !done.contains("for me · in root"));
         save(window, "p17-history-with-root");
     }
+    // ---- The other root lacks changes of the running one: Recipe changes nothing and the page asks. For one
+    // install, for "Update all" and for a removal, with both ways on, a copy that recab refuses, and the
+    // answers when both roots have changes or recab cannot tell.
+    auto behindEnv = [&](Environment &env, const QString &name) {
+        allEnv(env, name, "helper-log");
+        env.set("RECIPE_STANDIN_BEHIND", "1");
+        env.set("RECIPE_STANDIN_SPEED", "0");
+        env.set("RECIPE_GUI_RECAB", QFileInfo(recipe).absolutePath() + "/../../recab/fixtures/recab");
+        env.set("LEVITATE_APP_SYSTEM", ""); // no app is started: the status line says so
+        env.set("RECAB_STANDIN_STATE", scratch + "/" + name + "-recab.json");
+        env.set("RECAB_STANDIN_SPEED", "0");
+        env.unset("RECAB_STANDIN_SCENARIO");
+    };
+    auto copies = [&](const QString &name) {
+        QFile file(scratch + "/" + name + "-helper.log");
+        return file.open(QIODevice::ReadOnly)
+                   ? QString::fromUtf8(file.readAll()).count("recab copy --machine-events --stop-on-stdin-close")
+                   : 0;
+    };
+    auto runs = [&](qsizetype before) {
+        QStringList seen;
+        for (const Asked &each : asked(before))
+            seen << each.route + (each.arguments.contains("--without-copy") ? "+without" : "");
+        return seen.join(' ');
+    };
+    for (const bool copyFirst : {false, true}) {
+        const QString way = copyFirst ? "copy" : "goon";
+        const QString button = copyFirst ? "Copy first" : "Go on without the copy";
+        {
+            Environment env;
+            behindEnv(env, "behind-one-" + way);
+            Window window;
+            window.resize(1100, 700);
+            window.show();
+            waitUntilIdle(window, 30);
+            const qsizetype before = changesAsked().size();
+            pressInstall(window, "htop", Place::Computer);
+            waitUntilIdle(window, 60);
+            settle(200);
+            const QString page = window.runPage()->pageText();
+            expect(QStringLiteral("behind, one install: the page says nothing was changed, with the facts and both buttons (%1)").arg(page.left(300)),
+                   page.contains("Nothing was changed yet") && page.contains("release 1.2 (B has 1.1)")
+                       && page.contains("gimp 3.0.4 (B has 3.0.2)") && page.contains("vlc, removed in A")
+                       && page.contains("340 files in /usr/local, added by hand") && page.contains("; and 2 more")
+                       && !page.contains("were not checked") && !page.contains("Open Recab") && page.contains("Copy first") && page.contains("Go on without the copy")
+                       && !page.contains("Stopped at this step") && !page.contains("Try again") && runs(before) == "system");
+            if (!copyFirst)
+                save(window, "p21-behind-install");
+            clickButton(window.runPage(), button);
+            waitUntilIdle(window, 60);
+            settle(200);
+            waitUntilIdle(window, 60);
+            expect(QStringLiteral("behind, one install, %1: the same change runs once more and installs (%2)").arg(button, runs(before)),
+                   runs(before) == (copyFirst ? "system system" : "system system+without")
+                       && copies("behind-one-" + way) == (copyFirst ? 1 : 0)
+                       && window.catalog().installedItem("htop", Place::Other));
+        }
+        {
+            Environment env;
+            behindEnv(env, "behind-all-" + way);
+            Window window;
+            window.resize(1100, 700);
+            window.show();
+            waitUntilIdle(window, 30);
+            window.showInstalled();
+            settle(150);
+            const qsizetype before = changesAsked().size();
+            clickButton(window.installedPage(), "Update all");
+            waitUntilIdle(window, 60);
+            settle(200);
+            const QString page = window.runPage()->pageText();
+            expect(QStringLiteral("behind, Update all: it pauses before anything ran, the person's own included (%1)").arg(page.left(300)),
+                   page.contains("Nothing was changed yet") && page.contains("Your own programs have not been updated yet")
+                       && !page.contains("Nothing was updated") && runs(before) == "system");
+            if (!copyFirst)
+                save(window, "p22-behind-update-all");
+            clickButton(window.runPage(), button);
+            waitFor([&] { return window.runPage()->allResults().contains("Updated tree."); }, 60);
+            waitUntilIdle(window, 60);
+            const QStringList results = window.runPage()->allResults();
+            expect(QStringLiteral("behind, Update all, %1: each place runs once and each program is named (%2; %3)").arg(button, runs(before), results.join(" | ")),
+                   runs(before) == (copyFirst ? "system system me" : "system system+without me")
+                       && copies("behind-all-" + way) == (copyFirst ? 1 : 0)
+                       && results.contains("Updated GIMP.") && results.contains("Updated tree."));
+        }
+    }
+    {
+        Environment env;
+        behindEnv(env, "behind-remove");
+        env.set("RECAB_STANDIN_SCENARIO", "changed"); // B has changes of its own here: recab refuses
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        const qsizetype before = changesAsked().size();
+        window.removeNow("gimp", Place::Computer);
+        waitUntilIdle(window, 60);
+        settle(200);
+        expect(QStringLiteral("behind, removal: the page asks and does not look like a failure"),
+               wordsOn(window).contains("Nothing was changed yet") && !wordsOn(window).contains("Try again"));
+        clickButton(&window, "Copy first");
+        waitUntilIdle(window, 60);
+        settle(200);
+        expect(QStringLiteral("a copy that recab refuses shows recab's words and starts no change (%1)").arg(runs(before)),
+               wordsOn(window).contains("The copy did not finish") && wordsOn(window).contains("has changes A does not have")
+                   && runs(before) == "system" && copies("behind-remove") == 1);
+        save(window, "p23-behind-copy-refused");
+    }
+    for (const QString &relation : {QStringLiteral("both"), QStringLiteral("unknown")}) {
+        const bool both = relation == "both";
+        Environment env;
+        behindEnv(env, "behind-" + relation);
+        env.set("RECIPE_STANDIN_BEHIND", relation.toUtf8());
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        const qsizetype before = changesAsked().size();
+        pressInstall(window, "htop", Place::Computer);
+        waitUntilIdle(window, 60);
+        settle(200);
+        const QString page = window.runPage()->pageText();
+        const QStringList buttons = buttonTexts(window);
+        expect(QStringLiteral("%1: no copy is offered, and the facts and ways on fit (%2)").arg(relation, page.left(400)),
+               !buttons.contains("Copy first") && buttons.contains("Go on without the copy") && buttons.contains("Back")
+                   && buttons.contains("Open Recab") == both
+                   && (both ? page.contains("A and B each have changes the other does not")
+                                  && page.contains("Mesa 26.3.2 (B has 26.3.1)") && page.contains("Helix 25.07 (removed in B)")
+                                  && page.contains("KDE Connect, removed in B")
+                            : page.contains("were not checked") && page.contains("no record of the last copy")
+                                  && page.contains("Look first: sudo recab changes")));
+        save(window, both ? "p24-behind-both" : "p25-behind-unknown");
+        if (both) {
+            clickButton(window.runPage(), "Open Recab");
+            settle(150);
+            expect(QStringLiteral("both: Open Recab starts the Recab app, or says it cannot"),
+                   wordsOn(window).contains("Recab could not be started"));
+        }
+        clickButton(window.runPage(), "Go on without the copy");
+        waitUntilIdle(window, 60);
+        settle(200);
+        waitUntilIdle(window, 60);
+        expect(QStringLiteral("%1, Go on: the change runs once more, with --without-copy (%2)").arg(relation, runs(before)),
+               runs(before) == "system system+without" && copies("behind-" + relation) == 0);
+    }
     {
         // Stopped while the run for everyone builds: nothing is claimed as updated, and the person's own run
         // never starts.

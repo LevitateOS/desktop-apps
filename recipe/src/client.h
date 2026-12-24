@@ -52,13 +52,17 @@ public:
     // (`RunResult`) as `Run::answer()` at the end.
     Run *download(const QString &name, Place place);
     Run *build(const QString &name, Place place, Keep keep = Keep::Default);
-    Run *install(const QString &name, Place place, Keep keep = Keep::Default);
-    Run *update(const QString &name, Place place, Keep keep = Keep::Default);
+    // `withoutCopy` (install, update, remove): `--without-copy`, the person's answer to the pause
+    // about an other root that lacks changes of the running one. Sent for system changes only.
+    Run *install(const QString &name, Place place, Keep keep = Keep::Default, bool withoutCopy = false);
+    Run *update(const QString &name, Place place, Keep keep = Keep::Default, bool withoutCopy = false);
     // "Update all": one run for several programs (`recipe update NAME…`, brief 7 of
     // tools/recweb/PLAN.md). The keep option is not named, so each program keeps its own.
-    Run *updateAll(const QStringList &names, Place place);
+    Run *updateAll(const QStringList &names, Place place, bool withoutCopy = false);
     // `onlyProgram`: remove the program and keep its downloads and build material (`--keep`).
-    Run *remove(const QString &name, Place place, bool onlyProgram = false);
+    Run *remove(const QString &name, Place place, bool onlyProgram = false, bool withoutCopy = false);
+    // `recab copy`, through the root helper: the other root becomes a copy of the running one.
+    Run *copyOtherRoot();
     // Deletes a program's downloads and build material; the installed program stays. An empty name:
     // every program's.
     Run *cleanup(const QString &name, Place place, Cleanup what = Cleanup::Everything);
@@ -103,7 +107,8 @@ private:
     // The store whose sources are listed and fetched: the computer's.
     QStringList store() const;
     bool ab() const;
-    QString program_, rootHelper_, recipesPath_, packageRoot_, systemRoot_;
+    QStringList consent(Place place, bool withoutCopy) const;
+    QString program_, recab_, rootHelper_, recipesPath_, packageRoot_, systemRoot_;
     bool explicit_ = false;
     int loading_ = 0;
     bool loadInFlight_ = false;

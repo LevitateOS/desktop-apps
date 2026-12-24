@@ -10,6 +10,8 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QSet>
+
+#include <functional>
 #include <QWidget>
 
 class QCheckBox;
@@ -131,6 +133,12 @@ public:
 signals:
     void back();
     void retry(const QString &name);
+    // Recipe paused before changing anything (class `other_root_behind`): the person's choice.
+    // `facts`: the object of that name. The run that paused has ended; `failed` (or `allEnded`) follows.
+    // `openRecab`: the person brings both roots together there.
+    void copyFirst(const QJsonObject &facts);
+    void goOn();
+    void openRecab();
     void succeeded(const QString &name);
     // The software is in the system, but rebuilding the system's caches failed: not a failed install.
     // The page stays, with what to do.
@@ -156,6 +164,9 @@ private:
     void startAllPhase(const QString &title, Run *run);
     // That run ended: what each of its programs did, then the next phase or the result.
     void endAllPhase(Run *run, bool ok);
+    // The pause about the other root, on this page: nothing was changed, so it is not a failure.
+    // `failure`: the command's failure, with its `message` and `other_root_behind`.
+    void showPause(const QJsonObject &failure, const QString &note);
     void finishAll();
     // Each program of the run that just ended, with what the command's `outcomes` say (or, for one
     // name, its answer and its failure), and where its step marks are no more than a fallback.
@@ -213,12 +224,19 @@ public:
         QString failed, left;
         // Said in the status line when it worked.
         QString done;
+        // Set for a change that another one waits for (`recab copy`): started when it worked,
+        // instead of the status line and the way back.
+        std::function<void()> then;
     };
     using Page::Page;
     void begin(const Words &words, Run *run);
 signals:
     void retry();
     void back();
+    // As on the run page: Recipe paused before changing anything.
+    void copyFirst(const QJsonObject &facts);
+    void goOn();
+    void openRecab();
 private:
     void onFinished(bool ok);
     Words words_;
