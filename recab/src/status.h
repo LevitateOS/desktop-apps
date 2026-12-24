@@ -36,6 +36,9 @@ struct Status {
     // "same", "ahead" (only the other root has changes), "behind" (only the
     // booted root), "both" or "unknown".
     QString relation = QStringLiteral("unknown");
+    // Why the relation cannot be told or the other root is not whole, in recab's
+    // words; they can name commands. May be empty.
+    QString relationNote;
     QList<Change> changes;
     QString unfinished; // into the other root: "copy", "combine", "recipe" or empty
     bool byHandChecked = false; // false: files were not compared since the last write

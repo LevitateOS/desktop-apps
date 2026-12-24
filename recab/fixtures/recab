@@ -31,6 +31,8 @@ RECAB_STANDIN_SCENARIO:
   held          B booted and held back: bluetooth did not start
   settings      saved settings and three changed settings files
   unknown       no record of when A and B were last the same
+  unreadable    B cannot be mounted: `changes` says so, `copy` needs --discard-changes
+  damaged       B is mounted but reading it fails: `changes` ends in an error
   by-hand-b     B was changed by hand: `copy` refuses (exit 21) unless --discard-changes
   combine-unfinished  a combine was cut off: `copy` refuses, `combine` finishes it
   combine-release     B holds another release: `combine` refuses
@@ -71,6 +73,13 @@ _stopped = threading.Event()
 ETC = "/var/lib/recab/etc"
 BOOT_ID = "6f1c2d0e-3a5b-4c7d-9e8f-0a1b2c3d4e5f"
 RULES = "/usr/lib/udev/rules.d/60-disk.rules"
+
+NO_BASE = ("recab has no record of the last copy, so it cannot tell which root made which change. Look at both; the next "
+           "copy starts the record.")
+NOT_READ = "What root B holds could not be read. 'recab changes' (as root) reads it."
+NO_MOUNT = ("Root B could not be mounted, so what it holds is not known (mounting '/dev/vda3' at "
+            "'/run/recab/changes' failed (exit status: 32): wrong fs type or bad superblock). If nothing in it matters, "
+            "'recab copy --discard-changes' overwrites it.")
 
 
 COMBINE_HALF = ("'recab combine' did not finish: root %s does not have all of its changes back yet, and recab keeps "
@@ -206,8 +215,17 @@ def fresh():
         state["by_hand_checked"] = False
     if SCENARIO == "unknown":
         state["_unknown"] = True
-        state["relation_note"] = ("There is no record of the last copy, so which root made which change cannot be told. "
-                                  "Run 'recab copy' once.")
+        state["relation_note"] = NO_BASE
+        state["changes"] = [mesa("B"), rules("B")]
+    if SCENARIO == "unreadable":
+        state["_unknown"] = True
+        state["relation_note"] = NOT_READ
+        state["other_mount"] = None
+        state["by_hand_checked"] = False
+        state["changes"] = [mesa("A")]
+    if SCENARIO == "damaged":
+        state["by_hand_checked"] = False
+        state["changes"] = [mesa("B")]
     if SCENARIO == "not-default":
         state["boot_default"] = other
         state["booted_is_default"] = False
@@ -329,11 +347,16 @@ def status():
 
 def changes():
     watch_stdin()
-    tell({"event": "plan", "steps": [["running", "Read the running system"], ["other", "Read the other system"]]})
+    tell({"event": "plan", "steps": [["running", "Read the booted root"], ["other", "Read the other root"],
+                                     ["compare", "Compare them with the last copy"]]})
     wait("changes", 0.8)
     state = load()
-    # A root that a change did not finish in is not compared.
-    if not state["unfinished"]:
+    if SCENARIO == "damaged" and state["changes"]:
+        fail(1, "reading '/run/recab/changes/usr/lib64': Input/output error (os error 5)", "unclassified")
+    # A root that cannot be mounted, or that a change did not finish in, is not compared.
+    if SCENARIO == "unreadable" and state.get("_unknown"):
+        state["relation_note"] = NO_MOUNT
+    elif not state["unfinished"]:
         state["by_hand_checked"] = True
     save(state)
     state = load()
@@ -360,10 +383,10 @@ def made_same(state):
     state["relation_note"] = None
 
 
-COPY_STEPS = [["check", "Look at both systems"], ["copy", "Copy the running system"],
+COPY_STEPS = [["check", "Look at both roots"], ["copy", "Copy the booted root"],
               ["boot", "Make the copy ready to start"]]
-COMBINE_STEPS = [["check", "Look at both systems"], ["save", "Save the changes of the other system"],
-                 ["copy", "Copy the running system"], ["files", "Put changed files back"],
+COMBINE_STEPS = [["check", "Look at both roots"], ["save", "Save the changes of the other root"],
+                 ["copy", "Copy the booted root"], ["files", "Put changed files back"],
                  ["programs", "Put programs back"], ["boot", "Make it ready to start"]]
 
 
@@ -394,9 +417,16 @@ def copy():
     if state["unfinished"] == "combine" and "--discard-changes" not in sys.argv:
         fail(21, COMBINE_HALF % other + " 'recab copy --discard-changes' drops what root %s has of its own." % other)
     if "--discard-changes" not in sys.argv:
-        if state.get("_unknown") or any(c["root"] == other for c in state["changes"]):
-            fail(21, "%s has changes %s does not have. 'recab combine' keeps them; '--discard-changes' copies over them."
-                 % (other, booted))
+        if SCENARIO in ("unreadable", "damaged"):
+            fail(21, "What root %s has of its own could not be read, so it was left as it is (Input/output error). If "
+                 "nothing in it matters, 'recab copy --discard-changes' overwrites it." % other)
+        if state.get("_unknown"):
+            fail(21, "Roots %s and %s differ, and recab has no record of the last copy, so it cannot tell whether root %s "
+                 "has changes that root %s lacks. If nothing in root %s matters, 'recab copy --discard-changes' "
+                 "overwrites it." % (booted, other, other, booted, other))
+        if any(c["root"] == other for c in state["changes"]):
+            fail(21, "Root %s has changes that root %s does not have, and a copy would remove them.\n'recab combine' "
+                 "keeps them; 'recab copy --discard-changes' drops them." % (other, booted))
     state["other_bootable"] = False
     state["unfinished"] = "copy"
     state["next_boot_once"] = None
@@ -588,7 +618,8 @@ def update():
     version, serial = ("1.1", 2) if SCENARIO == "up-to-date" else ("1.2", 3)
     refusal = not_kept(state)
     if refusal is None and "--discard-changes" not in sys.argv and any(c["root"] == other for c in state["changes"]):
-        refusal = "%s has changes of its own. '--discard-changes' overwrites them." % other
+        refusal = ("Root %s has changes that root %s does not have, and an update would remove them.\n'recab update "
+                   "--discard-changes' drops them." % (other, state["booted"]))
     if refusal:
         tell({"event": "failed", "error": refusal, "class": "state_or_detection", "code": 21}, sys.stdout)
         sys.exit(21)

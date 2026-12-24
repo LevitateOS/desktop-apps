@@ -364,7 +364,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     home("Copy B to A now");
     settle(800);
     says("copying", "Copying B to A");
-    says("copying", "Step 2 of 3: Copy the running system");
+    says("copying", "Step 2 of 3: Copy the booted root");
     save("copying");
     home("Stop");
     idle();
@@ -465,7 +465,47 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     // ---- The rest of what can be in the way.
     scene("unknown");
     says("unknown", "cannot tell how A and B compare");
+    says("unknown, its reason", "no record of the last copy");
+    says("unknown, look first", "look first at what only B has");
     save("unknown");
+    home("Copy A over B...");
+    idle();
+    says("unknown, the warning", "B loses its own changes");
+    save("unknown-drop");
+    dialog("Cancel");
+
+    // ---- B cannot be mounted: nothing of it can be listed, and it can still be copied over.
+    scene("unreadable");
+    says("unreadable", "What root B holds could not be read.");
+    says("unreadable", "recab cannot list it");
+    save("unreadable");
+    home("Start B...");
+    idle();
+    says("unreadable, before the start", "B may be older than A");
+    says("unreadable, before the start", "The list is not complete.");
+    save("unreadable-start");
+    dialog("Cancel");
+    home("Copy A over B...");
+    idle();
+    says("unreadable, before the copy", "Root B could not be mounted");
+    says("unreadable, before the copy", "recab cannot list it");
+    says("unreadable, before the copy", "The list is not complete.");
+    save("unreadable-drop");
+    dialog("Copy A over B");
+    idle();
+    expect("B is copied over although it could not be read", standIn()["relation"].toString() == "same");
+
+    // ---- B can be mounted but not read through.
+    scene("damaged");
+    home("Undo the changes...");
+    idle();
+    says("damaged", "recab could not compare the files.");
+    says("damaged", "there may be more that recab could not list");
+    says("damaged", "The list is not complete.");
+    save("damaged-drop");
+    dialog("Copy A over B");
+    idle();
+    expect("a damaged B can be copied over", standIn()["relation"].toString() == "same");
     scene("fstab");
     says("fstab", "/etc/fstab was set aside");
     save("fstab");

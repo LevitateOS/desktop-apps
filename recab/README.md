@@ -49,8 +49,11 @@ menu; settings that hide files the release ships).
 
 **The warning.** Before the older one is started, and before changes are written
 over, a dialog lists what would be missing. Files are compared again when it
-opens, and its other buttons stay off until that list is complete; **Cancel**
-and Escape always work. From "Start B..." it offers **Copy A to B first** (or
+opens, and its other buttons stay off while that runs or when the password was
+not given; **Cancel** and Escape always work. When recab looked and could not
+read everything (the other one cannot be mounted or read), the dialog says why
+and that the list is not complete, **Cancel** is the suggested button, and the
+choice stays possible. From "Start B..." it offers **Copy A to B first** (or
 **Combine them first...**) and **Start the older B**.
 
 **When to copy.** After the first good start of a changed system ("B started"),
@@ -65,7 +68,7 @@ Where what recab says of a side is long ("0.1, with /usr/bin/kitty changed by
 hand"), the two choices are below the name and the text wraps.
 
 **A copy, a combine or an update** shows a bar, what recab says ("Step 2 of 3:
-Copy the running system"), and **Stop** (after the current step). recab gives no
+Copy the booted root"), and **Stop** (after the current step). recab gives no
 figure for how far a copy or combine is, so their bar only moves; an update's
 fills. Closing the window asks first. A failure has a page with the reason, the
 output, **Copy for agent**, and where it helps **Keep A**, **Discard the

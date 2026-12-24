@@ -104,14 +104,14 @@ void WarnDialog::show(const WarnModel &m)
     }
     box->setVisible(!m.missing.isEmpty() || m.waiting || !m.problem.isEmpty());
     words->addWidget(box);
-    if (m.waiting || !m.problem.isEmpty()) {
+    const bool off = m.waiting || (!m.problem.isEmpty() && !m.partial);
+    if (off || m.partial) {
         words->addSpacing(4);
-        words->addWidget(dim(text(tr("You can choose when the list is complete."), true)));
+        words->addWidget(dim(text(off ? tr("You can choose when the list is complete.") : tr("The list is not complete."), true)));
     }
     head->addLayout(words, 1);
     column->addLayout(head);
 
-    const bool off = m.waiting || !m.problem.isEmpty();
     auto *buttons = new QHBoxLayout;
     buttons->setSpacing(8);
     buttons->addStretch();
@@ -128,7 +128,7 @@ void WarnDialog::show(const WarnModel &m)
         button->setMinimumSize(button->sizeHint().width() + 16, 28);
         connect(button, &QPushButton::clicked, this, act.go, Qt::QueuedConnection);
         buttons->addWidget(button);
-        if (button->isEnabled() && !m.cancelSuggested)
+        if (button->isEnabled() && !m.cancelSuggested && !m.partial)
             suggested = button;
     }
     column->addLayout(buttons);

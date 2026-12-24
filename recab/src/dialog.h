@@ -14,6 +14,7 @@ struct WarnModel {
     bool waiting = false;                   // files are still being compared
     QString problem;                        // they could not be: said, with `again`
     std::function<void()> again;
+    bool partial = false;                   // recab looked and could not list everything
     bool cancelSuggested = false;           // every other button loses something
     QList<Act> actions;                     // after Cancel; the last one is the suggested one
 };

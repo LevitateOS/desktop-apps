@@ -92,6 +92,8 @@ private:
     void drawUpdates();
     void drawDialog();
     void listModel(HomeModel &m);
+    // Why the two roots cannot be compared, without commands.
+    QString whyUnknown() const;
     void combineModel(HomeModel &m);
     void worksModel(HomeModel &m);
     void jobModel(HomeModel &m);

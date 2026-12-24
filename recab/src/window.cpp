@@ -514,6 +514,12 @@ void Window::drawHome()
                         : mine.isEmpty() ? QString()
                                          : tr("Missing %1").arg(changesWords(mine.size()));
             lane.warn = old;
+            // Not compared, and nothing listed: what it lacks or has is not known.
+            if (!lane.booted && own.isEmpty() && status_.relation == QLatin1String("unknown") && !status_.byHandChecked) {
+                lane.note = tr("Changes go in here");
+                lane.side = tr("Not compared");
+                lane.warn = false;
+            }
         }
     }
 
@@ -654,6 +660,15 @@ void Window::notices(HomeModel &m)
     }
 }
 
+// Why the two roots cannot be compared; empty when recab gave no reason.
+QString Window::whyUnknown() const
+{
+    // recab's words for this only say to run the command again.
+    if (status_.unfinished == QLatin1String("recipe"))
+        return tr("A change into %1 did not finish.").arg(other());
+    return plain(status_.relationNote);
+}
+
 void Window::listModel(HomeModel &m)
 {
     const Status &s = status_;
@@ -717,9 +732,29 @@ void Window::listModel(HomeModel &m)
         m.body = tr("recab compares the files of %1 with how they were when A and B were last the same.").arg(other());
     } else if (unknown) {
         m.title = tr("recab cannot tell how A and B compare");
-        m.body = tr("There is no record yet of when they were last the same. Copy %1 to %2 once, and recab can tell from then on.")
-                     .arg(booted(), other());
-        m.actions = {startOlder,
+        const QString why = whyUnknown();
+        if (why.isEmpty()) {
+            m.body = tr("There is no record yet of when they were last the same. Copy %1 to %2 once, and recab can tell from then on.")
+                         .arg(booted(), other());
+        } else {
+            // A copy drops what only the other root has: that is looked at first.
+            QString first;
+            if (m.looking)
+                first = tr("Copying %1 over %2 drops what only %2 has, so wait until recab has looked for it.");
+            else if (!its.isEmpty() && s.byHandChecked)
+                first = tr("Copying %1 over %2 drops what only %2 has, so look first at what only %2 has, listed below.");
+            else if (!its.isEmpty())
+                first = tr("Copying %1 over %2 drops what only %2 has, so look first at what only %2 has. The list below may "
+                           "not be complete.");
+            else if (s.byHandChecked)
+                first = tr("Copying %1 over %2 drops what only %2 has. recab lists nothing that only %2 has.");
+            else
+                first = tr("Copying %1 over %2 drops what only %2 has, and recab cannot list it.");
+            m.body = why + QLatin1Char(' ') + first.arg(booted(), other());
+        }
+        m.actions = {{tr("Open the files of %1").arg(other()), [this] { openFiles(); }, false, !s.otherMount.isEmpty(),
+                      s.otherMount.isEmpty() ? tr("%1 is not mounted").arg(other()) : s.otherMount},
+                     startOlder,
                      {tr("Copy %1 over %2...").arg(booted(), other()), [this] { warn(Warn::Drop); }, true, !keepFirst, keepTip}};
     } else if (!split) {
         m.title = s.byHandChecked ? tr("A and B are the same") : tr("A and B have the same programs");
@@ -1051,11 +1086,26 @@ void Window::drawDialog()
             drawDialog();
         };
     }
+    // recab has looked and could not list everything: the choice is still the person's.
+    w.partial = !w.waiting && look_ != Look::Declined && !status_.byHandChecked && status_.otherBootable
+                && status_.unfinished != QLatin1String("combine");
+    const bool unknown = status_.relation == QLatin1String("unknown");
+    const QString why = unknown || w.partial ? whyUnknown() : QString();
+    const QString reason = why.isEmpty() ? QString() : QLatin1Char(' ') + why;
     if (starting) {
         w.bar = tr("Start %1").arg(other());
         w.head = tr("%1 is older than %2").arg(other(), booted());
         w.body = tr("These are in %1, but not in %2. If you start %2 now, you will not have them until you go back to %1.")
                      .arg(booted(), other());
+        if (unknown) {
+            w.head = tr("%1 may be older than %2").arg(other(), booted());
+            w.body = (w.missing.isEmpty()
+                          ? tr("recab cannot list what %1 lacks.").arg(other())
+                          : tr("These are in %1, but may not be in %2. If you start %2 now, you may not have them until you go "
+                               "back to %1.")
+                                .arg(booted(), other()))
+                     + reason;
+        }
         const bool fork = !mine.isEmpty() && !its.isEmpty();
         const bool releases = std::any_of(its.cbegin(), its.cend(), [](const Change &c) { return c.kind == QLatin1String("release"); });
         w.cancelSuggested = fork && releases;
@@ -1065,6 +1115,12 @@ void Window::drawDialog()
                       }}};
         if (fork && releases)
             ; // nothing to do first: combining is done after the start
+        else if (unknown || w.partial)
+            // recab copies over this only when told to drop what the other one has: that is said first.
+            w.actions << Act{tr("Copy %1 over %2...").arg(booted(), other()), [this] {
+                                 closeDialog();
+                                 warn(Warn::Drop);
+                             }, true, !status_.waitsForKeep()};
         else if (fork)
             w.actions << Act{tr("Combine them first..."), [this] {
                                  closeDialog();
@@ -1086,8 +1142,21 @@ void Window::drawDialog()
         if (!release && status_.unfinished == QLatin1String("combine"))
             w.body = tr("The combine is given up. The changes of %1 that were saved for it are gone, and %1 becomes the same as %2.")
                          .arg(other(), booted());
-        if (w.missing.isEmpty() && !w.waiting && status_.relation == QLatin1String("unknown"))
-            w.body += QLatin1Char(' ') + tr("recab cannot list them: there is no record yet of when A and B were last the same.");
+        if (w.partial) {
+            w.body = release ? tr("%1 is copied from %2 before the release goes in.").arg(other(), booted())
+                             : tr("%1 becomes the same as %2.").arg(other(), booted());
+            w.body += QLatin1Char(' ')
+                      + (w.missing.isEmpty()
+                             ? tr("What only %1 has is gone afterwards, and recab cannot list it.").arg(other())
+                             : tr("These are gone from %1 afterwards, and there may be more that recab could not list.").arg(other()))
+                      + reason;
+            if (!status_.otherMount.isEmpty())
+                w.body += QLatin1Char(' ') + tr("Look at the files of %1 first.").arg(other());
+        } else if (w.missing.isEmpty() && !w.waiting && unknown) {
+            w.body += reason.isEmpty()
+                          ? QLatin1Char(' ') + tr("recab cannot list them: there is no record yet of when A and B were last the same.")
+                          : reason;
+        }
         const QString go = release ? tr("Put the release in %1").arg(other()) : tr("Copy %1 over %2").arg(booted(), other());
         w.actions = {{go, [this, release] {
                           closeDialog();
@@ -1442,7 +1511,9 @@ void Window::jobDone(Run *run, bool ok)
         output << reason.split(QLatin1Char('\n'));
         shown = RecabClient::waitsForKeep(code, reason)
                     ? tr("Nothing is written into %1 before %2 is kept.").arg(other(), booted())
-                    : tr("%1 has changes that %2 does not have, so nothing was written.").arg(other(), booted());
+                    : reason.contains(QLatin1String("has changes that root"))
+                        ? tr("%1 has changes that %2 does not have, so nothing was written.").arg(other(), booted())
+                        : tr("It cannot be ruled out that %1 has something of its own, so nothing was written.").arg(other());
     }
     showOutput(title, shown, output, true, untouched + QLatin1Char(' ') + tr("Go back and try again, or copy this for your agent."));
     if (RecabClient::waitsForKeep(code, reason)) {

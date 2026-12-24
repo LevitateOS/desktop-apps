@@ -640,7 +640,7 @@ void UpdatesPage::show(const QString &other, const QString &doneVersion, const Q
     QVBoxLayout *column = fresh();
     margins(column);
     top(column, tr("Updates"),
-        tr("A new release of the whole system goes into %1. The system you are using is not changed.").arg(other));
+        tr("A new release of the whole system goes into %1. The root you are using is not changed.").arg(other));
     card_ = new ReleaseCard(check_);
     card_->setMaximumWidth(640);
     card_->setAction(tr("Put release %1 into %2").arg(QStringLiteral("%1"), other));
