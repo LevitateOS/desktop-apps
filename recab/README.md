@@ -22,7 +22,8 @@ as "340 files in /usr/local" with **Show files**, each with "Only in A" or "Only
 in B". While files are still being compared a row says "Looking for changes made
 by hand...". The window never asks for the password by itself for this: until the
 person presses **Look**, a row says "Changes made by hand were not looked for
-yet". For the few minutes polkit keeps the password it looks by itself. If the
+yet". When recab still lists hand-made changes from its last look (after a copy
+that kept one), that row says "There may be more changes made by hand". For the few minutes polkit keeps the password it looks by itself. If the
 password was not given, or comparing failed, the row says so, with **Look** or
 **Try again** and **Copy for agent**.
 
@@ -72,8 +73,18 @@ cannot put back).
 it in the window's own words and recab's text is under Output, which **Copy for
 agent** copies.
 
-**Restart into B** picks B for one start, shows "Starting B" and restarts. A
-refused restart or pick says why.
+### Restart
+
+**Restart into B** picks B for one start, then restarts. While recab asks for the
+password the page stays, nothing on it can be pressed, and the status line says
+what it waits for; closing the prompt leaves the page as it was. Once B is
+picked, "Starting B" is shown and the restart is asked of the login service as
+the person (`systemctl reboot` where systemd runs, else `loginctl reboot`),
+which needs no password for an active local session. Only where that program is
+missing or refuses does the window ask for the password again and run
+`/sbin/reboot` as root; the page stays while it asks. A refused restart or pick
+says why. **Restart into A**, of the "not everything started" page, restarts the
+same way.
 
 ### Settings of both
 
@@ -116,7 +127,8 @@ it opens at 1100 x 700 the first time.
 | `recab compare --json --machine-events --stop-on-stdin-close` | the changed settings files (`hidden_settings`) |
 | `recab settings save --json`, `reset /etc/PATH`, `restore NAME --yes` | Settings of both |
 | `recupdate check --json` | Check for updates, as the person |
-| `reboot` | the restart |
+| `systemctl --no-ask-password reboot` or `loginctl --no-ask-password reboot` | the restart, as the person |
+| `reboot` | the restart as root, when that one did not work |
 
 The root helper is `/usr/bin/pkexec`. `data/org.levitateos.recab.policy` has two
 actions for `/usr/bin/recab`: `changes`, which only reads, keeps the password for
@@ -135,7 +147,8 @@ cmake --build build/recab
 S=$(mktemp -d); F=$PWD/recab/fixtures
 RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
   RECAB_GUI_RECAB=$F/recab RECAB_GUI_ROOT_HELPER=$F/root-helper \
-  RECAB_GUI_REBOOT=$F/reboot RECAB_STANDIN_REBOOT_MARK=$S/rebooted \
+  RECAB_GUI_REBOOT=$F/reboot RECAB_GUI_LOGIN_REBOOT=$F/login-reboot \
+  RECAB_STANDIN_REBOOT_MARK=$S/rebooted \
   RECUPDATE_BIN=$PWD/updater/fixtures/recupdate \
   build/recab/recab-gui --look levitate
 ```
@@ -144,7 +157,8 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
 |---|---|---|
 | `RECAB_GUI_RECAB` | the program that is `recab` | `/usr/bin/recab` (`/usr/local/bin/recab` next) |
 | `RECAB_GUI_ROOT_HELPER` | what runs recab and the restart as root; empty: as the person | `/usr/bin/pkexec` |
-| `RECAB_GUI_REBOOT` | the restart | `/sbin/reboot` (`/usr/sbin/reboot` next) |
+| `RECAB_GUI_LOGIN_REBOOT` | the restart as the person; empty: none, and so also when unset while `RECAB_GUI_RECAB`, `_ROOT_HELPER` or `_REBOOT` is set | `/usr/bin/systemctl` where `/run/systemd/system` exists, else `/usr/bin/loginctl` (`/bin` next) |
+| `RECAB_GUI_REBOOT` | the restart as root | `/sbin/reboot` (`/usr/sbin/reboot` next) |
 | `RECUPDATE_BIN`, `RECUPDATE_STATE_DIR`, `RECUPDATE_RELEASE_FILE` | the check for updates and the files it reads | `/usr/bin/recupdate`, `/var/lib/recupdate`, `/usr/lib/levitate/release.json` |
 
 ### The stand-ins (`fixtures/`)
@@ -156,8 +170,9 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
 - `root-helper` stands in for `pkexec`: it runs only the exact command forms the
   window is allowed to run and refuses anything else.
   `RECAB_STANDIN_CANCEL=1` is a closed password dialog.
-- `reboot` makes the file `RECAB_STANDIN_REBOOT_MARK`;
-  `RECAB_STANDIN_REBOOT_FAIL=1` makes it fail.
+- `reboot` and `login-reboot` write "root" or "person" into the file
+  `RECAB_STANDIN_REBOOT_MARK`; `RECAB_STANDIN_REBOOT_FAIL=1` and
+  `RECAB_STANDIN_LOGIN_REBOOT_FAIL=1` make them fail.
 
 ### The pictures
 

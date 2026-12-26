@@ -1,0 +1,6 @@
+#!/bin/sh
+# A stand-in for `systemctl reboot` / `loginctl reboot` as the person: only makes a mark.
+# RECAB_STANDIN_LOGIN_REBOOT_FAIL=1 makes it refuse, as for a session that may not restart.
+[ "$*" = "--no-ask-password reboot" ] || { echo "login-reboot stand-in: not the restart: $*" >&2; exit 2; }
+[ "$RECAB_STANDIN_LOGIN_REBOOT_FAIL" = 1 ] && { echo "Call to Reboot failed: Interactive authentication required." >&2; exit 1; }
+echo person > "$RECAB_STANDIN_REBOOT_MARK"

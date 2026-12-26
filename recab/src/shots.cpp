@@ -209,6 +209,18 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("copied, kept", "B has 3 changes to try");
     save("copied-kept");
 
+    // As after a change: `status` does not have the files compared.
+    auto uncompared = [&] {
+        QJsonObject state = standIn();
+        state["by_hand_checked"] = false;
+        QFile file(stateFile());
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            file.write(QJsonDocument(state).toJson());
+        file.close();
+        window.refresh();
+        settle(400);
+        idle();
+    };
     scene("byhand");
     says("byhand", "changed by hand");
     says("byhand", "340 files in /usr/local");
@@ -218,6 +230,14 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("files opened", "/usr/local/bin/mytool");
     says("files opened", "and 337 more");
     save("byhand-files");
+
+    // recab still lists what it found before, but has not looked since.
+    window.forgetPassword();
+    uncompared();
+    says("hand changes listed, not looked again", "There may be more changes made by hand");
+    says("hand changes listed, not looked again", "Look");
+    says("hand changes listed, not looked again", "340 files in /usr/local");
+    save("byhand-more");
 
     // ---- Files not compared yet: offered, never a password unasked. A
     // password question would be closed at once, and the page would say so.
@@ -238,18 +258,6 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     save("looking");
     release();
     expect("after the look the changes are complete", window.status().byHandChecked);
-    // As after a change: `status` does not have the files compared.
-    auto uncompared = [&] {
-        QJsonObject state = standIn();
-        state["by_hand_checked"] = false;
-        QFile file(stateFile());
-        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            file.write(QJsonDocument(state).toJson());
-        file.close();
-        window.refresh();
-        settle(400);
-        idle();
-    };
     uncompared();
     expect("while the password is kept it looks by itself", window.status().byHandChecked);
     window.forgetPassword();
@@ -382,24 +390,88 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("kept", "A is older than B");
     expect("Keep makes B the default", standIn()["boot_default"].toString() == "B");
 
-    // ---- Restart into B: the screen says it, and the restart is asked for.
+    // ---- Restart into B: the pick, then the restart as the person.
     const QString mark = qEnvironmentVariable("RECAB_STANDIN_REBOOT_MARK");
+    auto restartedBy = [&] {
+        QFile file(mark);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+    };
+    auto pageUsable = [&](const QString &what) {
+        QPushButton *button = window.homePage()->button("Restart into B");
+        expect(what + ": no Starting screen, and the page can be used",
+               !window.bootScreen()->isVisible() && button && button->isEnabled());
+        expect(what + ": the status line is the usual one: " + window.statusLine(), window.statusLine().startsWith("You are using A."));
+    };
+    // The page while a password question is open.
+    auto waitsFor = [&](const QString &what, const QString &status) {
+        QPushButton *button = window.homePage()->button("Restart into B");
+        expect(what + ": the page stays, with no Starting screen",
+               window.shownPage() == window.homePage() && window.homePage()->isVisible() && !window.bootScreen()->isVisible());
+        expect(what + ": nothing on it can be pressed", button && !button->isEnabled());
+        expect(what + ": the status line says what it waits for: " + window.statusLine(), window.statusLine().contains(status));
+    };
     QFile::remove(mark);
     scene("changed");
+    qputenv("RECAB_STANDIN_HOLD", "boot-other");
     home("Restart into B");
-    idle();
-    expect("B was picked and the restart asked for", standIn()["next_boot_once"].toString() == "B" && QFile::exists(mark));
+    settle(600);
+    waitsFor("picking", "password to start B");
+    save("waiting-password");
+    release();
+    expect("B was picked", standIn()["next_boot_once"].toString() == "B");
+    expect("the person's own restart is used, not the root helper's: " + restartedBy(), restartedBy() == "person");
     expect("the screen says what happens: " + window.bootScreen()->words(),
            window.bootScreen()->isVisible() && window.bootScreen()->words().contains("starts A again"));
     save("booting");
 
-    qputenv("RECAB_STANDIN_REBOOT_FAIL", "1");
+    // The restart as the person is refused: the root helper's is used.
+    qputenv("RECAB_STANDIN_LOGIN_REBOOT_FAIL", "1");
+    QFile::remove(mark);
     scene("changed");
     home("Restart into B");
     idle();
+    expect("the restart falls back to root: " + restartedBy(), restartedBy() == "root");
+    expect("and then says it is starting B", window.bootScreen()->isVisible());
+
+    // Both refused.
+    qputenv("RECAB_STANDIN_REBOOT_FAIL", "1");
+    QFile::remove(mark);
+    scene("changed");
+    home("Restart into B");
+    idle();
+    expect("no Starting screen after a refused restart", !window.bootScreen()->isVisible());
     says("a refused restart", "Operation not permitted");
     save("restart-failed");
     qunsetenv("RECAB_STANDIN_REBOOT_FAIL");
+
+    // The prompt for the pick is closed.
+    qputenv("RECAB_STANDIN_CANCEL", "1");
+    QFile::remove(mark);
+    scene("changed");
+    home("Restart into B");
+    idle();
+    pageUsable("a closed password prompt");
+    expect("nothing was picked or restarted", standIn()["next_boot_once"].isNull() && restartedBy().isEmpty());
+    save("prompt-closed");
+    qunsetenv("RECAB_STANDIN_CANCEL");
+
+    // The second prompt, of the fallback, is closed.
+    const QString closed = go + QStringLiteral(".closed");
+    qputenv("RECAB_STANDIN_CANCEL_FILE", closed.toLocal8Bit());
+    QFile::remove(closed);
+    scene("changed");
+    qputenv("RECAB_STANDIN_HOLD", "boot-other");
+    home("Restart into B");
+    settle(600);
+    // The helper has started the pick already: the next question is closed.
+    expect("the prompt can be set to close", QFile(closed).open(QIODevice::WriteOnly));
+    release();
+    pageUsable("a closed restart prompt");
+    expect("no restart was asked for: " + restartedBy(), restartedBy().isEmpty());
+    says("the pick stays", "B is used at the next start, once");
+    QFile::remove(closed);
+    qunsetenv("RECAB_STANDIN_CANCEL_FILE");
+    qunsetenv("RECAB_STANDIN_LOGIN_REBOOT_FAIL");
 
     // ---- Updates.
     scene("same");

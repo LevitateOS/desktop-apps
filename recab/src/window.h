@@ -116,7 +116,13 @@ private:
     void jobDone(Run *run, bool ok);
     // Picks the other root for one start and restarts. `older`, `unchecked`: the flags.
     void boot(bool older, bool unchecked);
+    // Restarts as the person; where that does not work, as root.
     void restart(const QString &letter, const QString &promise);
+    void restartAsRoot(const QString &letter, const QString &promise);
+    // While a password may be asked for: the page stays, nothing on it can be
+    // pressed, and the status line says `what`. Empty: the wait is over.
+    void wait(const QString &what);
+    QString usualStatus() const;
     void keep();
     // A short command: `then` is told how it ended and what it said.
     void command(Run *run, std::function<void(Run *, bool, const QString &)> then);
@@ -161,6 +167,7 @@ private:
     // What the last update said.
     QString upToDate_, menu_, menuVersion_, installed_, installedNote_;
     QString opened_;
+    QString waitingFor_; // see wait()
 
     Refresher *refresher_;
     ReleaseCheck *release_;

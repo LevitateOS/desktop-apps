@@ -42,6 +42,10 @@ public:
     Run *settingsSave();
     Run *settingsReset(const QString &path);
     Run *settingsRestore(const QString &name);
+    // The restart asked of the login service as the person, which lets an active
+    // local session restart without a password. Null when there is none to ask.
+    Run *loginReboot();
+    // The restart as root, for when that one did not work.
     Run *reboot();
 
     // The refusal of boot-other that names the way on (exit 21).
@@ -58,5 +62,5 @@ private:
     Run *stoppable(const QStringList &arguments);
     // A short command: gives up after five minutes, saying it may still finish.
     Run *bounded(const QStringList &arguments);
-    QString program_, rootHelper_, reboot_;
+    QString program_, rootHelper_, reboot_, loginReboot_;
 };

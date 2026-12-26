@@ -46,7 +46,7 @@ RECAB_STANDIN_SCENARIO:
   copy-failing  `copy` stops half way
   root-only     `status` is refused: only the administrator may read here
 RECAB_STANDIN_SPEED scales the waiting (0: none). RECAB_STANDIN_HOLD names
-commands ("changes,copy") that wait, part way, until standard input closes or
+commands ("changes,copy,boot-other") that wait, part way, until standard input closes or
 the file RECAB_STANDIN_GO exists.
 """
 import json
@@ -529,6 +529,7 @@ def boot_other():
     if SCENARIO == "menu":
         fail(20, "the firmware settings cannot be changed here. To start %s once: restart, and choose "
                  "'LevitateOS (root %s)' in the boot menu." % (other, other), "backend_unavailable")
+    wait("boot-other")
     state["next_boot_once"] = other
     save(state)
     print(json.dumps({"schema_version": 1, "next_boot_once": other, "notes": []}))

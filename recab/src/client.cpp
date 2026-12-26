@@ -1,14 +1,29 @@
 #include "client.h"
 #include "progpath.h"
 
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+
+// `systemctl` where systemd runs, else elogind's `loginctl`.
+static QString loginRebootProgram()
+{
+    // A stand-in named for something else and none for this: never the real one.
+    if (!qEnvironmentVariableIsSet("RECAB_GUI_LOGIN_REBOOT")
+        && (qEnvironmentVariableIsSet("RECAB_GUI_RECAB") || qEnvironmentVariableIsSet("RECAB_GUI_ROOT_HELPER")
+            || qEnvironmentVariableIsSet("RECAB_GUI_REBOOT")))
+        return QString();
+    if (QFileInfo::exists("/run/systemd/system"))
+        return toolPath("RECAB_GUI_LOGIN_REBOOT", {"/usr/bin/systemctl", "/bin/systemctl"});
+    return toolPath("RECAB_GUI_LOGIN_REBOOT", {"/usr/bin/loginctl", "/bin/loginctl"});
+}
 
 RecabClient::RecabClient(QObject *parent)
     : QObject(parent)
     , program_(toolPath("RECAB_GUI_RECAB", {"/usr/bin/recab", "/usr/local/bin/recab"}))
     , rootHelper_(toolPath("RECAB_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , reboot_(toolPath("RECAB_GUI_REBOOT", {"/sbin/reboot", "/usr/sbin/reboot"}))
+    , loginReboot_(loginRebootProgram())
 {
 }
 
@@ -136,6 +151,17 @@ Run *RecabClient::settingsReset(const QString &path)
 Run *RecabClient::settingsRestore(const QString &name)
 {
     return bounded({"settings", "restore", name, "--yes"});
+}
+
+Run *RecabClient::loginReboot()
+{
+    if (loginReboot_.isEmpty())
+        return nullptr;
+    // No second password question from here: where one is needed, this fails
+    // and the root helper asks.
+    Run *run = new Run(loginReboot_, {"--no-ask-password", "reboot"}, this);
+    run->setTimeLimit(60);
+    return run;
 }
 
 Run *RecabClient::reboot()

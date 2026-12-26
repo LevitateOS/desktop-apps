@@ -343,11 +343,25 @@ void Window::take(const Status &status)
         full_.clear();
         hiddenKnown_ = false;
     }
-    frame_->setStatus(tr("You are using %1. It is locked, and %2 is open.").arg(booted(), other()));
+    frame_->setStatus(waitingFor_.isEmpty() ? usualStatus() : waitingFor_);
     // Looked for without being asked only while that needs no password.
     if (!status_.byHandChecked && status_.unfinished.isEmpty() && look_ == Look::Idle && passwordKept() && !run_)
         startLook();
     draw();
+}
+
+QString Window::usualStatus() const
+{
+    return tr("You are using %1. It is locked, and %2 is open.").arg(booted(), other());
+}
+
+void Window::wait(const QString &what)
+{
+    waitingFor_ = what;
+    stack_->setEnabled(what.isEmpty());
+    if (!what.isEmpty())
+        frame_->flash(QString());
+    frame_->setStatus(what.isEmpty() ? usualStatus() : what);
 }
 
 void Window::startLook(bool afterFailure)
@@ -622,8 +636,11 @@ void Window::notices(HomeModel &m)
             true,
             {{tr("Settings of both"), [this] { frame_->choose("settings"); }}}};
     if (!s.byHandChecked && s.unfinished.isEmpty() && s.otherBootable && !lookRun_) {
-        NoticeModel n{look_ == Look::Idle ? tr("Changes made by hand were not looked for yet")
-                                          : tr("Changes made by hand were not looked for"),
+        // recab still lists what its last look found: more may have changed since.
+        const bool listed = std::any_of(s.changes.cbegin(), s.changes.cend(), [](const Change &c) { return c.byHand; });
+        NoticeModel n{listed                ? tr("There may be more changes made by hand")
+                      : look_ == Look::Idle ? tr("Changes made by hand were not looked for yet")
+                                            : tr("Changes made by hand were not looked for"),
                       {},
                       look_ != Look::Idle,
                       {{look_ == Look::Failed ? tr("Try again") : tr("Look"),
@@ -1382,8 +1399,13 @@ void Window::boot(bool older, bool unchecked)
     if (run_ || !read_)
         return;
     const QString letter = other(), back = booted();
-    boot_->start(letter, tr("If %1 does not start, this computer starts %2 again by itself.").arg(letter, back));
+    // The page stays while the password is asked for; "Starting B" comes once B is picked.
+    wait(client_.asksPassword() ? tr("Waiting for the administrator password to start %1...").arg(letter)
+                                : tr("Picking %1...").arg(letter));
+    showPage(home_);
+    draw();
     afterLooking([this, older, unchecked, letter, back] {
+        draw();
         command(client_.bootOther(older, unchecked), [this, older, letter, back](Run *run, bool ok, const QString &said) {
             if (ok) {
                 // Picked: now restart, once this run is over.
@@ -1391,7 +1413,7 @@ void Window::boot(bool older, bool unchecked)
                 QMetaObject::invokeMethod(this, [this, letter, promise] { restart(letter, promise); }, Qt::QueuedConnection);
                 return;
             }
-            boot_->hide();
+            wait(QString());
             if (declined(run))
                 return;
             if (run->timedOut()) {
@@ -1415,14 +1437,43 @@ void Window::boot(bool older, bool unchecked)
 
 void Window::restart(const QString &letter, const QString &promise)
 {
-    if (run_ || !read_)
+    if (run_)
         return;
+    Run *login = client_.loginReboot();
+    if (!login) {
+        restartAsRoot(letter, promise);
+        return;
+    }
+    wait(QString());
     boot_->start(letter, promise);
-    afterLooking([this] {
-        command(client_.reboot(), [this](Run *run, bool ok, const QString &said) {
+    afterLooking([this, login, letter, promise] {
+        command(login, [this, letter, promise](Run *, bool ok, const QString &) {
             if (ok)
                 return; // the screen stays: the computer is going down
+            // Not shown: the restart as root is still to be tried.
             boot_->hide();
+            wait(client_.asksPassword() ? tr("Waiting for the administrator password to restart the computer...")
+                                        : tr("Restarting the computer..."));
+            QMetaObject::invokeMethod(this, [this, letter, promise] { restartAsRoot(letter, promise); }, Qt::QueuedConnection);
+        });
+    });
+}
+
+void Window::restartAsRoot(const QString &letter, const QString &promise)
+{
+    if (run_)
+        return;
+    wait(client_.asksPassword() ? tr("Waiting for the administrator password to restart the computer...")
+                                : tr("Restarting the computer..."));
+    showPage(home_);
+    draw();
+    afterLooking([this, letter, promise] {
+        command(client_.reboot(), [this, letter, promise](Run *run, bool ok, const QString &said) {
+            wait(QString());
+            if (ok) {
+                boot_->start(letter, promise); // the computer is going down
+                return;
+            }
             if (!declined(run))
                 showOutput(tr("The computer did not restart"), said, {}, true);
         });
