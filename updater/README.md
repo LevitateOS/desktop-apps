@@ -1,7 +1,8 @@
 # updater-gui
 
 The desktop window "Updater", for **mutable installs only** (one root, no A/B). Its rail has **Updates**,
-where it starts, and **Firewall** (only where `/usr/bin/recfirewall` is). Updates shows the
+where it starts, and **Firewall** (only where `/usr/bin/recfirewall` is;
+without it there is no rail, only this one page). Updates shows the
 installed release, checks whether a newer one exists, installs it into the one root and asks for a
 restart. Qt 6 Widgets, C++20, CMake; the shared widgets are in `../kit`. On an A/B system the Recab app does
 this, and the Updater is not installed there (`docs/release-engineering.md` section 6). No agent inside:

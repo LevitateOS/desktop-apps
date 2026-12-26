@@ -618,6 +618,24 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     if (window.firewallPage())
         firewallStory(&window, window.frame(), window.firewallPage(), expect, folder, look);
 
+    // Not installed: the rail without the Firewall entry.
+    {
+        const QByteArray standIn = qgetenv("RECFIREWALL_BIN");
+        qputenv("RECFIREWALL_BIN", QDir(folder).filePath("no-recfirewall").toLocal8Bit());
+        Window without;
+        without.resize(1100, 700);
+        without.show();
+        settle(1500);
+        const QStringList plain = without.frame()->entryTitles();
+        expect("not installed: no Firewall entry (" + plain.join(", ") + ")",
+               plain == QStringList({"A and B", "Settings of both", "Help"}) && !without.firewallPage());
+        if (without.grab().save(QDir(folder).filePath(look + "-no-firewall.png")))
+            ++saved;
+        else
+            ok = false;
+        qputenv("RECFIREWALL_BIN", standIn);
+    }
+
     out << saved << " states, " << (ok ? "all as expected" : "not all as expected") << "\n";
     return ok ? 0 : 1;
 }

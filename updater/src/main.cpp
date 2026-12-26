@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setApplicationName("updater-gui");
     QApplication::setApplicationDisplayName(QObject::tr("Updater"));
-    QApplication::setApplicationVersion("0.2");
+    QApplication::setApplicationVersion("0.2.1");
     QApplication::setDesktopFileName("org.levitateos.updater");
     QApplication::setWindowIcon(QIcon::fromTheme("org.levitateos.updater", QIcon::fromTheme("system-software-update")));
 
@@ -54,7 +54,7 @@ int main(int argc, char **argv)
 #endif
 
     Window window;
-    rememberWindowSize(&window, "updater", {960, 700}, !pictures);
+    rememberWindowSize(&window, "updater", window.frame() ? QSize(960, 700) : QSize(760, 640), !pictures);
 #ifndef LEVITATE_NO_STORIES
     if (pictures)
         return takeShots(window, parser.value(shots), parser.isSet(look) ? parser.value(look) : QStringLiteral("levitate"));

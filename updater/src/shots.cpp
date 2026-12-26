@@ -34,6 +34,20 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     window.frame()->choose(QStringLiteral("updates"));
     settle(300);
     ok &= window.grab().save(QDir(folder).filePath(look + QStringLiteral("-updates.png")));
+
+    // Not installed: the window without a rail, as before the Firewall page.
+    window.hide();
+    const QByteArray standIn = qgetenv("RECFIREWALL_BIN");
+    qputenv("RECFIREWALL_BIN", QDir(folder).filePath(QStringLiteral("no-recfirewall")).toLocal8Bit());
+    Window without;
+    without.resize(760, 640);
+    without.show();
+    waitFor([&] { return without.read(); }, 20);
+    settle(300);
+    expect(QStringLiteral("not installed: no rail and no Firewall page"), !without.frame() && !without.firewallPage());
+    ok &= without.grab().save(QDir(folder).filePath(look + QStringLiteral("-no-firewall.png")));
+    qputenv("RECFIREWALL_BIN", standIn);
+
     out << (ok ? "all as expected" : "something was not as expected") << "\n";
     return ok ? 0 : 1;
 }

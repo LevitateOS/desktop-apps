@@ -1,5 +1,5 @@
 // The one window: the installed release, "Check for updates", the install, and
-// the firewall page.
+// the firewall page where recfirewall is installed.
 #pragma once
 
 #include "before.h"
@@ -35,6 +35,7 @@ public:
     void refresh();
 
     // For the checks.
+    // Null, as the page: without the Firewall entry there is no rail.
     Frame *frame() const { return frame_; }
     // Null when recfirewall is not on this computer.
     FirewallPage *firewallPage() const { return firewall_; }
@@ -47,14 +48,15 @@ private:
     void applyNow(const QString &version, bool resuming);
     void ask(const BeforePage::Content &content, std::function<void()> go);
     void showMain();
+    void say(const QString &words); // in the status line
     BeforePage::Content installContent(const QString &title, const QString &go, const QString &first) const;
 
     UpdaterClient client_;
     ReleaseCheck *updates_;
     Refresher *refresher_;
-    Frame *frame_;
+    Frame *frame_ = nullptr;
     FirewallPage *firewall_ = nullptr;
-    QStackedWidget *pages_; // the two entries of the rail
+    QStackedWidget *pages_ = nullptr; // the two entries of the rail
     QStackedWidget *stack_; // the pages of "Updates"
     MainPage *main_;
     InstallPage *install_;
