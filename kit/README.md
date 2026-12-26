@@ -1,6 +1,6 @@
 # kit
 
-What `recipe/`, `recab/` and `disk/` share (Recab has the frame and Help but no first page, and no Before page). Each app lists the kit
+What `recipe/`, `recab/`, `disk/` and `updater/` share (Recab has the frame and Help but no first page, and no Before page; the Updater has the frame without Help). Each app lists the kit
 sources it uses in its own `CMakeLists.txt` (`../kit/frame.cpp` and so on) and
 adds `../kit` to its include path. Colours come from the desktop's palette
 only: no stylesheet.
@@ -20,6 +20,9 @@ only: no stylesheet.
 | `release.*` | `ReleaseCheck` (`recupdate check --json`, and the files the daily check and the release left) and `ReleaseCard`: checking, up to date, a newer release, or the failure; the apps' "Check for updates". A turned-off daily check (`"automatic": false`) adds "Automatic checks are off" with the line that turns it back on, and the old file's release is said to have been found by the automatic check before it was turned off |
 | `releasepage.*` | the page of "Check for updates" that the frame owns, with the button that starts the app that installs |
 | `install.*` | `InstallPage`: the steps and progress of `recab update --json` / `recupdate apply --json` as the JSON lines come (`note` lines under the steps), then the result; an up-to-date answer (`done` with `up_to_date`) gets its own words, and the app can add lines and result buttons (`addLine`, `addAction`) |
+| `firewall.*` | the "Firewall" page of the Recab app and the Updater (below) |
+| `firewallstory.*` | its checks and pictures, the same in both apps; only the picture modes use it |
+| `fixtures/` | the stand-ins of the Firewall page: `recfirewall`, and `root-helper` in place of `pkexec` |
 | `before.*` | `BeforePage`: what will happen, shown before anything starts (below) |
 
 ## The frame
@@ -80,6 +83,32 @@ connect(frame_, &Frame::chosen, this, [this](const QString &key) {
     stack_->setCurrentWidget(pageFor(key));
 });
 ```
+
+## The Firewall page
+
+`FirewallPage(rootHelper)` (`firewall.*`) is `docs/recfirewall.md` section 5, written once. From top to bottom:
+Status, Open, Wants to be reached, Refused in the last hour, Opened by other programs, A device cannot
+connect; a part with nothing in it is left out, except Open. It shows the answers of
+`recfirewall state|check|change ... --json` in their own words and has no rules, defaults or warnings of
+its own. **Open...** asks for the port, from where (nothing picked) and why; **Close...** and **Open...**
+show what `change --preview` answers before **Close it** or **Open it**. Errors have the answer's sentence
+and `next`, with "Copy for agent". Every label is plain text.
+
+`state` is read as the person, when the page is chosen, on F5 and on coming back to the window; it never
+asks for a password. After a press the program runs through the app's root helper: **Look**
+(`state`), **Check** and the change itself. What only the administrator sees stays as it was last looked
+at, with the time; the word on whether the rules are active stays only while the openings are the same.
+polkit's actions are recfirewall's (`tools/recfirewall/data`), installed by its recipe.
+
+An app shows the entry only when `FirewallPage::available()`, and calls `refresh()` when it shows the page.
+
+| Setting | What | Default |
+|---|---|---|
+| `RECFIREWALL_BIN` | the program that is `recfirewall`; empty or not there: no "Firewall" entry | `/usr/bin/recfirewall` |
+
+The stand-in `fixtures/recfirewall` takes `RECFIREWALL_STANDIN_SCENARIO` (usual, empty, refused, much,
+error, missing, broken) and keeps its openings in `RECFIREWALL_STANDIN_STATE`;
+`RECFIREWALL_STANDIN_CANCEL=1` is a closed password dialog.
 
 ## Before
 

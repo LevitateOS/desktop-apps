@@ -9,7 +9,8 @@ nothing here offers to repair a failed start.
 
 ## What a person sees
 
-The rail has **A and B**, **Settings of both** and Help. The status line says
+The rail has **A and B**, **Settings of both**, **Firewall** (only where
+`/usr/bin/recfirewall` is; kit `firewall.*`, see [`../kit/README.md`](../kit/README.md)) and Help. The status line says
 which one is used ("You are using A. It is locked, and B is open.") and has
 **Check for updates**.
 
@@ -102,6 +103,12 @@ the start-up set aside, and other requests that wait.
 into B**, or **Reinstall** when the system is up to date (kit `release.*`). If B
 has changed the same things, the copy question comes first.
 
+### Firewall
+
+What may reach this computer, the same page as in the Updater ([`../kit/README.md`](../kit/README.md), "The
+Firewall page"). It reads without a password and asks for one after **Look**, **Check**, **Open it** or
+**Close it**, through `RECAB_GUI_ROOT_HELPER`.
+
 ### Reading, password, keyboard
 
 F5, Ctrl+R and coming back to the window after twenty seconds read again. Reading
@@ -150,6 +157,7 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
   RECAB_GUI_REBOOT=$F/reboot RECAB_GUI_LOGIN_REBOOT=$F/login-reboot \
   RECAB_STANDIN_REBOOT_MARK=$S/rebooted \
   RECUPDATE_BIN=$PWD/updater/fixtures/recupdate \
+  RECFIREWALL_BIN=$PWD/kit/fixtures/recfirewall RECFIREWALL_STANDIN_STATE=$S/firewall.json \
   build/recab/recab-gui --look levitate
 ```
 
@@ -180,7 +188,7 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
 stand-ins, saves each at 1100 x 700 and at 800 x 600, checks what the window
 says, that no text is cut off and that every button can be reached with Tab, and
 exits 1 with "not as expected: ..." lines if something failed. It refuses to
-start unless the stand-ins (also `RECUPDATE_*`) and scratch `HOME` and `XDG_*`
+start unless the stand-ins (also `RECUPDATE_*` and `RECFIREWALL_*`) and scratch `HOME` and `XDG_*`
 folders are named in the environment.
 
 ## The source
@@ -193,7 +201,7 @@ folders are named in the environment.
 | `src/pages.*` | the pages |
 | `src/dialog.*` | the warning |
 | `src/window.*` | what is shown when, and what each button does |
-| `src/shots.*` | the pictures |
+| `src/shots.*` | the pictures (the Firewall page's are `../kit/firewallstory.*`) |
 | `fixtures/` | the stand-ins |
 | `data/` | the menu entry and the polkit actions |
 
@@ -201,6 +209,8 @@ folders are named in the environment.
 
 - Checked only offscreen against the stand-ins: not run with a real recab, polkit,
   `recupdate` or restart, or on a real desktop theme.
+- The Firewall page was never run with real polkit: against its stand-in, and against a real
+  `recfirewall` in a namespace.
 - A request to reset or restore settings cannot be taken back: recab has no
   command for it.
 - Saved settings from before a release have no date; recab does not say it.

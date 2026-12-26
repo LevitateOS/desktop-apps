@@ -7,8 +7,8 @@ This repository contains the desktop applications and shared components used by 
 | Directory | Program | Purpose |
 |---|---|---|
 | [`recipe/`](recipe/) | `recipe-gui` | Browse software and recipes, inspect what software may use, and install, update, or remove software. |
-| [`recab/`](recab/) | `recab-gui` | Show how the two systems, A and B, differ; copy one over to the other, restart into it, install a release, and save or bring back the settings they share. |
-| [`updater/`](updater/) | `updater-gui` | Mutable installs only: show the installed release, check for updates, install one into the one root and ask for a restart. |
+| [`recab/`](recab/) | `recab-gui` | Show how the two systems, A and B, differ; copy one over to the other, restart into it, install a release, save or bring back the settings they share, and the Firewall page. |
+| [`updater/`](updater/) | `updater-gui` | Mutable installs only: show the installed release, check for updates, install one into the one root and ask for a restart; and the Firewall page. |
 | [`disk/`](disk/) | `disk-gui` | Inspect disk usage, browse files and known leftovers, and, on an A/B computer, compare the two roots. |
 
 The apps share widgets and window components in [`kit/`](kit/). Each app has its own README with further details, configuration, and checks.
@@ -35,7 +35,7 @@ To install, optionally choose an installation prefix:
 cmake --install build --prefix /usr/local
 ```
 
-The option `LEVITATE_STORIES` (default ON) compiles each app's picture/story mode (`--shots`, and for Recipe `--try`, `--keep`, `--read-only`) for developers working from a checkout. The OS build configures with `-DLEVITATE_STORIES=OFF`: the story sources are then not compiled and the options do not exist in the programs. The Updater has no story code. Each app's own folder accepts the same option.
+The option `LEVITATE_STORIES` (default ON) compiles each app's picture/story mode (`--shots`, and for Recipe `--try`, `--keep`, `--read-only`) for developers working from a checkout. The OS build configures with `-DLEVITATE_STORIES=OFF`: the story sources are then not compiled and the options do not exist in the programs. The Updater's story walks its Firewall page only. Each app's own folder accepts the same option.
 
 Each application can also be configured and built from its own directory. For example:
 
@@ -46,6 +46,12 @@ cmake --build build/recipe
 
 Refer to the corresponding application README for runtime setup and safe use of its fixture-based checks. In particular, the `--shots` modes can run programs and write state; use the documented stand-ins and scratch directories rather than an ordinary user environment.
 
+## Firewall
+
+The Recab app and the Updater have the same "Firewall" page (`kit/firewall.*`): what `recfirewall` says may
+reach this computer, opening and closing a port, and why a device cannot connect. The entry is there only
+where `/usr/bin/recfirewall` is.
+
 ## Check for updates
 
 Every app has a "Check for updates" (`recupdate check --json`). Recipe and Recdirstat only say what is
@@ -54,7 +60,7 @@ The Updater is installed on mutable systems only (`updater/CMakeLists.txt` lists
 
 ## Integration
 
-The apps are plain front ends over their system tools (`recipe`, `recab` and the disk tools). Failure and output views have a "Copy for agent" button, which only puts the text on the clipboard. They can be launched with fixture programs for development; each app README documents the relevant environment variables. Production use may also require the underlying LevitateOS tools and desktop authorization support for privileged operations.
+The apps are plain front ends over their system tools (`recipe`, `recab`, `recfirewall` and the disk tools). Failure and output views have a "Copy for agent" button, which only puts the text on the clipboard. They can be launched with fixture programs for development; each app README documents the relevant environment variables. Production use may also require the underlying LevitateOS tools and desktop authorization support for privileged operations.
 
 ## Licence
 

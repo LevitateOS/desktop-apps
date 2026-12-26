@@ -19,6 +19,8 @@ public:
     Run *reboot();
 
     bool asksPassword() const { return !rootHelper_.isEmpty(); }
+    // The program that runs things as root (pkexec); empty: none.
+    QString rootHelper() const { return rootHelper_; }
     QString commandWords(const QStringList &arguments) const;
 
 private:

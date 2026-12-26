@@ -1,5 +1,7 @@
 #include "shots.h"
 
+#include "firewall.h"
+#include "firewallstory.h"
 #include "look.h"
 #include "widgets.h"
 #include "window.h"
@@ -607,6 +609,14 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     idle();
     says("read again without the password", "A and B have the same programs");
     says("read again without the password", "Changes made by hand were not looked for yet");
+
+    // ---- Firewall: the third entry, and the page the Updater has too.
+    const QStringList rail = window.frame()->entryTitles();
+    expect("the rail has Firewall after the two others (" + rail.join(", ") + ")",
+           rail == QStringList({"A and B", "Settings of both", "Firewall", "Help"}));
+    expect("there is a Firewall page", window.firewallPage());
+    if (window.firewallPage())
+        firewallStory(&window, window.frame(), window.firewallPage(), expect, folder, look);
 
     out << saved << " states, " << (ok ? "all as expected" : "not all as expected") << "\n";
     return ok ? 0 : 1;

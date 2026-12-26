@@ -24,6 +24,10 @@ ALLOWED = [
 ]
 
 command = sys.argv[1:]
+# The Firewall page's commands have their own stand-in.
+if command[0] == os.environ.get("RECFIREWALL_BIN"):
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../kit/fixtures/root-helper")
+    os.execv(helper, [helper] + command)
 if os.environ.get("RECAB_STANDIN_CANCEL") == "1" or (
         os.environ.get("RECAB_STANDIN_CANCEL_FILE") and os.path.exists(os.environ["RECAB_STANDIN_CANCEL_FILE"])):
     print("Error executing command as another user: Request dismissed", file=sys.stderr)

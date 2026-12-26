@@ -1,6 +1,7 @@
 #include "window.h"
 
 #include "closeguard.h"
+#include "firewall.h"
 #include "look.h"
 #include "refresh.h"
 #include "words.h"
@@ -174,6 +175,11 @@ Window::Window(QWidget *parent)
     frame_->setContent(stack_);
     frame_->addEntry("home", tr("A and B"));
     frame_->addEntry("settings", tr("Settings of both"));
+    if (FirewallPage::available()) {
+        firewall_ = new FirewallPage(client_.rootHelper());
+        stack_->addWidget(firewall_);
+        frame_->addEntry("firewall", tr("Firewall"));
+    }
     frame_->select("home");
     setCentralWidget(frame_);
     dialog_ = new WarnDialog(this);
@@ -185,7 +191,11 @@ Window::Window(QWidget *parent)
             frame_->select("home");
             return;
         }
-        if (key == QLatin1String("settings")) {
+        if (key == QLatin1String("firewall")) {
+            showPage(firewall_);
+            firewall_->leave();
+            firewall_->refresh();
+        } else if (key == QLatin1String("settings")) {
             showPage(settings_);
             drawSettings();
             if (!client_.asksPassword())
@@ -238,6 +248,8 @@ Window::Window(QWidget *parent)
         }
         if (!run_)
             release_->readFile();
+        if (firewall_ && shownPage() == firewall_)
+            firewall_->refresh();
     });
 
     release_->readFile();
@@ -320,7 +332,9 @@ void Window::reload(bool compare)
         closeDialog();
         const QString shown = ok ? problem : tr("recab did not answer. \u201cCopy for agent\u201d copies what it said.");
         home_->showProblem(shown, problem, ask, [this, ask] { reload(ask); });
-        showPage(home_);
+        // The firewall can be seen whatever recab says.
+        if (!firewall_ || shownPage() != firewall_)
+            showPage(home_);
     });
     reading_->start();
 }

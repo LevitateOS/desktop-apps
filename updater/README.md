@@ -1,12 +1,19 @@
 # updater-gui
 
-The desktop window "Updater", for **mutable installs only** (one root, no A/B). One page. It shows the
+The desktop window "Updater", for **mutable installs only** (one root, no A/B). Its rail has **Updates**,
+where it starts, and **Firewall** (only where `/usr/bin/recfirewall` is). Updates shows the
 installed release, checks whether a newer one exists, installs it into the one root and asks for a
 restart. Qt 6 Widgets, C++20, CMake; the shared widgets are in `../kit`. On an A/B system the Recab app does
 this, and the Updater is not installed there (`docs/release-engineering.md` section 6). No agent inside:
 only "Copy for agent" on a failure.
 
-## What a person sees
+## Firewall
+
+The same page as in the Recab app ([`../kit/README.md`](../kit/README.md), "The Firewall page"): what may
+reach this computer. It reads without a password and asks for one after **Look**, **Check**, **Open it** or
+**Close it**, through `UPDATER_GUI_ROOT_HELPER`. While an update runs, its page stays in view.
+
+## What a person sees (Updates)
 
 - **The first screen**, after "Reading the installed release": "Installed release" (for example
   "LevitateOS 1.0"), "Updates" with "Check for updates", and until an install has finished through this
@@ -55,11 +62,22 @@ action, **`org.levitateos.updater.run`**, for `/usr/bin/recupdate`.
 
 ## Build
 
-The Updater has no story mode; `-DLEVITATE_STORIES=OFF` (what the OS build passes to every app) is accepted and changes nothing here.
-
 ```sh
 cmake -S updater -B build/updater -G Ninja
 cmake --build build/updater
+```
+
+With `LEVITATE_STORIES` (default ON; the OS build passes OFF) `--shots FOLDER` walks the **Firewall page**
+against `../kit/fixtures` and saves a picture at each point. It does not walk an update. From this
+repository's root:
+
+```sh
+S=$(mktemp -d); K=$PWD/kit/fixtures; mkdir -p $S/home $S/cfg $S/state $S/data $S/rt $S/ru
+HOME=$S/home XDG_CONFIG_HOME=$S/cfg XDG_STATE_HOME=$S/state XDG_DATA_HOME=$S/data XDG_RUNTIME_DIR=$S/rt \
+  QT_QPA_PLATFORM=offscreen RECFIREWALL_BIN=$K/recfirewall RECFIREWALL_STANDIN_STATE=$S/firewall.json \
+  UPDATER_GUI_ROOT_HELPER=$K/root-helper UPDATER_GUI_REBOOT=/bin/true \
+  RECUPDATE_BIN=$PWD/updater/fixtures/recupdate RECUPDATE_STATE_DIR=$S/ru RECUPDATE_RELEASE_FILE=$S/release.json \
+  build/updater/updater-gui --look levitate --shots $S/pictures
 ```
 
 ## Installed files (for mutable installs only)
@@ -79,13 +97,14 @@ cmake --build build/updater
 | `src/pages.*` | the first screen and the restart problem |
 | `src/window.*` | the window: reading, install, finish, restart, the Before page |
 | `../kit/release.*`, `../kit/install.*` | the check and the live install page |
+| `../kit/frame.*`, `../kit/firewall.*` | the rail, and the Firewall page |
+| `src/shots.*` | the pictures of the Firewall page |
 | `data/` | the menu entry and the polkit action |
 
 ## Not done
 
-- No story (`--shots`) and no stand-in programs: the owner's rule was to write code only.
-- Not run: the app was never started, nothing was shown or photographed; it compiled and nothing more.
-  `recupdate`, `recab update` and `recupdate apply` did not exist when it was written: it follows
-  `docs/release-engineering.md` section 10 only.
+- No story of checking or installing an update: of **Updates** only the first screen was seen, offscreen,
+  against the stand-in `fixtures/recupdate`. It follows `docs/release-engineering.md` section 10.
+- The Firewall page was seen offscreen only: not with real polkit or on a real desktop.
 - That an install finished through this app (the one-root sentence on the first screen) is kept in QSettings, per
   person; an update made elsewhere does not count.

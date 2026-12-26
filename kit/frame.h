@@ -1,4 +1,4 @@
-// The window every app of the three shares: a rail on the left (the app's
+// The window the apps share: a rail on the left (the app's
 // name, then the app's own entries, then Help), the app's pages in the
 // middle, and a status line. An
 // app's window uses it as its central widget and keeps its own pages in one
@@ -24,8 +24,9 @@ class ReleasePage;
 class Frame : public QWidget {
     Q_OBJECT
 public:
-    // `Updater` is only ever started from here (the program that installs a
-    // release on a mutable system): no window uses a frame as that app.
+    // `Updater` (the program that installs a release on a mutable system) has
+    // the rail with its own entries only: no Help, no first page, and no "Check
+    // for updates" in the status line.
     enum App { Recipe, Recab, Recdirstat, Updater };
 
     // `app` is the app this window is: its name heads the rail.

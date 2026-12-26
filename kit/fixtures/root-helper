@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""A stand-in for pkexec for the Firewall page: it runs the stand-in recfirewall
+as if it were root, and nothing else.
+RECFIREWALL_STANDIN_CANCEL=1: the person closes the password dialog."""
+import os
+import sys
+
+command = sys.argv[1:]
+if os.environ.get("RECFIREWALL_STANDIN_CANCEL") == "1":
+    print("Error executing command as another user: Request dismissed", file=sys.stderr)
+    sys.exit(126)
+if len(command) < 2 or command[0] != os.environ.get("RECFIREWALL_BIN") or command[1] not in ("state", "check", "change"):
+    print("root-helper stand-in: not a command the page may run: %s" % " ".join(command), file=sys.stderr)
+    sys.exit(2)
+os.environ["RECFIREWALL_STANDIN_ROOT"] = "1"
+os.execv(command[0], command)

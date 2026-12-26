@@ -16,6 +16,7 @@
 
 #include <functional>
 
+class FirewallPage;
 class QCloseEvent;
 class QMessageBox;
 class QStackedWidget;
@@ -35,6 +36,8 @@ public:
     SettingsPage *settingsPage() const { return settings_; }
     UpdatesPage *updatesPage() const { return updates_; }
     OutputPage *outputPage() const { return output_; }
+    // Null when recfirewall is not on this computer.
+    FirewallPage *firewallPage() const { return firewall_; }
     WarnDialog *dialog() const { return dialog_; }
     BootScreen *bootScreen() const { return boot_; }
     Frame *frame() const { return frame_; }
@@ -177,6 +180,7 @@ private:
     SettingsPage *settings_;
     UpdatesPage *updates_;
     OutputPage *output_;
+    FirewallPage *firewall_ = nullptr;
     WarnDialog *dialog_;
     BootScreen *boot_;
     QPointer<QMessageBox> closeBox_;

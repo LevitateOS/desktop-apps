@@ -1,6 +1,8 @@
 #include "window.h"
 
 #include "closeguard.h"
+#include "firewall.h"
+#include "frame.h"
 #include "pages.h"
 #include "refresh.h"
 #include "words.h"
@@ -10,7 +12,6 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QStackedWidget>
-#include <QStatusBar>
 #include <QTime>
 #include <QToolButton>
 
@@ -28,7 +29,34 @@ Window::Window(QWidget *parent)
     before_ = new BeforePage;
     for (QWidget *page : {static_cast<QWidget *>(main_), static_cast<QWidget *>(install_), static_cast<QWidget *>(before_)})
         stack_->addWidget(page);
-    setCentralWidget(stack_);
+    pages_ = new QStackedWidget;
+    pages_->addWidget(stack_);
+    frame_ = new Frame(Frame::Updater);
+    frame_->setContent(pages_);
+    frame_->addEntry(QStringLiteral("updates"), tr("Updates"));
+    if (FirewallPage::available()) {
+        firewall_ = new FirewallPage(client_.rootHelper());
+        pages_->addWidget(firewall_);
+        frame_->addEntry(QStringLiteral("firewall"), tr("Firewall"));
+    }
+    frame_->select(QStringLiteral("updates"));
+    setCentralWidget(frame_);
+    setMinimumSize(800, 600);
+
+    connect(frame_, &Frame::chosen, this, [this](const QString &key) {
+        // While an update runs, the page that shows it stays.
+        if (installing_) {
+            frame_->select(QStringLiteral("updates"));
+            return;
+        }
+        if (key == QLatin1String("firewall")) {
+            pages_->setCurrentWidget(firewall_);
+            firewall_->leave();
+            firewall_->refresh();
+        } else {
+            pages_->setCurrentWidget(stack_);
+        }
+    });
 
     connect(main_, &MainPage::install, this, [this] { install(); });
     connect(main_, &MainPage::finish, this, [this] { finishInterrupted(); });
@@ -71,7 +99,7 @@ Window::Window(QWidget *parent)
     });
     connect(updates_, &ReleaseCheck::fileRead, this, [this] {
         read_ = true;
-        statusBar()->showMessage(tr("Read at %1").arg(QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
+        frame_->setStatus(tr("Read at %1").arg(QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
         if (stack_->currentWidget() == main_)
             main_->show(updates_, restartFor_, installedBefore_);
     });
@@ -84,20 +112,22 @@ Window::Window(QWidget *parent)
     again->setToolTip(tr("Read the installed release and the last automatic check again (F5)"));
     again->setAutoRaise(true);
     connect(again, &QToolButton::clicked, this, &Window::refresh);
-    statusBar()->addPermanentWidget(again);
+    frame_->addStatusWidget(again);
 
     main_->showLoading(tr("Reading the installed release"), tr("Looking at the release this system runs and at the last check for updates."));
     stack_->setCurrentWidget(main_);
-    statusBar()->showMessage(tr("Reading…"));
+    frame_->setStatus(tr("Reading…"));
     updates_->readFile();
 }
 
 void Window::refresh()
 {
+    if (firewall_ && pages_->currentWidget() == firewall_)
+        firewall_->refresh();
     // The words of a Before page and of a run are true of what was read when they were shown.
     if (installing_ || stack_->currentWidget() != main_)
         return;
-    statusBar()->showMessage(tr("Reading…"));
+    frame_->setStatus(tr("Reading…"));
     updates_->readFile();
     refresher_->fresh();
 }
@@ -195,7 +225,7 @@ void Window::restart(bool askFirst)
             const QString said = run->problem();
             run->deleteLater();
             if (ok) {
-                statusBar()->showMessage(tr("The computer is restarting…"));
+                frame_->setStatus(tr("The computer is restarting…"));
                 showMain();
             } else {
                 main_->showProblem(tr("The computer did not restart"),
@@ -246,7 +276,7 @@ void Window::closeEvent(QCloseEvent *event)
             return;
         }
         closeAfterStop_ = true;
-        statusBar()->showMessage(running->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
+        frame_->setStatus(running->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
         running->stop();
     });
     box->open();

@@ -220,14 +220,16 @@ Frame::Frame(App app, QWidget *parent)
     own->setSpacing(2);
     railColumn->addWidget(appEntries_);
     railColumn->addStretch();
-    // The shared entry, below the gap.
-    auto *help = new RailButton(tr("Help"));
-    help->setAccessibleDescription(tr("How %1 works and where to look when something is wrong").arg(tr(apps[app].name)));
-    entries_.insert(helpKey(), help);
-    order_ << help;
-    railColumn->addWidget(help);
-    connect(help, &QAbstractButton::clicked, this, [this] { choose(helpKey()); });
-    connect(help, &RailButton::stepped, this, [this, help](int by) { step(help, by); });
+    // The shared entry, below the gap. The Updater has its two pages only.
+    if (app != Updater) {
+        auto *help = new RailButton(tr("Help"));
+        help->setAccessibleDescription(tr("How %1 works and where to look when something is wrong").arg(tr(apps[app].name)));
+        entries_.insert(helpKey(), help);
+        order_ << help;
+        railColumn->addWidget(help);
+        connect(help, &QAbstractButton::clicked, this, [this] { choose(helpKey()); });
+        connect(help, &RailButton::stepped, this, [this, help](int by) { step(help, by); });
+    }
     shell->addWidget(left);
     shell->addWidget(new Divider);
 
@@ -279,6 +281,8 @@ Frame::Frame(App app, QWidget *parent)
             showRelease();
     });
     status->addWidget(releaseButton_);
+    // The Updater is the check for updates itself.
+    releaseButton_->setVisible(app != Updater);
     outer->addWidget(line);
 
     flashTimer_ = new QTimer(this);
@@ -313,8 +317,8 @@ void Frame::addEntry(const QString &key, const QString &title)
 {
     auto *button = new RailButton(title);
     entries_.insert(key, button);
-    // Before the shared entry (Help), which is last in the order.
-    order_.insert(order_.size() - 1, button);
+    // Before the shared entry (Help), which is last in the order where there is one.
+    order_.insert(order_.size() - (entries_.contains(helpKey()) ? 1 : 0), button);
     static_cast<QVBoxLayout *>(appEntries_->layout())->addWidget(button);
     connect(button, &QAbstractButton::clicked, this, [this, key] { choose(key); });
     connect(button, &RailButton::stepped, this, [this, button](int by) { step(button, by); });
@@ -512,7 +516,7 @@ void Frame::showEvent(QShowEvent *event)
     // The first time this person opens this app: the page before the app's own.
     // The app has been reading since it was made; nothing here waits for it.
     // The Recab window opens on A and B as they are: it has no such page by itself.
-    if (!firstRunChecked_ && app_ != Recab) {
+    if (!firstRunChecked_ && app_ != Recab && app_ != Updater) {
         firstRunChecked_ = true;
         if (FirstRunPage::wanted(app_))
             showFirstRun();

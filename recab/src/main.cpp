@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setApplicationName("recab-gui");
     QApplication::setApplicationDisplayName(QObject::tr("Recab"));
-    QApplication::setApplicationVersion("0.3.1");
+    QApplication::setApplicationVersion("0.4.0");
     QApplication::setDesktopFileName("org.levitateos.recab");
     QApplication::setWindowIcon(QIcon::fromTheme("org.levitateos.recab", QIcon::fromTheme("system-software-update")));
 
@@ -46,7 +46,8 @@ int main(int argc, char **argv)
     // A picture run must not reach the person's real system: it needs every stand-in named.
     if (parser.isSet(shots)) {
         const int refused = guardPictureMode("recab-gui", {"RECAB_GUI_RECAB", "RECAB_GUI_REBOOT", "RECAB_GUI_LOGIN_REBOOT", "RECAB_STANDIN_STATE", "RECAB_STANDIN_REBOOT_MARK",
-                                                            "RECUPDATE_BIN", "RECUPDATE_RELEASE_FILE", "RECUPDATE_STATE_DIR"}, {"RECAB_GUI_ROOT_HELPER"});
+                                                            "RECUPDATE_BIN", "RECUPDATE_RELEASE_FILE", "RECUPDATE_STATE_DIR",
+                                                            "RECFIREWALL_BIN", "RECFIREWALL_STANDIN_STATE"}, {"RECAB_GUI_ROOT_HELPER"});
         if (refused)
             return refused;
     }

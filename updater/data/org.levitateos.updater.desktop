@@ -6,4 +6,4 @@ Comment=Check for a newer release of this system and install it
 Exec=updater-gui
 Icon=org.levitateos.updater
 Categories=Qt;System;Settings;
-Keywords=update;release;upgrade;system;
+Keywords=update;release;upgrade;system;firewall;

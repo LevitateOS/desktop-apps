@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""A stand-in for `recfirewall`, for running the Firewall page from a checkout.
+It answers `state`, `check` and `change` in the JSON of
+tools/recfirewall/README.md and touches no firewall.
+
+RECFIREWALL_STANDIN_SCENARIO  usual (the default), empty, refused, much,
+                              error (a mistake in the file, rules that differ),
+                              missing (no rules loaded), broken (no answer)
+RECFIREWALL_STANDIN_STATE     a file that keeps the openings between calls,
+                              so that a change shows afterwards
+RECFIREWALL_STANDIN_ROOT=1    set by root-helper: the answer as root has it
+"""
+import json
+import os
+import sys
+
+SCENARIO = os.environ.get("RECFIREWALL_STANDIN_SCENARIO", "usual")
+STATE = os.environ.get("RECFIREWALL_STANDIN_STATE", "")
+ROOT = os.environ.get("RECFIREWALL_STANDIN_ROOT") == "1"
+
+SSH = {"port": "22/tcp", "from": "anywhere", "why": "Sign in over SSH"}
+MDNS = {"port": "5353/udp", "from": "multicast", "why": "Find printers and other devices (mDNS)"}
+JELLYFIN = {"port": "8096/tcp", "from": "private", "why": "Jellyfin for the television",
+            "by": "agent", "since": "2026-12-26"}
+MUCH = [SSH, MDNS, JELLYFIN,
+        {"port": "6000-6010/tcp", "from": "private", "why": "Games with the others in the house"},
+        {"port": "445/tcp", "from": ["192.168.1.20", "10.8.0.0/24", "fd00:1234:5678:9abc::/64"],
+         "why": "Share the photographs with the laptop and with the computer at work, over the tunnel, "
+                "until the move to the new disk is finished"},
+        {"port": "51820/udp", "from": "anywhere", "why": "WireGuard"},
+        {"port": "3000/tcp", "from": "private", "why": "<b>Not bold</b> <img src=x>"},
+        {"port": "8443/tcp", "from": "private",
+         "why": "https://example.invalid/a-very-long-address-without-any-space-that-has-to-break-somewhere-or-widen-the-page"}]
+PROGRAMS = {"22/tcp": "sshd", "5353/udp": "avahi-daemon", "8096/tcp": "jellyfin", "445/tcp": "smbd"}
+
+
+def openings():
+    if STATE and os.path.exists(STATE):
+        with open(STATE) as f:
+            return json.load(f)
+    return {"empty": [], "much": MUCH, "usual": [SSH, MDNS, JELLYFIN,
+            {"port": "8920/tcp", "from": "private", "why": "Jellyfin over HTTPS"}]}.get(SCENARIO, [SSH, MDNS, JELLYFIN])
+
+
+def save(open_):
+    if STATE:
+        with open(STATE, "w") as f:
+            json.dump(open_, f)
+
+
+def closed():
+    if SCENARIO == "empty":
+        return []
+    found = [("9090/tcp", "recweb")]
+    if SCENARIO == "much":
+        found += [("631/tcp", "cupsd"), ("5900/tcp", "a-vnc-server-with-a-very-long-program-name"),
+                  ("8000/tcp", "unknown"), ("32400/tcp", "Plex Media Server")]
+    taken = [o["port"] for o in openings()]
+    return [{"port": p, "program": n} for p, n in found if p not in taken]
+
+
+def refused():
+    if SCENARIO == "empty":
+        return []
+    if SCENARIO == "much":
+        return [{"address": "192.168.1.%d" % (20 + i), "port": "%d/tcp" % (9090 + i), "times": 1 + i * 7}
+                for i in range(6)] + [{"address": "fd00:1234:5678:9abc:def0:1234:5678:9abc", "port": "8920/tcp", "times": 2}]
+    if SCENARIO == "refused":
+        return [{"address": "192.168.1.20", "port": "9090/tcp", "times": 4},
+                {"address": "192.168.1.33", "port": "8920/tcp", "times": 1}]
+    return [{"address": "192.168.1.20", "port": "8920/tcp", "times": 4}]
+
+
+def others():
+    if SCENARIO == "empty":
+        return []
+    found = [{"table": "inet netavark", "program": "Podman", "ports": ["8080/tcp"]}]
+    if SCENARIO == "much":
+        found += [{"table": "ip filter", "program": "Docker", "ports": ["5432/tcp", "6379/tcp", "9200/tcp"]},
+                  {"table": "inet homemade", "program": None, "ports": ["1234/udp"]}]
+    return found
+
+
+MISTAKE = "/etc/recfirewall.toml has a mistake on line 7: `port` is text between quotes."
+
+
+def state():
+    open_ = openings()
+    listening = []
+    for o in open_:
+        program = PROGRAMS.get(o["port"])
+        if program and not ROOT and program in ("sshd", "smbd"):
+            program = "unknown"
+        listening.append(dict(o, listening=program))
+    count = "1 opening." if len(open_) == 1 else "%d openings." % len(open_)
+    answer = {"active": "matches", "next": [], "locked": True, "open": listening,
+              "listening_but_closed": closed(), "other_rules": others(), "refused_lately": refused()}
+    said = [count, "The active rules match the file."]
+    if SCENARIO == "error":
+        answer.update(active="differs", reason=MISTAKE + " The last rules that worked are in force.",
+                      file_mistake={"line": 7, "message": MISTAKE},
+                      next=[{"say": "Correct line 7 of the file, then load it.", "command": "sudo recfirewall load"}],
+                      left_from_firewalld=["The zone `work` had a rich rule that was not taken over."])
+        said[1] = answer["reason"]
+    if SCENARIO == "missing":
+        reason = "The rules are not loaded, so everything that listens can be reached."
+        answer.update(active="missing", reason=reason, locked=False, refused_lately=[],
+                      next=[{"say": "Load the rules of the file.", "command": "sudo recfirewall load"}])
+        said[1] = reason
+    elif answer["listening_but_closed"]:
+        said.append("Listening, but closed to the network: %s." % ", ".join(
+            "%s on %s" % (c["program"], c["port"]) for c in answer["listening_but_closed"][:3]))
+    if not ROOT:
+        reason = "Reading the rules needs administrator rights."
+        answer.update(active="unknown", reason=reason, locked=None, other_rules=None, refused_lately=None,
+                      next=[{"say": "Look with administrator rights.", "command": "sudo recfirewall state"}])
+        said[1] = "Whether the rules are active is not known. " + reason
+        if SCENARIO == "error":
+            answer["reason"] = said[1] = MISTAKE + " " + reason
+    answer["message"] = " ".join(said)
+    return answer
+
+
+def fail(kind, message, next_=None):
+    print(json.dumps({"error": {"kind": kind, "message": message, "next": next_ or []}}))
+    sys.exit(1)
+
+
+def option(args, name):
+    for i, a in enumerate(args):
+        if a.startswith(name + "="):
+            return a[len(name) + 1:]
+        if a == name and i + 1 < len(args):
+            return args[i + 1]
+    return None
+
+
+def change(args):
+    action = args[0]
+    port = args[1] if len(args) > 1 and not args[1].startswith("--") else None
+    preview = "--preview" in args
+    if not preview and not ROOT:
+        fail("needs_root", "Changing the firewall needs administrator rights.")
+    if SCENARIO == "error":
+        fail("file", MISTAKE, [{"say": "Correct line 7 of the file, then load it.", "command": "sudo recfirewall load"}])
+    if not port:
+        fail("missing_argument", "`port` is missing: which port, such as 8096/tcp.")
+    if "/" not in port:
+        fail("wrong_argument", '"%s" is not a port. It is written as 8096/tcp, 53/udp, or a range, 6000-6010/tcp.' % port)
+    before = openings()
+    verb = "would be" if preview else "is now"
+    if action == "open":
+        who, why = option(args, "--from"), option(args, "--why")
+        if who is None:
+            fail("missing_argument", "`from` is missing: who may reach %s?" % port,
+                 [{"say": "`private`: devices on the network you are in. `anywhere`: every network. Or addresses."}])
+        if not who:
+            fail("wrong_argument", "`from` is empty: private, anywhere, or addresses.")
+        if not why:
+            fail("missing_argument", "`why` is missing: what is %s opened for?" % port,
+                 [{"say": "Say in one line what it is for, such as: Jellyfin for the television."}])
+        if who not in ("private", "anywhere", "multicast"):
+            who = [a.strip() for a in who.split(",")]
+        new = {"port": port, "from": who, "why": why, "by": "person", "since": "2026-12-26"}
+        after = [o for o in before if o["port"] != port] + [new]
+        words = {"private": "private addresses", "anywhere": "everyone"}.get(
+            who if isinstance(who, str) else "", "these addresses")
+        message = "%s %s open to %s. No program listens there now." % (port, verb, words)
+        if who == "anywhere":
+            message += " Every network this computer is in can reach it."
+        elif who == "private":
+            message += " Private addresses are not only those at home: a caf\u00e9's network has them too."
+    else:
+        after = [o for o in before if o["port"] != port]
+        message = "%s %s closed." % (port, "would be" if preview else "is")
+        if port == "22/tcp":
+            message += (" This is the way in over SSH: nobody new can sign in over the network then. "
+                        "A connection that is already there goes on, and can open it again.")
+    if not preview:
+        save(after)
+    print(json.dumps({"message": message, "changed": before != after, "preview": preview, "listening": None,
+                      "before": before, "after": after}))
+
+
+def check(args):
+    port = args[0] if args and not args[0].startswith("--") else None
+    if not port:
+        fail("missing_argument", "`port` is missing: which port should the device reach?")
+    who = option(args, "--from")
+    opened = [o for o in openings() if o["port"] == port]
+    refused_here = [r for r in refused() if r["address"] == who] if ROOT else None
+    if opened:
+        cause, message = "nothing_here", "Nothing on this computer stops it. Then the cause is outside it: another network, a router, or a guest WiFi."
+    else:
+        cause, message = "no_opening", "recweb listens on %s, but the firewall has no opening for it." % port
+        if who and refused_here:
+            message += " %s was refused in the last hour." % who
+    print(json.dumps({"message": message, "cause": cause, "port": port, "from": who, "open": opened,
+                      "refused_lately": refused_here, "next": []}))
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--json"]
+    if SCENARIO == "broken":
+        print("recfirewall: cannot read /proc/net: Input/output error", file=sys.stderr)
+        sys.exit(1)
+    if args[:1] == ["state"]:
+        print(json.dumps(state()))
+    elif args[:1] == ["change"] and len(args) > 1:
+        change(args[1:])
+    elif args[:1] == ["check"]:
+        check(args[1:])
+    else:
+        fail("wrong_argument", "The command line is not understood.")
+
+
+main()

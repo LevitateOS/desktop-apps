@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(recab-gui VERSION 0.3.1 LANGUAGES CXX)
+project(recab-gui VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,10 +33,12 @@ qt_add_executable(recab-gui
     ../kit/releasepage.cpp
     ../kit/help.cpp
     ../kit/firstrun.cpp
+    ../kit/firewall.cpp
 )
 if(LEVITATE_STORIES)
     target_sources(recab-gui PRIVATE
         src/shots.cpp
+        ../kit/firewallstory.cpp
     )
 else()
     target_compile_definitions(recab-gui PRIVATE LEVITATE_NO_STORIES)

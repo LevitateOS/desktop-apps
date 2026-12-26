@@ -1,4 +1,5 @@
-// The one window: the installed release, "Check for updates", and the install.
+// The one window: the installed release, "Check for updates", the install, and
+// the firewall page.
 #pragma once
 
 #include "before.h"
@@ -12,6 +13,8 @@
 
 #include <functional>
 
+class FirewallPage;
+class Frame;
 class MainPage;
 class QMessageBox;
 class QCloseEvent;
@@ -31,6 +34,12 @@ public:
     // Reads the files again, as F5 does.
     void refresh();
 
+    // For the checks.
+    Frame *frame() const { return frame_; }
+    // Null when recfirewall is not on this computer.
+    FirewallPage *firewallPage() const { return firewall_; }
+    bool read() const { return read_; }
+
 protected:
     void closeEvent(QCloseEvent *event) override;
 
@@ -43,7 +52,10 @@ private:
     UpdaterClient client_;
     ReleaseCheck *updates_;
     Refresher *refresher_;
-    QStackedWidget *stack_;
+    Frame *frame_;
+    FirewallPage *firewall_ = nullptr;
+    QStackedWidget *pages_; // the two entries of the rail
+    QStackedWidget *stack_; // the pages of "Updates"
     MainPage *main_;
     InstallPage *install_;
     BeforePage *before_;

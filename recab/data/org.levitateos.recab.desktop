@@ -6,4 +6,4 @@ Comment=See how A and B differ, copy one over to the other, restart into the oth
 Exec=recab-gui
 Icon=org.levitateos.recab
 Categories=Qt;System;Settings;
-Keywords=root;system;copy;restart;boot;settings;
+Keywords=root;system;copy;restart;boot;settings;firewall;

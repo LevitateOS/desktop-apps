@@ -54,6 +54,8 @@ public:
     // Whether changes go through a root helper (pkexec), which asks for the
     // administrator password. Without one (the stand-in) they run as the person.
     bool asksPassword() const { return !rootHelper_.isEmpty(); }
+    // The program that runs things as root (pkexec); empty: none.
+    QString rootHelper() const { return rootHelper_; }
 
 private:
     Run *asRoot(const QStringList &arguments, const QString &program = QString());
