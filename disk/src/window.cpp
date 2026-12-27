@@ -548,9 +548,9 @@ void Window::askCompare()
     BeforePage::Content content;
     content.title = state_.known ? tr("Compare root %1 with root %2?").arg(state_.booted, state_.other) : tr("Compare the two roots?");
     content.happensTitle = tr("What happens");
-    content.happens << tr("Both roots are read from start to end: every file of the booted root and of the other one.");
+    content.happens << tr("Both roots are read: the booted root and the other one.");
     content.happens << tr("Neither root is changed. Only what was found is kept, so this window can show it again next time.");
-    content.happens << tr("It takes a few minutes. You can stop it while it reads.");
+    content.happens << tr("It can take a few minutes. You can stop it while it reads.");
     content.happens << (rootHelper_.isEmpty()
                             ? tr("It runs as you, so no password is asked.")
                             : tr("The other root can only be read by the administrator, so you are asked for the administrator password."));

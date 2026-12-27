@@ -469,9 +469,9 @@ void compareShots(Window &window, const Save &save, const Expect &expect)
     expect(QStringLiteral("comparing asks first, on the Before page, under The two roots"),
            window.showingBefore() && window.frame()->selected() == "systems" && words.contains(QStringLiteral("Nothing has started."))
                && !window.comparing());
-    expect(QStringLiteral("it says both roots are read from start to end, neither is changed, it takes a few minutes, and the command that runs"),
-           words.contains(QStringLiteral("read from start to end")) && words.contains(QStringLiteral("Neither root is changed"))
-               && words.contains(QStringLiteral("a few minutes")) && words.contains(QStringLiteral("compare --json --machine-events")));
+    expect(QStringLiteral("it says both roots are read, neither is changed, it can take a few minutes, and the command that runs"),
+           words.contains(QStringLiteral("Both roots are read")) && words.contains(QStringLiteral("Neither root is changed"))
+               && words.contains(QStringLiteral("can take a few minutes")) && words.contains(QStringLiteral("compare --json --machine-events")));
     // The stories run as the person, so no password is asked, and the page says so.
     expect(QStringLiteral("it says the truth about the password (%1)").arg(qEnvironmentVariable("DISK_GUI_ROOT_HELPER").isEmpty() ? "none asked" : "asked"),
            qEnvironmentVariable("DISK_GUI_ROOT_HELPER").isEmpty() ? words.contains(QStringLiteral("no password is asked"))
