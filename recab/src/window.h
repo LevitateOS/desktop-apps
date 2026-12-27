@@ -155,8 +155,6 @@ private:
     View view_ = View::Auto;
     Job job_;
     CopyPlan plan_;
-    // The programs of the other root that a copy may fail to put back.
-    QStringList programs_;
     bool planForUpdate_ = false, planReinstall_ = false;
     bool releaseWaiting_ = false; // the running copy removes a release that waits in the other root
     bool releaseRemoved_ = false; // it did: said until the next one

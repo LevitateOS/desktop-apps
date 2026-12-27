@@ -12,11 +12,26 @@
 #include <QStyle>
 #include <QStyleOptionFocusRect>
 #include <QSvgRenderer>
+#include <QTextDocument>
 #include <QVBoxLayout>
+
+namespace {
+// Words from recipes and commands are shown as they are, never read as markup.
+QLabel *plain(QLabel *label)
+{
+    label->setTextFormat(Qt::PlainText);
+    return label;
+}
+} // namespace
+
+QString richPlain(const QString &words)
+{
+    return words.isEmpty() ? words : Qt::convertFromPlainText(words, Qt::WhiteSpaceNormal);
+}
 
 QLabel *text(const QString &words, bool wrap)
 {
-    auto *label = new QLabel(words);
+    auto *label = plain(new QLabel(words));
     label->setWordWrap(wrap);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
@@ -34,7 +49,7 @@ QLabel *dim(QLabel *label)
 
 QLabel *strong(const QString &words)
 {
-    auto *label = new QLabel(words);
+    auto *label = plain(new QLabel(words));
     QFont font = label->font();
     font.setBold(true);
     label->setFont(font);
@@ -43,7 +58,7 @@ QLabel *strong(const QString &words)
 
 QLabel *heading(const QString &words)
 {
-    auto *label = new QLabel(words);
+    auto *label = plain(new QLabel(words));
     QFont font = label->font();
     font.setPointSizeF(font.pointSizeF() * 1.55);
     font.setWeight(QFont::DemiBold);
@@ -128,6 +143,7 @@ QVBoxLayout *Panel::column()
 ClickLabel::ClickLabel(const QString &words, QWidget *parent)
     : QLabel(words, parent)
 {
+    setTextFormat(Qt::PlainText);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::TabFocus);
 }
@@ -321,8 +337,9 @@ QColor moodColour(const QPalette &palette, Mood mood)
 ElidedLabel::ElidedLabel(const QString &words, QWidget *parent)
     : QLabel(words, parent)
 {
+    setTextFormat(Qt::PlainText);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    setToolTip(words);
+    setToolTip(richPlain(words));
 }
 
 void ElidedLabel::setMood(Mood mood)

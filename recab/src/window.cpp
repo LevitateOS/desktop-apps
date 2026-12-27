@@ -206,7 +206,7 @@ Window::Window(QWidget *parent)
         }
     });
     connect(frame_, &Frame::updatesAsked, this, [this] {
-        if (run_ || !read_)
+        if (run_)
             return;
         frame_->select("home");
         showPage(updates_);
@@ -297,7 +297,8 @@ void Window::reload(bool compare)
     reading_ = compare ? client_.changes() : client_.read();
     if (!read_) {
         home_->showLoading(tr("Reading A and B"), tr("Asking recab which one you are using and what differs."));
-        showPage(home_);
+        if (shownPage() != updates_)
+            showPage(home_);
         frame_->setStatus(tr("Reading A and B..."));
     }
     connect(reading_, &Run::finished, this, [this, compare](bool ok) {
@@ -332,8 +333,8 @@ void Window::reload(bool compare)
         closeDialog();
         const QString shown = ok ? problem : tr("recab did not answer. \u201cCopy for agent\u201d copies what it said.");
         home_->showProblem(shown, problem, ask, [this, ask] { reload(ask); });
-        // The firewall can be seen whatever recab says.
-        if (!firewall_ || shownPage() != firewall_)
+        // The firewall and the releases can be seen whatever recab says.
+        if ((!firewall_ || shownPage() != firewall_) && shownPage() != updates_)
             showPage(home_);
     });
     reading_->start();
@@ -355,7 +356,6 @@ void Window::take(const Status &status)
         full_ = status_.changes;
     } else {
         full_.clear();
-        hiddenKnown_ = false;
     }
     frame_->setStatus(waitingFor_.isEmpty() ? usualStatus() : waitingFor_);
     // Looked for without being asked only while that needs no password.
@@ -1026,7 +1026,7 @@ void Window::drawSettings()
 
 void Window::drawUpdates()
 {
-    updates_->show(other(), installed_, installedNote_, run_ != nullptr);
+    updates_->show(read_ ? other() : tr("the other root"), installed_, installedNote_, run_ != nullptr);
 }
 
 void Window::drawDialog()
@@ -1172,7 +1172,15 @@ void Window::startCopy()
 
 void Window::startUpdate(bool reinstall)
 {
-    runUpdate(reinstall, {});
+    if (read_) {
+        runUpdate(reinstall, {});
+        return;
+    }
+    // Which root takes it is not known yet: both are read, with the password, and then it goes in.
+    showPage(home_);
+    reload(true);
+    if (reading_)
+        connect(reading_, &Run::finished, this, [this, reinstall] { runUpdate(reinstall, {}); });
 }
 
 void Window::runCopy(const RecabClient::Takes &takes)
@@ -1185,13 +1193,6 @@ void Window::runCopy(const RecabClient::Takes &takes)
     job.body = tr("You can keep using %1. %2 cannot be started until this is finished.").arg(booted(), other());
     job.words = tr("%1 goes into %2").arg(booted(), other());
     releaseWaiting_ = hasRelease(status_.changesOf(other()));
-    // A copy that finishes one that was cut off keeps what that one knew.
-    if (!status_.copyUnfinished()) {
-        programs_.clear();
-        for (const Change &c : status_.changesOf(other()))
-            if (c.kind == QLatin1String("package"))
-                programs_ << c.name;
-    }
     releaseRemoved_ = false;
     view_ = View::Job;
     showPage(home_);
@@ -1309,6 +1310,9 @@ void Window::jobDone(Run *run, bool ok)
     if (ok) {
         if (job_.kind == QLatin1String("copy")) {
             releaseRemoved_ = releaseWaiting_;
+            // What the release that is gone ships no longer counts.
+            if (releaseRemoved_)
+                hiddenKnown_ = false;
             // Nothing to do: recab says why.
             const QJsonObject answer = QJsonDocument::fromJson(run->answer()).object();
             QStringList notes;
@@ -1364,12 +1368,16 @@ void Window::jobDone(Run *run, bool ok)
     }
     const bool copying = job_.kind == QLatin1String("copy");
     const QString title = run->stopped() ? tr("It was stopped") : copying ? tr("The copy stopped") : tr("The update stopped");
-    // The programs a copy could not put back; the booted root's answer leaves one out.
+    // The programs a copy could not put back, as recab names them; the booted root's answer
+    // leaves one out.
     QStringList left;
-    if (copying && code == 22)
-        for (const QString &name : std::as_const(programs_))
-            if (reason.contains(name))
-                left << name;
+    if (copying && code == 22) {
+        static const QRegularExpression named(QStringLiteral("^(\\S+) was not carried over: "),
+                                              QRegularExpression::MultilineOption);
+        for (auto it = named.globalMatch(reason); it.hasNext();)
+            left << it.next().captured(1);
+        left.removeDuplicates();
+    }
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
         const QString words = tr("%1 was not finished. Copy %2 to %1 again to finish it.").arg(other(), booted());
@@ -1378,9 +1386,12 @@ void Window::jobDone(Run *run, bool ok)
         return;
     }
     if (copying && code == 22) {
-        QString words = tr("%1 could not be put back into %2, so %2 cannot be started yet. Its changes are saved, and %3, which "
-                           "you are using, was not changed.")
-                            .arg(left.isEmpty() ? tr("A program") : left.join(tr(" and ")), other(), booted());
+        // No program named: something else stopped it, and recab says what.
+        QString words = left.isEmpty()
+            ? reason
+            : tr("%1 could not be put back into %2, so %2 cannot be started yet. Its changes are saved, and %3, which "
+                 "you are using, was not changed.")
+                  .arg(left.join(tr(" and ")), other(), booted());
         QStringList offers;
         for (const QString &name : std::as_const(left))
             offers << tr("\u201cLeave out %1\u201d finishes without it.").arg(name);

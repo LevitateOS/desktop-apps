@@ -1,6 +1,7 @@
 #include "map.h"
 
 #include "mess.h"
+#include "parts.h"
 #include "words.h"
 
 #include <QHelpEvent>
@@ -238,7 +239,7 @@ bool DiskMap::event(QEvent *event)
     if (event->type() == QEvent::ToolTip) {
         auto *help = static_cast<QHelpEvent *>(event);
         if (Node *node = at(help->pos()))
-            QToolTip::showText(help->globalPos(), tipOf(node), this);
+            QToolTip::showText(help->globalPos(), richPlain(tipOf(node)), this);
         else
             QToolTip::hideText();
         return true;

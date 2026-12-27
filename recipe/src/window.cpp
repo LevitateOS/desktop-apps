@@ -361,14 +361,18 @@ void Window::startInstall(const QString &name, Place place)
         stack_->setCurrentWidget(run_ ? static_cast<QWidget *>(runPage_) : change_);
         return;
     }
-    const bool installed = catalog_.installedItem(name, place) != nullptr;
+    const InstalledItem *item = catalog_.installedItem(name, place);
+    // A program the other root does not hold is not installed where the change goes, unless Recipe has
+    // an update for it there: a system tool that root still has as files of the base.
+    const bool installed = item && (!item->leavesOther || catalog_.update(name, place));
     // A recipe this system cannot run is neither installed nor updated: nothing starts, and one line says why.
     if (!catalog_.unavailable(name).isEmpty()) {
         frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name), catalog_.unavailableLine(name)));
         return;
     }
-    // `recipe` is given SOURCE:NAME, so two sources with one name cannot be confused.
-    const QString named = catalog_.qualified(name);
+    // An install is given SOURCE:NAME, so two sources with one name cannot be confused. An update is
+    // given the name alone: Recipe then takes the source the program was installed from.
+    const QString named = installed ? name : catalog_.qualified(name);
     runPlace_ = place;
     runName_ = name;
     runUpdate_ = installed;
@@ -409,12 +413,6 @@ void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
         frame_->flash(tr("There is nothing to update."));
         return;
     }
-    auto named = [this](const QStringList &names) {
-        QStringList qualified;
-        for (const QString &name : names)
-            qualified << catalog_.qualified(name);
-        return qualified;
-    };
     frame_->flash(QString()); // what an earlier run said is not about this one
     allEveryone_ = forEveryone;
     allMine_ = forMe;
@@ -428,11 +426,11 @@ void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
     stack_->setCurrentWidget(runPage_);
     if (forEveryone.isEmpty()) {
         runPlace_ = Place::Me;
-        run_ = client_.updateAll(named(forMe), Place::Me);
+        run_ = client_.updateAll(forMe, Place::Me);
         runPage_->followPhase(run_, Place::Me, false);
     } else {
         runPlace_ = Place::Computer;
-        run_ = client_.updateAll(named(forEveryone), Place::Computer);
+        run_ = client_.updateAll(forEveryone, Place::Computer);
         runPage_->followPhase(run_, Place::Computer, !client_.places().one);
     }
     run_->start();
@@ -440,14 +438,8 @@ void Window::updateAll(const QStringList &forEveryone, const QStringList &forMe)
 
 void Window::updateAllNext()
 {
-    auto named = [this](const QStringList &names) {
-        QStringList qualified;
-        for (const QString &name : names)
-            qualified << catalog_.qualified(name);
-        return qualified;
-    };
     runPlace_ = Place::Me;
-    run_ = client_.updateAll(named(allMine_), Place::Me);
+    run_ = client_.updateAll(allMine_, Place::Me);
     runPage_->followPhase(run_, Place::Me, false);
     run_->start();
 }
@@ -642,9 +634,9 @@ void Window::removeSource(const QString &name, bool askFirst)
         return;
     if (askFirst
         && QMessageBox::question(this, tr("Remove a source"),
-                                 tr("Remove the source %1?\n\nIts recipes are no longer offered. What was installed "
-                                    "from it stays installed.")
-                                     .arg(origin->shown()),
+                                 richPlain(tr("Remove the source %1?\n\nIts recipes are no longer offered. What was installed "
+                                              "from it stays installed.")
+                                               .arg(origin->shown())),
                                  QMessageBox::Yes | QMessageBox::Cancel)
                != QMessageBox::Yes)
         return;
@@ -686,6 +678,14 @@ void Window::askRemove(const QString &name, Place place)
     // that is removed: the pages do not offer Remove then, and this says why if it is asked anyway.
     if (item->base) {
         frame_->flash(tr("The base system is not removed. A newer release replaces it: see Check for updates."));
+        return;
+    }
+    if (item->partOfSystem) {
+        frame_->flash(tr("%1 is part of the system. It is not removed.").arg(shownName(name)));
+        return;
+    }
+    if (item->leavesOther) {
+        frame_->flash(tr("%1 is already taken out of %2.").arg(shownName(name), catalog_.otherWords()));
         return;
     }
     if (!item->inStore) {
@@ -759,7 +759,11 @@ void Window::cleanupNow(const QString &name, Place place, Cleanup what)
     const QString part = what == Cleanup::Downloads ? tr("downloads") : what == Cleanup::Build ? tr("build material")
                                                                                               : tr("downloads and build material");
     ChangePage::Words words;
-    if (name.isEmpty()) {
+    if (name.isEmpty() && what == Cleanup::Build) {
+        words.title = tr("Deleting every program's build material");
+        words.subtitle = tr("Also removes what interrupted runs left behind. Installed programs stay.");
+        words.done = tr("Deleted every program's build material");
+    } else if (name.isEmpty()) {
         words.title = tr("Cleaning up everything not installed");
         words.subtitle = tr("Deletes every program's downloads and build material. Installed programs stay.");
         words.done = tr("Deleted every program's downloads and build material");
@@ -801,7 +805,8 @@ void Window::removeBuildImageNow(Place place)
     change(words, [this, place] { return client_.removeBuildImage(place); });
 }
 
-// "Check for updates": only when asked. Upstream is asked once for each place that holds software.
+// "Check for updates": only when asked. With no name, Recipe asks about the software for me. A named
+// program that is not installed for me is looked up where the computer's sources are.
 void Window::checkUpstream(const QStringList &names)
 {
     if (checking_ || client_.loading() || run_ || changeRun_) {
@@ -810,49 +815,28 @@ void Window::checkUpstream(const QStringList &names)
     }
     checking_ = true;
     frame_->flash(tr("Asking upstream for the newest versions…"));
-    QList<Place> places;
-    if (catalog_.twoPlaces)
-        places << Place::Me;
-    places << Place::Computer;
     QStringList qualified;
     for (const QString &name : names)
         qualified << catalog_.qualified(name);
-    auto found = std::make_shared<QList<UpstreamItem>>();
-    auto problems = std::make_shared<QStringList>();
-    auto next = std::make_shared<std::function<void(int)>>();
-    *next = [this, places, qualified, names, found, problems, next](int index) {
-        if (index >= places.size()) {
-            checking_ = false;
-            if (found->isEmpty() && !problems->isEmpty()) {
-                frame_->flash(tr("Upstream could not be asked: %1").arg(problems->first()));
-                return;
-            }
-            QList<UpstreamItem> merged = names.isEmpty() ? QList<UpstreamItem>() : catalog_.upstream;
-            for (const UpstreamItem &item : *found) {
-                merged.removeIf([&item](const UpstreamItem &old) { return old.name == item.name; });
-                merged << item;
-            }
-            catalog_.upstream = merged;
-            catalog_.upstreamChecked = true;
-            int newer = 0;
-            for (const UpstreamItem &item : *found)
-                newer += item.newer;
-            frame_->flash(newer ? tr("Upstream has a newer version for %1.").arg(counted(newer, tr("%1 program"), tr("%1 programs")))
-                                : tr("Upstream has nothing newer than the recipes install."));
-            QWidget *shown = stack_->currentWidget();
-            if (const auto draw = again_; draw && shown != runPage_ && shown != change_)
-                draw();
+    const Place place = names.isEmpty() || catalog_.installedItem(names.first(), Place::Me) ? Place::Me : Place::Computer;
+    client_.checkUpstream(qualified, place, [this, names](bool ok, const QList<UpstreamItem> &found, const QString &problem) {
+        checking_ = false;
+        if (!ok) {
+            frame_->flash(tr("Upstream could not be asked: %1").arg(problem));
             return;
         }
-        client_.checkUpstream(qualified, places[index], [found, problems, next, index](bool ok, const QList<UpstreamItem> &list, const QString &problem) {
-            if (ok)
-                *found += list;
-            else
-                *problems << problem;
-            (*next)(index + 1);
-        });
-    };
-    (*next)(0);
+        QList<UpstreamItem> merged = names.isEmpty() ? QList<UpstreamItem>() : catalog_.upstream;
+        for (const UpstreamItem &item : found) {
+            merged.removeIf([&item](const UpstreamItem &old) { return old.name == item.name; });
+            merged << item;
+        }
+        catalog_.upstream = merged;
+        catalog_.upstreamChecked = true;
+        frame_->flash(upstreamWords(found, names.isEmpty() && catalog_.twoPlaces));
+        QWidget *shown = stack_->currentWidget();
+        if (const auto draw = again_; draw && shown != runPage_ && shown != change_)
+            draw();
+    });
 }
 
 void Window::removeNow(const QString &name, Place place)

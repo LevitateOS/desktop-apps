@@ -76,7 +76,7 @@ QPushButton *push(const Act &act)
     button->setAutoDefault(true);
     button->setDefault(act.def);
     button->setMinimumSize(button->sizeHint().width() + 16, 28);
-    button->setToolTip(act.tip);
+    button->setToolTip(richPlain(act.tip));
     if (act.go)
         QObject::connect(button, &QPushButton::clicked, button, act.go, Qt::QueuedConnection);
     return button;

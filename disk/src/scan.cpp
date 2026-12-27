@@ -1,6 +1,8 @@
 #include "scan.h"
 
 #include <QFile>
+#include <QFileInfo>
+#include <QSet>
 
 #include <algorithm>
 #include <cstring>
@@ -31,7 +33,33 @@ struct Walk {
     std::atomic<qint64> *files, *bytes;
     QStringList *unreadable;
     const QThread *thread;
+    QSet<QString> mounted; // places below the root where something is mounted, spelled as walked
 };
+
+// Where the system has something mounted, from /proc/self/mountinfo (its fifth field,
+// which writes a space, tab, newline and backslash as \ooo).
+QStringList mountPoints()
+{
+    QStringList places;
+    QFile file(QStringLiteral("/proc/self/mountinfo"));
+    if (!file.open(QIODevice::ReadOnly))
+        return places;
+    for (const QByteArray &line : file.readAll().split('\n')) {
+        const QByteArray field = line.split(' ').value(4);
+        QByteArray place;
+        for (qsizetype i = 0; i < field.size(); ++i) {
+            if (field[i] == '\\' && i + 3 < field.size()) {
+                place += char(field.mid(i + 1, 3).toInt(nullptr, 8));
+                i += 3;
+            } else {
+                place += field[i];
+            }
+        }
+        if (!place.isEmpty())
+            places << QFile::decodeName(place);
+    }
+    return places;
+}
 
 void sortBiggestFirst(Node *node)
 {
@@ -55,6 +83,10 @@ void walk(int fd, Node *node, const QString &path, Walk &w)
             continue;
         if (w.thread->isInterruptionRequested())
             break;
+        // Left out before it is touched: asking about a network folder that cannot be
+        // reached never returns.
+        if (!w.mounted.isEmpty() && w.mounted.contains(path + QLatin1Char('/') + QFile::decodeName(name)))
+            continue;
         struct stat st;
         if (fstatat(dirfd(dir), name, &st, AT_SYMLINK_NOFOLLOW) != 0)
             continue;
@@ -83,6 +115,8 @@ void walk(int fd, Node *node, const QString &path, Walk &w)
             node->markers |= Node::CacheTag;
         else if (!std::strcmp(name, "CMakeCache.txt"))
             node->markers |= Node::CMakeCache;
+        else if (!std::strcmp(name, "CMakeLists.txt"))
+            node->markers |= Node::CMakeLists;
         else if (!std::strcmp(name, "Cargo.toml"))
             node->markers |= Node::CargoToml;
         else if (!std::strcmp(name, "package.json"))
@@ -160,6 +194,7 @@ void Scanner::run()
 #endif
     auto top = std::make_shared<Node>();
     top->dir = true;
+    const QStringList mounts = mountPoints();
     for (const QString &root : roots_) {
         const QByteArray local = QFile::encodeName(root);
         struct stat st;
@@ -174,7 +209,12 @@ void Scanner::run()
         child->name = root;
         child->dir = true;
         child->parent = top.get();
-        Walk w{apparent_, st.st_dev, {}, &files_, &bytes_, &unreadable_, this};
+        Walk w{apparent_, st.st_dev, {}, &files_, &bytes_, &unreadable_, this, {}};
+        // The system names them by their real path; the root may be reached through a link.
+        const QString real = QFileInfo(root).canonicalFilePath() + QLatin1Char('/');
+        for (const QString &place : mounts)
+            if (place.startsWith(real))
+                w.mounted.insert(root + QLatin1Char('/') + place.mid(real.size()));
         walk(fd, child.get(), root, w);
         top->bytes += child->bytes;
         top->files += child->files;

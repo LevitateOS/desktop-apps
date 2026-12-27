@@ -185,12 +185,16 @@ void Window::install(bool askFirst)
         return;
     const QString version = release.version;
     const bool partly = !release.unfinished.isEmpty();
-    const QString first = partly ? tr("The system itself is release %1 already. %2 What is missing is downloaded and checked before "
-                                      "any file changes.")
-                                       .arg(version, release.unfinishedWords())
-                          : release.downloadBytes > 0
-                              ? tr("Release %1 is downloaded (%2) and checked before any file changes.").arg(version, bytesText(release.downloadBytes))
-                              : tr("Release %1 is downloaded and checked before any file changes.").arg(version);
+    const QString first =
+        partly ? tr("The system itself is release %1 already. %2 What is missing is downloaded while installing and needs the network.")
+                     .arg(version, release.unfinishedWords())
+        : release.downloadBytes > 0
+            ? tr("The system part of release %1 (%2) is downloaded and checked before any file changes; the programs that changed "
+                 "are downloaded while installing and need the network.")
+                  .arg(version, bytesText(release.downloadBytes))
+            : tr("The system part of release %1 is downloaded and checked before any file changes; the programs that changed "
+                 "are downloaded while installing and need the network.")
+                  .arg(version);
     if (!askFirst) {
         applyNow(version, partly);
         return;
@@ -226,6 +230,9 @@ void Window::applyNow(const QString &version, bool resuming)
     words.failedTitle = tr("The update stopped");
     words.failedNote = tr("Some files of this system may be new and some old. Run the update again to finish it: "
                           "it carries on from where it stopped. The first screen offers it.");
+    // Files change from step 3 of `recupdate apply` on; finishing an update, they may have before.
+    words.failedNoteFromStep = resuming || updates_->state().interrupted ? 0 : 3;
+    words.declined = tr("No password was given, so nothing was changed.");
     installing_ = true;
     install_->follow(client_.apply(), words);
     stack_->setCurrentWidget(install_);

@@ -12,7 +12,7 @@
 
 // The kind of a place the person picked by hand (the last of messKinds()).
 inline constexpr int kindPicked = 6;
-// Recipe's own folders: listed, never copied (Recipe has no command to clear them yet).
+// Recipe's own folders: listed, never copied.
 inline constexpr int kindRecipe = 2;
 
 struct MessKind {

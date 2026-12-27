@@ -29,6 +29,8 @@ struct InstallWords {
     QString doneTitle, doneText;
     QString restartButton;   // "Restart now", shown when the run said a restart is needed
     QString failedTitle, failedNote; // the note says what state things are in
+    int failedNoteFromStep = 0;      // the note is shown only once this step was reached
+    QString declined;                // the reason when the password window was closed
     // Said in place of `doneTitle`/`doneText` when `done` says `up_to_date`; `%1` is the version.
     QString upToDateTitle, upToDateText;
 };
@@ -78,6 +80,7 @@ private:
     QList<StepMark *> marks_;
     QStringList stepWords_, lines_;
     QString reason_;
+    int reached_ = 0; // the number of the last step
     bool finished_ = false, done_ = false, restartNeeded_ = false, upToDate_ = false;
     QString version_;
 };

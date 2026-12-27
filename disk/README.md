@@ -124,7 +124,8 @@ The fourth entry, only on a computer with two roots:
    window closes when the comparison has ended.
 3. **How alike they are.** A headline ("The two roots are identical", or
    "99.9% the same", by room taken), how many files differ, and which root is
-   booted and which is the other.
+   booted and which is the other. When recab cut its list of differences, the
+   percentage and size come from its totals for the two roots.
 4. **The two roots as blocks, side by side.** Two maps, the booted root left
    and the other right, drawn from one layout: every folder is a block in the
    same place on both sides, so two roots that are the same look the same.
@@ -133,7 +134,8 @@ The fourth entry, only on a computer with two roots:
    settings. A block where only the other side has something more is outlined
    with dashes. A block that differs is drawn at least big enough to see,
    however little room the difference takes. A click on a block marks it on
-   both sides and says whether it is the same in both.
+   both sides and says whether it is the same in both (with a cut list: that no
+   difference is listed there).
 5. **The list** shows every difference by folder. Files that differ by design
    (each root names its own partition) are counted apart.
 6. **Copy for agent.** Under the list, one click puts the differences on the
@@ -159,8 +161,8 @@ The rules are in `src/mess.cpp`. A place smaller than 20 MiB is not named. A pla
 | Kind | What | Verdict |
 |---|---|---|
 | Caches | each folder in `~/.cache`; any folder with a `CACHEDIR.TAG` | safe to remove |
-| Build leftovers | `target` beside a `Cargo.toml`, and any tagged folder that looks like Rust output; a folder with a `CMakeCache.txt`; `node_modules` beside a `package.json` | safe to remove |
-| Recipe's own | `~/.cache/recipe`, `~/.local/state/recipe`, `/var/lib/recipe/state` | left alone: listed, nothing to tick; they belong to Recipe, which has no command to clear them yet |
+| Build leftovers | `target` beside a `Cargo.toml`, and any tagged folder that looks like Rust output; a folder with a `CMakeCache.txt` (not one that also has its `CMakeLists.txt`, which is the source built in place; what is inside it is looked at instead); `node_modules` beside a `package.json` | safe to remove |
+| Recipe's own | `~/.cache/recipe`, `~/.local/state/recipe`, `/var/lib/recipe/state` | left alone: listed, nothing to tick; they belong to Recipe |
 | The trash | `~/.local/share/Trash` | safe to remove |
 | Old downloads | archives, images and packages in `~/Downloads` not opened for 90 days | check first |
 | Large and untouched | a file of 256 MiB or more, not opened or changed for a year | check first |
@@ -170,7 +172,8 @@ Build rules do not apply inside `~/.local/share`, `~/.config` and `~/.var`:
 what a program keeps there for itself is not a leftover.
 
 The scanner (`src/scan.cpp`) only reads. It does not follow links, does not
-leave the filesystem it started on, counts a file with several names once, and
+leave the filesystem it started on or touch a place where something is mounted
+(from `/proc/self/mountinfo`), counts a file with several names once, and
 counts the room a file takes on disk, not its length.
 
 ## Running it from a checkout
@@ -408,9 +411,9 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
   root does not mark it as out of date.
 - Seeing what changed inside a file whose content differs; searching the list of
   differences.
-- Recipe's own folders are left alone because Recipe has no command that clears
-  them (`recipe cleanup NAME` is for one recipe's build files). When it has one, Recdirstat can offer to clear them through
-  Recipe.
+- Recipe's own folders are only listed. Recdirstat does not clear them through
+  Recipe: that is done with `recipe cleanup` or `recipe runtime remove`, or in
+  the Recipe app.
 - Mess inside the roots. The map reads only the home folder and
   `/var/lib/recipe`; the two roots are compared with each other, not searched
   for leftovers.

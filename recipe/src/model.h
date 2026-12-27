@@ -146,6 +146,9 @@ struct InstalledItem {
     // release it runs. It is one row for the system itself, and is not changed like a package.
     bool base = false;
     qint64 serial = 0;
+    // A tool that is still files of the base and has a signed update: no package yet, so it is not
+    // removed. `version` is the release it came with.
+    bool partOfSystem = false;
 };
 
 // One field of what a recipe may use (NEEDS) that the newer recipe changes,
@@ -186,6 +189,10 @@ struct UpstreamItem {
     QString name, installed, recipeVersion, latest, how, error;
     bool newer = false;
 };
+
+// What asking upstream found, in one or two sentences: how many programs were answered for, how many
+// have a newer version, and how many could not be asked. `forMe`: only software for me was asked about.
+QString upstreamWords(const QList<UpstreamItem> &asked, bool forMe);
 
 // One line of `recipe history`: what was done to a store. `from` and `to` are
 // versions; any field that does not apply is empty.

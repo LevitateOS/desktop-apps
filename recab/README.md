@@ -101,7 +101,9 @@ the start-up set aside, and other requests that wait.
 
 "Check for updates" runs `recupdate check --json` and offers **Put release 1.2
 into B**, or **Reinstall** when the system is up to date (kit `release.*`). If B
-has changed the same things, the copy question comes first.
+has changed the same things, the copy question comes first. The page opens and
+answers also before A and B were read: it then says "the other root", and putting
+a release in reads both first, with the password.
 
 ### Firewall
 

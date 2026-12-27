@@ -35,7 +35,9 @@ first time, then at the size it had.
   what the rail's badge counts) and "Newer upstream" (upstream has a version newer
   than the recipe names). The second is known only after the person presses
   "Check for updates", which asks upstream (`recipe updates --upstream`); it is a
-  read, not a run: no run page, nothing is installed, and there is nothing to
+  read, not a run: no run page, nothing is installed. This page asks about
+  software "For me" only, and says how many programs were answered for and how
+  many could not be asked. There is nothing to
   press for a newer upstream, because the recipe has to be updated first. Update
   starts at once, from the row or from the program's page (see "Install and Update start at once"). The system's base is one row of its own,
   and the libraries of system groups are shared parts (see "Where software goes").
@@ -93,7 +95,12 @@ Each system package has `name`, `version`, `recipe`, `dependencies` and `session
 For software in the system the window shows only that: no size, no date,
 no programs and so no Open. It offers Update when Recipe says the root a system
 change goes to has another version (`recipe --system updates --json`, brief 7 of
-`tools/recweb/PLAN.md`; a Recipe without it says so on Installed), and Remove.
+`tools/recweb/PLAN.md`; a Recipe without it says so on Installed), and Remove. A
+program only the other root holds has Update on its row there. A tool that is still
+part of the base and has a signed update gets a row of its own, "part of the system",
+with Update and without Remove. A program taken out of the other root but still in the
+running one offers Install again, not Remove; one with an update there offers Update.
+Every Update names the program alone, so Recipe takes the source it was installed from.
 
 - **The base.** The entry `{"name": "base", "release": true, "serial": N, ...}` is one
   row for the system itself ("LevitateOS 1.1, the base system"; the name is the
@@ -246,7 +253,8 @@ Asking again stops the read still going first.
   recipe installs X, the installed version is Y") and the "Newer upstream" mark
   ("upstream has X, this recipe installs Y"), each on its own line, and a "Check for updates"
   button when the recipe says where its newest version is (`UPSTREAM`); a recipe that
-  does not say so is told in a sentence instead. State, sizes and marks come from
+  does not say so is told in a sentence instead. For a program that is not installed
+  "For me" the question goes to the computer's sources. State, sizes and marks come from
   `recipe list`, `installed` and `state`; the window decides none of them.
 - **Install** (or **Update**) and **Remove** are the two main buttons. Remove asks
   first, and says that what is left of the program's downloads and build is removed
@@ -289,7 +297,7 @@ size, what it is, and a way to remove it:
 | Downloaded | downloads of programs that are not installed | per program, `recipe cleanup NAME --downloads` |
 | Built | build material and results of programs that are not installed | per program, `recipe cleanup NAME --build` |
 | Kept by choice | material of installed programs that have the keep option | per program, `recipe cleanup NAME` |
-| Unfinished runs | what an interrupted run left behind | per program, `recipe cleanup NAME --build` |
+| Unfinished runs | what an interrupted run left behind | per program, `recipe cleanup NAME --build`; a `.pending-…` row has no program: "Remove with all builds" runs `recipe cleanup --build`, which deletes every program's kept build too |
 | Build image | the cached compiler image, fetched again when a recipe needs it | `recipe runtime remove`; not for an image installed with the system |
 | Logs | the diagnostic logs | `recipe cleanup --logs` |
 
@@ -352,7 +360,7 @@ Reads (JSON on stdout, `"schema_version": 1`):
 | `recipe --system installed --json` | on both kinds of computer. A/B: `booted`, `other`, `not_done`; one root: `root`, `packages`. Per package `name`, `version`, `dependencies`, `sessions`; for the base `release` and `serial` |
 | `recipe --system updates --json` | the shape of `updates --json`, for the root system changes go to (brief 7 of `tools/recweb/PLAN.md`): what can be updated for everyone, and `changes` null where nothing was recorded |
 | `recipe --system history --json` | the shape of `history --json`, for that root, each entry with `root`: the A/B slot's name ("B"), or the root's path; Storage says "in root B" or "in /path" ("/" is not said) |
-| `recipe info NAME` | the line `Recipe: PATH`, to find the recipe's file |
+| `recipe info NAME --json` | `path`, to find the recipe's file |
 
 Changes, through the root helper unless they are for the person's own store, with
 `--machine-events`: `download`, `build`, `install`, `update` (the last three with `--keep` or

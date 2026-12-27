@@ -69,7 +69,8 @@ public:
     // `recipe state NAME --json`.
     void state(const QString &name, Place place, std::function<void(const StateInfo &info, const QString &problem)> then);
     // "Check for updates": `recipe updates --upstream --json`, for these programs (none named: every
-    // installed one). Only when the person asks.
+    // one installed for me), looked up in the store of `place`: mine, else the computer's. Only when
+    // the person asks.
     using UpstreamLoaded = std::function<void(bool ok, const QList<UpstreamItem> &found, const QString &problem)>;
     void checkUpstream(const QStringList &names, Place place, UpstreamLoaded then);
 

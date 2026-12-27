@@ -199,9 +199,14 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
                     const QString programName = program.first;
                     grid->addWidget(dim(text(tr("    %1").arg(shownName(catalog, programName)))), row, 0);
                     grid->addWidget(dim(text(bytesText(program.second))), row, 1, Qt::AlignRight);
-                    auto *each = new QPushButton(tr("Remove"));
+                    // Staging a crash left behind names no program; only `cleanup --build` without a name removes it.
+                    const bool unnamed = programName.startsWith(QLatin1String(".pending-"));
+                    auto *each = new QPushButton(unnamed ? tr("Remove with all builds") : tr("Remove"));
+                    if (unnamed)
+                        each->setToolTip(tr("Also deletes every program's kept build. Installed programs stay."));
                     each->setEnabled(kind.removable);
-                    connect(each, &QPushButton::clicked, this, [this, programName, place, what] { emit cleanup(programName, place, what); });
+                    const QString target = unnamed ? QString() : programName;
+                    connect(each, &QPushButton::clicked, this, [this, target, place, what] { emit cleanup(target, place, what); });
                     grid->addWidget(each, row, 2, Qt::AlignRight);
                     ++row;
                 }

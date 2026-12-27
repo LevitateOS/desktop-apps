@@ -439,9 +439,9 @@ void messShots(Window &window, const Save &save, const Expect &expect)
             break;
         }
     const QString recipePanel = pageText(page);
-    expect(QStringLiteral("Recipe's folder says it belongs to Recipe, that Recdirstat leaves it alone and that Recipe has no command for it yet"),
+    expect(QStringLiteral("Recipe's folder says it belongs to Recipe and that Recdirstat leaves it alone"),
            recipePanel.contains(QStringLiteral("belongs to Recipe")) && recipePanel.contains(QStringLiteral("Recdirstat leaves it alone"))
-               && recipePanel.contains(QStringLiteral("Recipe has no command to clear it yet")) && !recipePanel.contains(QStringLiteral("through Recipe")));
+               && !recipePanel.contains(QStringLiteral("through Recipe")));
 }
 
 

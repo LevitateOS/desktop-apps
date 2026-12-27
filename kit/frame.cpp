@@ -290,7 +290,7 @@ Frame::Frame(App app, QWidget *parent)
     connect(flashTimer_, &QTimer::timeout, this, [this] {
         flashWords_.clear();
         status_->setText(statusWords_);
-        status_->setToolTip(statusWords_);
+        status_->setToolTip(richPlain(statusWords_));
     });
 
     connect(release_, &ReleasePage::back, this, &Frame::leaveShared);
@@ -460,7 +460,7 @@ void Frame::setStatus(const QString &words)
     statusWords_ = words;
     if (flashWords_.isEmpty()) {
         status_->setText(words);
-        status_->setToolTip(words);
+        status_->setToolTip(richPlain(words));
     }
 }
 
@@ -479,7 +479,7 @@ void Frame::flash(const QString &words)
     flashWords_ = words;
     const QString shown = words.isEmpty() ? statusWords_ : words;
     status_->setText(shown);
-    status_->setToolTip(shown);
+    status_->setToolTip(richPlain(shown));
     if (words.isEmpty())
         flashTimer_->stop();
     else

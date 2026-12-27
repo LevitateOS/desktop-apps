@@ -170,8 +170,13 @@ void ReleaseCheck::check()
 {
     if (run_)
         return;
-    state_ = ReleaseState();
-    state_.kind = ReleaseState::Checking;
+    // A check says nothing about an unfinished update until it answers: what is known stays.
+    ReleaseState checking;
+    checking.kind = ReleaseState::Checking;
+    checking.interrupted = state_.interrupted;
+    checking.interruptedVersion = state_.interruptedVersion;
+    checking.interruptedSerial = state_.interruptedSerial;
+    state_ = checking;
     run_ = new Run(program(), {"check", "--json"}, this);
     run_->setTimeLimit(120);
     connect(run_, &Run::finished, this, [this](bool ok) {
@@ -194,6 +199,9 @@ void ReleaseCheck::check()
             // A failed command says nothing about the switch; keep what the daily check's
             // file said so the card still shows "Automatic checks are off" when it is.
             next.automatic = cached_.automatic;
+            next.interrupted = state_.interrupted;
+            next.interruptedVersion = state_.interruptedVersion;
+            next.interruptedSerial = state_.interruptedSerial;
         }
         state_ = next;
         emit changed();
@@ -264,6 +272,12 @@ void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &r
         const bool older = known && state_.checkedAt.isValid() && file.checkedAt.isValid() && file.checkedAt <= state_.checkedAt;
         if (!older && (known || state_.kind == ReleaseState::NotChecked || state_.kind == ReleaseState::Failed)) {
             state_ = file;
+            different = true;
+        } else if (file.interrupted && !state_.interrupted) {
+            // An apply that stopped leaves the time of the last check: take that it stopped, keep the rest.
+            state_.interrupted = true;
+            state_.interruptedVersion = file.interruptedVersion;
+            state_.interruptedSerial = file.interruptedSerial;
             different = true;
         }
     }

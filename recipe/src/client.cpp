@@ -350,18 +350,30 @@ static void readHistory(const QJsonObject &answer, Catalog &fresh, Place place)
 
 // `recipe --system updates --json`: what the newer recipes may use that the installed ones may not,
 // for the root system changes go to. Its answer has the shape of `updates --json`. Each mark is put
-// where the window shows it, beside the booted root's software (`Place::Computer`), which is the row
-// that offers Update; a name that list does not hold is left out, so the rail's badge counts only
-// marks a row shows.
+// on a row that offers Update: the booted root's (`Place::Computer`), else that of the program only
+// the other root holds. A name neither list holds is a tool that is still files of the base: it gets
+// a row of its own.
 static void readSystemUpdates(const QJsonObject &answer, Catalog &fresh)
 {
     readUpdates(answer, fresh, Place::Computer);
-    const auto listed = [&fresh](const QString &name) {
-        return fresh.installedItem(name, Place::Computer) != nullptr;
-    };
-    for (qsizetype index = fresh.updates.size(); index-- > 0;)
-        if (fresh.updates[index].place == Place::Computer && !listed(fresh.updates[index].name))
-            fresh.updates.removeAt(index);
+    for (qsizetype index = fresh.updates.size(); index-- > 0;) {
+        UpdateItem &update = fresh.updates[index];
+        if (update.place != Place::Computer || fresh.installedItem(update.name, Place::Computer))
+            continue;
+        if (fresh.installedItem(update.name, Place::Other)) {
+            update.place = Place::Other;
+        } else if (!fresh.computerProblem.isEmpty()) {
+            fresh.updates.removeAt(index); // what the system holds is not known
+        } else {
+            InstalledItem item;
+            item.name = update.name;
+            item.version = update.from;
+            item.place = Place::Computer;
+            item.inStore = false;
+            item.partOfSystem = true;
+            fresh.installed << item;
+        }
+    }
 }
 
 namespace {
@@ -475,21 +487,18 @@ void RecipeClient::load(Loaded done)
 void RecipeClient::recipeFile(const QString &qualifiedName,
                               std::function<void(const QString &path, const QString &problem)> then)
 {
-    auto *run = new Run(program_, QStringList{"info", qualifiedName} + collection() + store(), this);
+    auto *run = new Run(program_, QStringList{"info", qualifiedName, "--json"} + collection() + store(), this);
     run->setTimeLimit(qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS") > 0
                           ? qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS")
                           : 60,
                       tr("`recipe info` gave no answer in 60 seconds. Try again, or run the same command in a terminal "
                          "to see where it waits."));
     connect(run, &Run::finished, this, [run, then](bool ok) {
-        static const QRegularExpression colour(QStringLiteral("\x1b\\[[0-9;]*[A-Za-z]"));
-        static const QRegularExpression says(QStringLiteral("^Recipe:\\s+(\\S.*?)\\s*$"), QRegularExpression::MultilineOption);
-        const QString text = QString::fromUtf8(run->answer()).remove(colour);
-        const QRegularExpressionMatch found = says.match(text);
+        const QString path = QJsonDocument::fromJson(run->answer()).object()["path"].toString();
         const QString problem = run->problem();
         run->deleteLater();
-        if (ok && found.hasMatch())
-            then(found.captured(1), QString());
+        if (ok && !path.isEmpty())
+            then(path, QString());
         else
             then(QString(), ok ? QObject::tr("`recipe info` did not say which file it is.")
                                : QObject::tr("`recipe info` failed: %1").arg(problem));
@@ -593,12 +602,13 @@ void RecipeClient::state(const QString &name, Place place, std::function<void(co
 // Asked only when the person asks: Recipe goes to each program's upstream.
 void RecipeClient::checkUpstream(const QStringList &names, Place place, UpstreamLoaded then)
 {
-    query(QStringList{"updates", "--upstream", "--json"} + names + collection() + at(place),
+    query(QStringList{"updates", "--upstream", "--json"} + names + collection() + (place == Place::Me ? at(place) : store()),
           [then](const QJsonObject &answer, const QString &problem) {
               QList<UpstreamItem> found;
               for (const QJsonValue &value : answer["upstream"].toArray()) {
                   const QJsonObject o = value.toObject();
-                  found << UpstreamItem{o["name"].toString(),   o["installed"].toString(), o["recipe_version"].toString(),
+                  // Recipe answers with the name as it was asked, `SOURCE:NAME`; the pages know `NAME`.
+                  found << UpstreamItem{o["name"].toString().section(QLatin1Char(':'), -1), o["installed"].toString(), o["recipe_version"].toString(),
                                         o["latest"].toString(), o["how"].toString(),       o["error"].toString(),
                                         o["newer"].toBool()};
               }

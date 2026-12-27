@@ -578,7 +578,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         now = asked(before);
         expect(QStringLiteral("updating system software: `recipe --system update NAME`"),
                now.size() == 1 && now[0].route == "system"
-                   && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "--machine-events", "--stop-on-stdin-close"}));
+                   && kinds(now[0].arguments, {"--system", "update", "gimp", "--machine-events", "--stop-on-stdin-close"}));
         expect(QStringLiteral("the other root holds the new version beside the booted root's"),
                window.catalog().installedItem("gimp", Place::Other) && window.catalog().installedItem("gimp", Place::Other)->version == "3.0.6"
                    && window.catalog().installedItem("gimp", Place::Computer) && window.catalog().installedItem("gimp", Place::Computer)->version == "3.0.4");
@@ -606,7 +606,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         waitUntilIdle(window, 30);
         now = asked(before);
         expect(QStringLiteral("updating for me: `recipe update NAME`, nothing else"),
-               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"update", "local:tree", "--machine-events", "--stop-on-stdin-close"}));
+               now.size() == 1 && now[0].route == "me" && kinds(now[0].arguments, {"update", "tree", "--machine-events", "--stop-on-stdin-close"}));
         before = changesAsked().size();
 
         // What is installed, from both places and both roots; what a store cannot do is not offered for the booted root's.
@@ -1007,10 +1007,10 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                 asked_ << each.route + ": " + each.arguments.join(' ');
             expect(QStringLiteral("Update all: one run for everyone, then one for the person (%1)").arg(asked_.join(" | ")),
                    now.size() == 2 && now[0].route == "system"
-                       && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "levitate:rust", "levitate:thunderbird",
+                       && kinds(now[0].arguments, {"--system", "update", "gimp", "rust", "thunderbird",
                                                    "--machine-events", "--stop-on-stdin-close"})
                        && now[1].route == "me"
-                       && kinds(now[1].arguments, {"update", "local:tree", "--machine-events", "--stop-on-stdin-close"}));
+                       && kinds(now[1].arguments, {"update", "tree", "--machine-events", "--stop-on-stdin-close"}));
             const QStringList results = window.runPage()->allResults();
             expect(QStringLiteral("the result names each program: what updated, what failed, and why (%1)").arg(results.join(" | ")),
                    results.contains("Updated GIMP and Thunderbird.")
@@ -1070,8 +1070,8 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
             seen << each.route + ": " + each.arguments.join(' ');
         expect(QStringLiteral("A/B: one run for everyone, into the other root through the helper, then one for the person (%1)").arg(seen.join(" | ")),
                now.size() == 2 && now[0].route == "system"
-                   && kinds(now[0].arguments, {"--system", "update", "levitate:gimp", "--machine-events", "--stop-on-stdin-close"})
-                   && now[1].route == "me" && kinds(now[1].arguments, {"update", "local:tree", "--machine-events", "--stop-on-stdin-close"})
+                   && kinds(now[0].arguments, {"--system", "update", "gimp", "--machine-events", "--stop-on-stdin-close"})
+                   && now[1].route == "me" && kinds(now[1].arguments, {"update", "tree", "--machine-events", "--stop-on-stdin-close"})
                    && helperLines("allab") == 1);
         const QStringList results = window.runPage()->allResults();
         expect(QStringLiteral("A/B: the result names each program and where the change went (%1)").arg(results.join(" | ")),
@@ -2110,11 +2110,9 @@ QString infoFile(const QString &qualified)
 {
     QProcess run;
     run.start(qEnvironmentVariable("RECIPE_GUI_RECIPE"),
-              {"info", qualified, "--package-root", qEnvironmentVariable("RECIPE_GUI_PACKAGE_ROOT")});
+              {"info", qualified, "--json", "--package-root", qEnvironmentVariable("RECIPE_GUI_PACKAGE_ROOT")});
     run.waitForFinished(60000);
-    const QRegularExpressionMatch found = QRegularExpression(QStringLiteral("^Recipe:\\s+(\\S.*?)\\s*$"), QRegularExpression::MultilineOption)
-                                              .match(QString::fromUtf8(run.readAllStandardOutput()));
-    return found.hasMatch() ? found.captured(1) : QString();
+    return QJsonDocument::fromJson(run.readAllStandardOutput()).object()["path"].toString();
 }
 
 // The recipe's file, read-only, with Rhai highlighting and where it came from. Pictures `v1`-`v3`.

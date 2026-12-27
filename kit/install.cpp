@@ -21,6 +21,7 @@ void InstallPage::follow(Run *run, const InstallWords &words)
     buttons_ = nullptr;
     reason_.clear();
     version_.clear();
+    reached_ = 0;
     marks_.clear();
     stepWords_.clear();
     lines_.clear();
@@ -80,6 +81,9 @@ void InstallPage::follow(Run *run, const InstallWords &words)
             reason = run->problem();
         if (reason.isEmpty())
             reason = ok ? tr("The command ended without saying that it was done.") : tr("The command stopped without saying why.");
+        // pkexec's answer when the person closed the password dialog.
+        if (run->exitCode() == 126 && !words_.declined.isEmpty())
+            reason = words_.declined;
         finish(false, reason, QString(), false);
     });
     run_->start();
@@ -137,6 +141,7 @@ void InstallPage::addStep(int n, int of, const QString &words)
     // The step before is over.
     if (!marks_.isEmpty())
         marks_.last()->setState(StepMark::Done);
+    reached_ = n;
     auto *row = new QHBoxLayout;
     auto *mark = new StepMark(n);
     mark->setState(StepMark::Running);
@@ -199,7 +204,7 @@ void InstallPage::finish(bool ok, const QString &reason, const QString &version,
         v->setFrameShape(QFrame::NoFrame);
         v->column()->addWidget(strong(words_.failedTitle));
         v->column()->addWidget(text(reason_, true));
-        if (!words_.failedNote.isEmpty())
+        if (!words_.failedNote.isEmpty() && reached_ >= words_.failedNoteFromStep)
             v->column()->addWidget(text(words_.failedNote, true));
         verdict = v;
     }

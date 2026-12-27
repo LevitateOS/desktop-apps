@@ -367,6 +367,34 @@ qint64 Catalog::installedBytes() const
     return bytes;
 }
 
+QString upstreamWords(const QList<UpstreamItem> &asked, bool forMe)
+{
+    if (asked.isEmpty())
+        return forMe ? QObject::tr("Upstream was not asked: no software \u201cFor me\u201d is installed.")
+                     : QObject::tr("Upstream was not asked: there is no program to ask about.");
+    int newer = 0, failed = 0;
+    QString why;
+    for (const UpstreamItem &item : asked) {
+        newer += item.newer;
+        if (!item.error.isEmpty()) {
+            ++failed;
+            why = item.error;
+        }
+    }
+    auto programs = [](int count) { return counted(count, QObject::tr("%1 program"), QObject::tr("%1 programs")); };
+    if (failed == asked.size())
+        return failed == 1 ? QObject::tr("Upstream could not be asked: %1").arg(why)
+                           : QObject::tr("Upstream could not be asked about any of %1.").arg(programs(failed));
+    const QString answered = programs(int(asked.size()) - failed)
+                             + (forMe ? QObject::tr(" \u201cFor me\u201d") : QString());
+    QString words = newer ? QObject::tr("Asked about %1: upstream has a newer version than the recipe installs for %2.")
+                                .arg(answered, programs(newer))
+                          : QObject::tr("Asked about %1: upstream has nothing newer than the recipes install.").arg(answered);
+    if (failed)
+        words += QLatin1Char(' ') + QObject::tr("%1 could not be asked.").arg(programs(failed));
+    return words;
+}
+
 const UpstreamItem *Catalog::upstreamOf(const QString &name) const
 {
     for (const UpstreamItem &u : upstream)
@@ -542,7 +570,7 @@ int Catalog::softwareCount() const
 {
     int count = 0;
     for (const InstalledItem &item : installed)
-        count += !item.base;
+        count += !item.base && !item.partOfSystem;
     return count;
 }
 
@@ -554,7 +582,9 @@ QList<Place> Catalog::installPlaces(const QString &name) const
     // Software of the system itself (a desktop, the printing stack, a library one needs) is never "for me".
     if (twoPlaces && !installedItem(name, Place::Me) && !intoSystemOnly(name))
         free << Place::Me;
-    if (!installedItem(name, Place::Computer) && !installedItem(name, Place::Other))
+    const InstalledItem *computer = installedItem(name, Place::Computer);
+    // What the other root does not hold can be installed there, unless it is offered as an update.
+    if ((!computer || (computer->leavesOther && !update(name, Place::Computer))) && !installedItem(name, Place::Other))
         free << Place::Computer;
     return free;
 }

@@ -145,6 +145,7 @@ void SourcesPage::show(const Catalog &catalog)
             auto *row = new QHBoxLayout;
             row->setSpacing(14);
             auto *file = new QLabel(QFileInfo(problem.path).fileName());
+            file->setTextFormat(Qt::PlainText);
             file->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
             file->setMinimumWidth(130);
             row->addWidget(file, 0, Qt::AlignTop);

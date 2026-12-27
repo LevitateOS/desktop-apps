@@ -279,8 +279,9 @@ void Triangle::paintEvent(QPaintEvent *)
 MiddleLabel::MiddleLabel(const QString &words, QWidget *parent)
     : QLabel(words, parent)
 {
+    setTextFormat(Qt::PlainText);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    setToolTip(words);
+    setToolTip(richPlain(words));
 }
 
 void MiddleLabel::paintEvent(QPaintEvent *)

@@ -423,7 +423,7 @@ void BrowsePage::fill()
             ++shown;
             auto *item = new QTreeWidgetItem(rows_, {relative, bytesText(file->bytes), lastUsedText(file->lastUsed, now_)});
             item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
-            item->setToolTip(0, path);
+            item->setToolTip(0, richPlain(path));
             decorateRow(item, file);
         }
         const QString none = view_ == View::Unused ? tr("No file of 1 MiB or more here has gone a year unopened and unchanged.")
@@ -489,6 +489,8 @@ void BrowsePage::drawPanel()
         words = tr("The folders this window read. Choose one and go in.");
     else if (!around)
         words = tr("Not named by the rules, so it is not on the list.");
+    else if (around->node == shown && around->kind == kindRecipe)
+        words = around->why + QLatin1Char(' ') + around->how;
     else if (around->node == shown)
         words = around->why + QLatin1Char(' ')
                 + (around->kind == kindPicked

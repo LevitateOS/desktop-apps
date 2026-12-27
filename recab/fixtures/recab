@@ -495,7 +495,7 @@ def copy():
     steps = MERGE_STEPS if kept else COPY_STEPS
     if SCENARIO == "copy-program" and any(c["name"] == "Podman" for c in kept):
         progress("copy", steps, stop_at="programs")
-        fail(22, "Not every program of root %s could be put back:\nPodman: recipe could not install it\nRoot %s "
+        fail(22, "Not every program of root %s could be put back:\nPodman was not carried over: recipe could not install it\nRoot %s "
              "cannot be started yet; its changes are saved. Run 'recab copy' again to finish, or leave a program "
              "out with 'recab copy --take %s package:NAME'." % (other, other, booted), "partial_update")
     progress("copy", steps)

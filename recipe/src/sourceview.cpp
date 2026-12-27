@@ -151,6 +151,7 @@ SourceViewer::SourceViewer(const QString &title, const QString &from, const QStr
     from_->setVisible(!from.isEmpty());
     column->addWidget(from_);
     path_ = new QLabel(path);
+    path_->setTextFormat(Qt::PlainText);
     path_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     path_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     path_->setVisible(!path.isEmpty());

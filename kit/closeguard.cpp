@@ -1,5 +1,7 @@
 #include "closeguard.h"
 
+#include "parts.h"
+
 #include <QPushButton>
 
 QMessageBox *closeWhileRunningBox(QWidget *parent, const QString &title, const QString &running,
@@ -9,7 +11,7 @@ QMessageBox *closeWhileRunningBox(QWidget *parent, const QString &title, const Q
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setIcon(QMessageBox::Question);
     box->setWindowTitle(QObject::tr("Close while it runs?"));
-    box->setText(title);
+    box->setText(richPlain(title));
     QString body = running;
     if (!stoppable && !part.isEmpty())
         body += QObject::tr("\n\n%1 cannot be stopped once begun. It takes up to %2 s.").arg(part).arg(seconds);
@@ -17,7 +19,7 @@ QMessageBox *closeWhileRunningBox(QWidget *parent, const QString &title, const Q
         body += QStringLiteral("\n\n") + leaves;
     else if (stoppable)
         body += QObject::tr("\n\nIf this window closes anyway, for example when you log out, it stops the same way.");
-    box->setInformativeText(body);
+    box->setInformativeText(richPlain(body));
     if (stoppable)
         box->addButton(QObject::tr("Stop it, then close"), QMessageBox::AcceptRole);
     else

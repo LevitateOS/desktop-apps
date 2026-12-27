@@ -13,6 +13,11 @@
 
 class QVBoxLayout;
 
+// For a tooltip or a message box, which would read markup in `words`: the same words as formatted text.
+QString richPlain(const QString &words);
+
+// text(), strong(), heading(), ClickLabel and ElidedLabel show their words as plain text; a
+// caller that writes markup sets Qt::RichText on the label.
 QLabel *text(const QString &words, bool wrap = false);
 QLabel *dim(QLabel *label);
 QLabel *strong(const QString &words);

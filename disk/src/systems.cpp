@@ -107,6 +107,7 @@ struct Blocks {
     QHash<const Node *, BlockInfo> info;
     QHash<QString, Node *> folder; // by path
     QHash<QString, Node *> blockOf; // for each difference's path: the block it is drawn in
+    bool partial = false; // recab left differences out of its list
 
     Node *ensure(const QString &path)
     {
@@ -135,7 +136,8 @@ struct Blocks {
         node->parent = of;
         Node *raw = node.get();
         of->children.push_back(std::move(node));
-        info[raw].path = info[of].path;
+        const QString path = info[of].path; // a copy: inserting raw may move what info[of] points at
+        info[raw].path = path;
         return raw;
     }
 
@@ -163,6 +165,7 @@ struct Blocks {
     static std::shared_ptr<Blocks> from(const Comparison &c)
     {
         auto blocks = std::make_shared<Blocks>();
+        blocks->partial = c.more > 0;
         blocks->top = std::make_shared<Node>();
         blocks->top->dir = true;
         for (const FolderSize &size : c.folders) {
@@ -204,7 +207,7 @@ struct Blocks {
     {
         const BlockInfo &about = info[node];
         if (!about.differing())
-            return QObject::tr("the same in both");
+            return partial ? QObject::tr("no difference listed here") : QObject::tr("the same in both");
         QStringList parts;
         for (int kind = 0; kind < 4; ++kind)
             if (about.counts[kind])
@@ -358,6 +361,10 @@ qint64 Comparison::differingBytes() const
     qint64 total = 0;
     for (const Difference &difference : differences)
         total += std::max(difference.runningBytes, difference.otherBytes);
+    // With differences left out of the list, recab's totals say what is not the same: what
+    // the fuller root holds beyond that.
+    if (more > 0)
+        total = std::max(total, std::max(running.bytes, other.bytes) - sameBytes);
     return total;
 }
 
@@ -764,8 +771,8 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale)
                 line->setIcon(1, swatch(changeKinds().at(difference->change).colour));
                 line->setData(0, Qt::UserRole,
                               QVariant::fromValue(static_cast<void *>(blocks_->blockOf.value(difference->path))));
-                line->setToolTip(0, difference->path
-                                        + (difference->detail.isEmpty() ? QString() : QLatin1Char('\n') + difference->detail));
+                line->setToolTip(0, richPlain(difference->path
+                                              + (difference->detail.isEmpty() ? QString() : QLatin1Char('\n') + difference->detail)));
                 if (!difference->detail.isEmpty())
                     line->setText(1, tr("%1: %2").arg(changeKinds().at(difference->change).words, difference->detail));
             }

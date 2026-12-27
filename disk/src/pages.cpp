@@ -257,8 +257,8 @@ void MessPage::fillList()
                 line->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
                 line->setCheckState(0, unticked.contains(finding.node) ? Qt::Unchecked : Qt::Checked);
             }
-            line->setToolTip(0, finding.path + QLatin1Char('\n') + finding.why
-                                    + (finding.sure ? QString() : QLatin1Char('\n') + tr("Check it before removing it.")));
+            line->setToolTip(0, richPlain(finding.path + QLatin1Char('\n') + finding.why
+                                             + (finding.sure ? QString() : QLatin1Char('\n') + tr("Check it before removing it."))));
             if (finding.node == picked_)
                 current = line;
         }

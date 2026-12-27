@@ -1257,7 +1257,7 @@ def updates(upstream=None):
                 error = "the recipe says nowhere where its newest version is"
             elif latest is None:
                 error = "upstream answered with no version"
-            asked.append({"name": item["name"], "installed": current["version"] if current else None,
+            asked.append({"name": name, "installed": current["version"] if current else None,
                           "recipe_version": item["version"], "latest": latest,
                           "newer": bool(latest) and version_key(latest) > version_key(item["version"]),
                           "how": None if not declared else "github" if declared.get("github") else "latest()",
@@ -1680,13 +1680,20 @@ def linger():
         time.sleep(LINGER)
 
 
-def info(name):
+def info(name, as_json):
     """`recipe info`: the file Recipe runs for the entry, and the C library line where the recipe declares one."""
     item = recipe(name)
+    nofile = os.environ.get("RECIPE_STANDIN_INFO") == "nofile"  # `info` does not say which file it is
+    if as_json:
+        answer = {"schema_version": 1, "name": item["name"], "version": item["version"]}
+        if not nofile:
+            answer["path"] = recipe_file(item["name"])
+        print(json.dumps(answer))
+        return
     print("Name:        %s" % item["name"])
     print("Version:     %s" % item["version"])
     print("Description: %s" % item["description"])
-    if os.environ.get("RECIPE_STANDIN_INFO") != "nofile":  # nofile: `info` does not say which file it is
+    if not nofile:
         print("Recipe:      %s" % recipe_file(item["name"]))
     libc = item["about"].get("libc")
     if libc:
@@ -1777,7 +1784,7 @@ def main(args):
     if command in ("list", "installed", "updates", "snapshot") and SLOW_READS > 0:
         time.sleep(SLOW_READS)
     if command == "info" and len(words) == 2:
-        info(words[1])
+        info(words[1], "--json" in args)
     elif command == "list":
         print(json.dumps(list_view()))
     elif command == "snapshot":

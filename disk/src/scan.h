@@ -1,6 +1,7 @@
 // Reads a folder tree from the real disk into memory: every folder, every
 // file of 1 MiB or more, and the small files of each folder as one entry.
-// It only reads. It does not follow links or cross into another filesystem.
+// It only reads. It does not follow links, cross into another filesystem or
+// touch a place where something is mounted.
 #pragma once
 
 #include <QString>
@@ -14,7 +15,7 @@
 
 struct Node {
     // Names seen directly inside a folder that say what the folder is.
-    enum Marker { CacheTag = 1, CMakeCache = 2, CargoToml = 4, PackageJson = 8 };
+    enum Marker { CacheTag = 1, CMakeCache = 2, CargoToml = 4, PackageJson = 8, CMakeLists = 16 };
 
     QString name;
     qint64 bytes = 0;

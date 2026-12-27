@@ -27,13 +27,15 @@ reach this computer. It reads without a password and asks for one after **Look**
   and **Finish the update**, which asks first and runs the same `recupdate apply`. What the daily check wrote is read at start. With `check = off` in `/etc/recupdate.conf` the card
   adds "Automatic checks are off" with the line that turns it back on, and the old file's release is
   said to have been found by the automatic check before it was turned off; the button still asks.
-- **Install <version>** asks first (the Before page): the release is downloaded and checked before any file
-  changes, it is installed into the one root, running programs keep old files until restarted, the
+- **Install <version>** asks first (the Before page): the system part of the release is downloaded and
+  checked before any file changes, the programs that changed are downloaded while installing and need the
+  network, it is installed into the one root, running programs keep old files until restarted, the
   one-root sentence above, the password, the command `recupdate apply`. Then `recupdate apply --json` runs
   through the root helper and the page (kit `install.*`) shows the steps and the progress live and the result
   at once. On success it offers "Restart now" (or "Later"); the first screen then keeps a "Restart to use
-  release X" notice. On failure it shows the error and says some files may be new and some old and that the
-  update can be finished.
+  release X" notice. On failure it shows the error; once step 3 was reached, or when an earlier update had
+  not finished, it also says some files may be new and some old and that the update can be finished. A
+  closed password window is said as that: nothing was changed.
 - **Finish the update**: when `recupdate check --json` answers `"interrupted": {...}` (an earlier apply did not
   finish), the first screen starts with "An earlier update did not finish" and "Finish the update", which runs
   `recupdate apply --json` again; it resumes by itself.

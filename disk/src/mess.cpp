@@ -89,18 +89,21 @@ void look(Node *node, const QString &path, Search &s)
     }
 
     // Recipe's own folders are named first: they belong to Recipe, so they are listed and
-    // never handed over. Recipe has no command to clear them yet (`recipe cleanup NAME`
-    // is for one recipe's build files).
+    // never handed over.
     if (path == s.home + QStringLiteral("/.local/state/recipe") || path == QStringLiteral("/var/lib/recipe/state")) {
         s.add(Recipe, node, path, QObject::tr("Recipe's saved build steps"),
               QObject::tr("Kept so an interrupted or repeated build can continue. Recipe builds again what it needs."),
-              QObject::tr("It belongs to Recipe: Recdirstat leaves it alone, and Recipe has no command to clear it yet."));
+              path.startsWith(s.home + QLatin1Char('/'))
+                  ? QObject::tr("It belongs to Recipe: Recdirstat leaves it alone. `recipe cleanup` deletes every program's "
+                                "downloads and build material, `recipe cleanup --logs` the logs.")
+                  : QObject::tr("It belongs to Recipe: Recdirstat leaves it alone."));
         return;
     }
     if (path == s.home + QStringLiteral("/.cache/recipe")) {
         s.add(Recipe, node, path, QObject::tr("Recipe's build images"),
               QObject::tr("The system images Recipe builds in. It downloads them again when a build needs one."),
-              QObject::tr("It belongs to Recipe: Recdirstat leaves it alone, and Recipe has no command to clear it yet."));
+              QObject::tr("It belongs to Recipe: Recdirstat leaves it alone. `recipe runtime remove` deletes the downloaded "
+                          "build images."));
         return;
     }
 
@@ -140,7 +143,8 @@ void look(Node *node, const QString &path, Search &s)
               QObject::tr("Made by the Rust compiler from the source beside it, and made again by the next build."));
         return;
     }
-    if (node->markers & Node::CMakeCache) {
+    // With its CMakeLists.txt beside the cache, the folder is the source itself, built in place.
+    if ((node->markers & Node::CMakeCache) && !(node->markers & Node::CMakeLists)) {
         s.add(Build, node, path, shortPath(path, s.home),
               QObject::tr("Made by CMake from the source beside it, and made again by the next build."));
         return;
