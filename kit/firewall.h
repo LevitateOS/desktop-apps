@@ -56,7 +56,10 @@ protected:
 private:
     enum class View { List, Form, Preview };
 
-    void read();
+    // `stale`: the page shows something the reading takes away, so draw again.
+    void read(bool stale = false);
+    // A command runs. A press during a reading is carried out after it.
+    bool waits(const std::function<void()> &press);
     void look();
     void check();
     void openForm(const QString &port);
@@ -83,6 +86,10 @@ private:
     QString waiting_; // said while a command runs after a press
     View view_ = View::List;
     View drawn_ = View::List;
+    bool drawnBusy_ = false; // drawn while a command ran: its buttons are off
+    bool reading_ = false;   // that command is a reading of the state
+    bool same_ = false;      // and it changed nothing
+    std::function<void()> later_;
 
     QJsonObject state_;  // the last answer of `state`
     QDateTime lookedAt_; // when `state` last answered as root; invalid: never

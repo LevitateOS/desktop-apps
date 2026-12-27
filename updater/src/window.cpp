@@ -8,6 +8,7 @@
 #include "words.h"
 
 #include <QCloseEvent>
+#include <QFile>
 #include <QLocale>
 #include <QMessageBox>
 #include <QSettings>
@@ -16,12 +17,27 @@
 #include <QTime>
 #include <QToolButton>
 
+namespace {
+
+// Names the current start of the computer: another one after every restart.
+QString bootId()
+{
+    QFile file(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    return file.open(QIODevice::ReadOnly) ? QString::fromLatin1(file.readAll()).trimmed() : QString();
+}
+
+} // namespace
+
 Window::Window(QWidget *parent)
     : QMainWindow(parent)
 {
     setWindowTitle(tr("Updater"));
     // Whether an install finished through this app before: kept per person.
-    installedBefore_ = QSettings(QStringLiteral("LevitateOS"), QStringLiteral("updater")).value("installed").toBool();
+    const QSettings kept(QStringLiteral("LevitateOS"), QStringLiteral("updater"));
+    installedBefore_ = kept.value("installed").toBool();
+    // A restart still owed by an install in an earlier window, while the computer has not restarted.
+    if (kept.value("restartBoot").toString() == bootId())
+        restartFor_ = kept.value("restartFor").toString();
 
     updates_ = new ReleaseCheck(this);
     stack_ = new QStackedWidget;
@@ -71,17 +87,21 @@ Window::Window(QWidget *parent)
     connect(install_, &InstallPage::restartNow, this, [this] { restart(); });
     connect(install_, &InstallPage::ended, this, [this](bool ok, bool restartNeeded, const QString &version) {
         installing_ = false;
+        if (ok) {
+            installedBefore_ = true;
+            QSettings(QStringLiteral("LevitateOS"), QStringLiteral("updater")).setValue("installed", true);
+            if (restartNeeded) {
+                restartFor_ = version;
+                QSettings kept(QStringLiteral("LevitateOS"), QStringLiteral("updater"));
+                kept.setValue("restartFor", version);
+                kept.setValue("restartBoot", bootId());
+            }
+            updates_->forget();
+        }
         if (closeAfterStop_) {
             closing_ = true;
             close();
             return;
-        }
-        if (ok) {
-            installedBefore_ = true;
-            QSettings(QStringLiteral("LevitateOS"), QStringLiteral("updater")).setValue("installed", true);
-            if (restartNeeded)
-                restartFor_ = version;
-            updates_->forget();
         }
         // recupdate brought its file up to date at the end of the install.
         updates_->readFile();
@@ -287,9 +307,13 @@ void Window::closeEvent(QCloseEvent *event)
         closeBox_->raise();
         return;
     }
+    // Only a run that is stopped by closing its standard input can be stopped
+    // at all: a command running as root cannot be signalled.
+    const bool stoppable = run->stopByInput() && run->stoppable();
     auto *box = closeWhileRunningBox(this, tr("Installing the release is still running."),
-                                     tr("If you stop it, it ends after the current step."),
-                                     QString(), run->stoppable(), run->stopPart(), run->stopSeconds());
+                                     stoppable ? tr("If you stop it, it ends after the current step.")
+                                               : tr("It cannot be stopped once begun."),
+                                     QString(), stoppable, run->stopPart(), run->stopSeconds());
     closeBox_ = box;
     connect(closeBoxAcceptButton(box), &QAbstractButton::clicked, this, [this] {
         Run *running = install_ ? install_->run() : nullptr;
@@ -299,8 +323,12 @@ void Window::closeEvent(QCloseEvent *event)
             return;
         }
         closeAfterStop_ = true;
-        say(running->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
-        running->stop();
+        if (running->stopByInput() && running->stoppable()) {
+            say(tr("Stopping it, then closing…"));
+            running->stop();
+        } else {
+            say(tr("Closing when it is done…"));
+        }
     });
     box->open();
 }

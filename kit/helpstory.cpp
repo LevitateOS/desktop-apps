@@ -17,14 +17,17 @@ namespace {
 
 QString appWord(Frame::App app)
 {
-    return app == Frame::Recipe ? QStringLiteral("Recipe") : app == Frame::Recab ? QStringLiteral("Recab")
-                                                                                 : QStringLiteral("Recdirstat");
+    return app == Frame::Recipe    ? QStringLiteral("Recipe")
+           : app == Frame::Recab   ? QStringLiteral("Recab")
+           : app == Frame::Updater ? QStringLiteral("Updater")
+                                   : QStringLiteral("Recdirstat");
 }
 
 QString appVariable(Frame::App app)
 {
     return app == Frame::Recipe ? QStringLiteral("LEVITATE_APP_RECIPE")
            : app == Frame::Recab ? QStringLiteral("LEVITATE_APP_SYSTEM")
+           : app == Frame::Updater ? QStringLiteral("LEVITATE_APP_UPDATER")
                                    : QStringLiteral("LEVITATE_APP_DISK");
 }
 

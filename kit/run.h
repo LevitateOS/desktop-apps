@@ -85,6 +85,8 @@ public:
     // the default is true. `stopPart()` and `stopSeconds()` are the last
     // zone's words for the note on the disabled Stop button.
     bool stoppable() const { return stoppable_; }
+    // For a run that can never be stopped from here: it has no stop part. Set before `start()`.
+    void setStoppable(bool on) { stoppable_ = on; }
     QString stopPart() const { return stopPart_; }
     int stopSeconds() const { return stopSeconds_; }
 

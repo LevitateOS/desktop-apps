@@ -29,6 +29,7 @@ struct Finding {
     QString why;  // one sentence: why this can go
     QString how;  // how it should be cleared, when not simply by removing it
     bool sure = true; // false: check it before removing it
+    QList<Finding> inside = {}; // of a picked place: the findings it stands for
 };
 
 const QList<MessKind> &messKinds();
@@ -51,7 +52,8 @@ QString lastUsedText(qint64 when, qint64 now);
 
 // Something the person pointed at on the map themselves. The rules do not
 // know what it is, so it is marked to check first. Findings that
-// lie inside it are taken out of `found`: the picked thing stands for them.
+// lie inside it are taken out of `found` and kept in its `inside`: the picked
+// thing stands for them.
 Finding pickedByHand(Node *node, const QString &home, QList<Finding> &found);
 
 // A path as a person reads it: the home folder is written as ~.

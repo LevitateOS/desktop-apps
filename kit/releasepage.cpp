@@ -47,7 +47,7 @@ void ReleasePage::draw()
     QVBoxLayout *column = fresh();
     column->addWidget(heading(tr("Updates to this system")));
     column->addWidget(dim(text(tr("This asks whether a newer release of the whole system exists. It installs nothing. "
-                                  "The updates of single programs are on the Updates page of Recipe."),
+                                  "The updates of single programs are on the Installed page of Recipe."),
                                true)));
     card_ = new ReleaseCard(&check_);
     card_->setMaximumWidth(560);

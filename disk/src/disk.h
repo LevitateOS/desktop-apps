@@ -35,10 +35,11 @@ struct DiskLayout {
 // are measured with statvfs here.
 DiskLayout layoutFromLsblk(const QJsonObject &answer, const QString &homeDevice, const QString &homeMount);
 
-// The room on a disk, measured: `free` is what a person can still use.
+// The room on a disk, measured: `free` is what a person can still use; `used` is
+// what is taken, without what the file system keeps back for the administrator.
 struct Space {
     bool known = false;
-    qint64 total = 0, free = 0;
+    qint64 total = 0, free = 0, used = 0;
     QString problem;
 };
 Space spaceAt(const QString &path);

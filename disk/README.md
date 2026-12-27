@@ -65,7 +65,8 @@ scan recorded (size, files, last used), what the rules say it is, and offers:
 list as "Picked by you"), "Take off the list", and "Never suggest this" (the
 place leaves the list at once and is kept in `<config>/levitate/disk/never-suggest.json`;
 the rules never name it or anything inside it at any later look; Mess lists these
-with "Suggest it again"). A second look keeps the person where they were.
+with "Suggest it again"; a file there that cannot be read is renamed with the date
+before a new one is written, and the status line says so). A second look keeps the person where they were.
 
 ### Mess
 
@@ -95,20 +96,22 @@ The fourth entry, only on a computer with two roots:
    (quick, no password): the page names both ("Root A", "Booted — locked"; "Root B",
    "Other — unlocked") and shows two empty frames. If a comparison was kept from
    before, it is shown instead, with when it was made; when another root is booted
-   than at that comparison, it says so and offers to compare again. "Open Recab…"
+   than at that comparison, or the other root was written to since, it says so and
+   offers to compare again. "Open Recab…"
    starts the Recab window, where the booted root is copied to the other and the other
    root is started.
 2. **Compare.** "Compare" first shows the shared Before page: both roots are
    read, neither is changed, it can take a few minutes, whether the
    administrator's password is asked (it follows the root helper this window
-   really uses) and the command that will run. Cancel compares nothing. Then both
+   really uses) and the command that will run. Cancel compares nothing. Then recab's
+   status is read again, so the comparison is kept with what recab records at its start, and both
    roots are read, which can take a few minutes, and with a root
    helper the administrator's password is asked; without one it runs as the person
    and the pages say so (the page before comparing says "no password is asked",
    the frame while it waits says "Waiting"). The page stays: each frame fills as
    its side is read, and Stop ends the comparison after its current step
-   ("Stopping…"; "Comparison stopped. Nothing was changed." keeps the previous
-   kept comparison). Closing the window while it compares asks first, and the
+   ("Stopping…"; then the previous kept comparison is shown again and the status
+   line says "Comparison stopped. Nothing was changed."). Closing the window while it compares asks first, and the
    window closes when the comparison has ended.
 3. **How alike they are.** A headline ("The two roots are identical", or
    "99.9% the same", by room taken), how many files differ, and which root is
@@ -129,8 +132,9 @@ The fourth entry, only on a computer with two roots:
 6. **Copy for agent.** Under the list, one click puts the differences on the
    clipboard as plain text (the issue and the facts: which root is which,
    what is the same, the differences by folder, the biggest ones by name). A
-   comparison that failed says why, with a "Copy for agent" button that copies
-   the full error text, as does the page when the two roots could not be read.
+   comparison that failed says why until the next one, with a "Copy for agent" button
+   that copies the full error text, above the kept comparison when there is one. The
+   page that says the two roots could not be read has the button too.
 
 ## Help and the first page
 
@@ -149,15 +153,16 @@ The rules are in `src/mess.cpp`. A place smaller than 20 MiB is not named. A pla
 | Kind | What | Verdict |
 |---|---|---|
 | Caches | each folder in `~/.cache`; any folder with a `CACHEDIR.TAG` | safe to remove |
-| Build leftovers | `target` beside a `Cargo.toml`, and any tagged folder that looks like Rust output; a folder with a `CMakeCache.txt` (not one that also has its `CMakeLists.txt`, which is the source built in place; what is inside it is looked at instead); `node_modules` beside a `package.json` | safe to remove |
+| Build leftovers | `target` beside a `Cargo.toml`, and any tagged folder that looks like Rust output; a folder with a `CMakeCache.txt` (not one that also has its `CMakeLists.txt`, which is the source built in place; what is inside it is looked at instead); `node_modules` beside a `package.json` (not one inside another `node_modules`) | safe to remove |
 | Recipe's own | `~/.cache/recipe`, `~/.local/state/recipe`, `/var/lib/recipe/state` | left alone: listed, nothing to tick; they belong to Recipe |
 | The trash | `~/.local/share/Trash` | safe to remove |
 | Old downloads | archives, images and packages in `~/Downloads` not opened for 90 days | check first |
 | Large and untouched | a file of 256 MiB or more, not opened or changed for a year | check first |
 | Picked by you | whatever the person added from the map | check first |
 
-Build rules do not apply inside `~/.local/share`, `~/.config` and `~/.var`:
-what a program keeps there for itself is not a leftover.
+Build rules do not apply inside the hidden folders of the home folder, such as
+`~/.local/share`, `~/.config` and `~/.vscode-server`: what a program keeps there
+for itself is not a leftover.
 
 The scanner (`src/scan.cpp`) only reads. It does not follow links, does not
 leave the filesystem it started on or touch a place where something is mounted
@@ -303,7 +308,8 @@ The stand-ins, all in `fixtures/`:
 `recab status --json` (schema 13), for which root is booted and which is the other:
 `booted`, `other`, `other_mount`. The partitions come from where `/` and `other_mount` are
 mounted, or from the last comparison's `device` fields. A comparison made while another root
-was booted is shown as out of date.
+was booted, or before `other_recorded`, `other_changed` or `other_serial` changed, is shown as
+out of date.
 
 And one command, run as root, that reads both roots and changes neither:
 
@@ -381,5 +387,5 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
 - The disk page lists plain partitions. Disks with LVM, LUKS or btrfs may show a device by its label only.
 - While the two roots are compared, the bar cannot show how far it is.
 - The comparison does not show what changed inside a file, and the list of differences has no search.
-- A kept comparison is not marked as old when files in the other root change; compare again.
+- A kept comparison is marked as old only for what recab records of the other root; after other changes, compare again.
 - Recipe's own folders are listed and left alone; use the Recipe app's Storage page, or `recipe cleanup`.

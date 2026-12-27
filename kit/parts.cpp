@@ -13,6 +13,7 @@
 #include <QStyleOptionFocusRect>
 #include <QSvgRenderer>
 #include <QTextDocument>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace {
@@ -27,6 +28,12 @@ QLabel *plain(QLabel *label)
 QString richPlain(const QString &words)
 {
     return words.isEmpty() ? words : Qt::convertFromPlainText(words, Qt::WhiteSpaceNormal);
+}
+
+bool safeLink(const QString &url)
+{
+    const QUrl parsed(url);
+    return parsed.isValid() && (parsed.scheme() == QLatin1String("https") || parsed.scheme() == QLatin1String("http"));
 }
 
 QLabel *text(const QString &words, bool wrap)

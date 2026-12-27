@@ -223,8 +223,13 @@ void Window::reload(std::function<void()> then)
         if (!ok) {
             readWords_ = tr("The recipes could not be read");
             updateStatus();
-            browse_->showProblem(problem);
-            stack_->setCurrentWidget(browse_);
+            // What was read before stands: a page that shows something else stays.
+            if (!read_ || stack_->currentWidget() == browse_) {
+                browse_->showProblem(problem);
+                stack_->setCurrentWidget(browse_);
+            } else {
+                frame_->flash(tr("The recipes could not be read: %1").arg(problem));
+            }
             return;
         }
         // "Newer upstream" is known only from the person's last "Check for updates": it stays across reads.
@@ -542,8 +547,12 @@ void Window::runEnded(const QString &name, bool ok, bool stay)
     reload([this, name, ok, stay] {
         // On failure the run page stays, with what went wrong.
         // A run that changed nothing stays on its page, which says so.
-        if (ok && !stay && runPage_->unchangedWords().isEmpty())
+        // Someone who went elsewhere, or started another run, stays there.
+        QWidget *shown = stack_->currentWidget();
+        if (ok && !stay && !run_ && shown == runPage_ && runPage_->unchangedWords().isEmpty())
             showRecipe(name);
+        else if (const auto draw = again_; draw && shown != runPage_ && shown != change_)
+            draw();
     });
 }
 
@@ -922,12 +931,12 @@ void Window::changeEnded(bool ok, const Run *run)
 // "Back" on a change that did not finish.
 void Window::leaveChange()
 {
-    reload([this] {
-        if (const auto draw = again_)
-            draw();
-        else
-            showBrowse(category_);
-    });
+    // A copy: drawing the page sets `again_` anew.
+    if (const auto draw = again_)
+        draw();
+    else
+        showBrowse(category_);
+    refresh();
 }
 
 // ---------------------------------------------------------------- Opening a program
@@ -1092,7 +1101,10 @@ Run *Window::runningRun() const
 QString Window::closeWords() const
 {
     if (Run *run = runningRun(); run && run == changeRun_)
-        return tr("%1 is still running.\n\n%2").arg(changeWords_.title, changeWords_.stopNote);
+        return tr("%1 is still running.\n\n%2")
+            .arg(changeWords_.title, run->stoppable() || !run->stopPart().isEmpty()
+                                         ? changeWords_.stopNote
+                                         : tr("It cannot be stopped from this window."));
     if (allUpdate_)
         return tr("Updating the programs is still running.\n\nIf you stop it, it ends after the current step. What is "
                   "already fetched and built is kept. The programs it already updated stay updated.");
@@ -1158,5 +1170,7 @@ void Window::stopAndClose()
     }
     closeAfterStop_ = true;
     frame_->flash(run->stoppable() ? tr("Stopping it, then closing…") : tr("Closing when it is done…"));
-    run->stop();
+    // A run with no stop at all is only waited for.
+    if (run->stoppable() || !run->stopPart().isEmpty())
+        run->stop();
 }

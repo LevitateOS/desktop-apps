@@ -81,19 +81,6 @@ qint64 StorageInfo::bytesOf(const QString &name) const
     return found ? found->bytes : 0;
 }
 
-StateInfo StateInfo::fromJson(const QJsonObject &object)
-{
-    StateInfo info;
-    info.name = object["name"].toString();
-    info.version = object["version"].toString();
-    info.installedVersion = object["installed_version"].toString();
-    info.state = stateFromText(object["state"].toString());
-    info.keep = object["keep"].toBool();
-    info.steps = strings(object["steps"]);
-    info.onDisk = OnDisk::fromJson(object["on_disk"].toObject());
-    return info;
-}
-
 static QList<RunStep> runSteps(const QJsonValue &value)
 {
     QList<RunStep> out;

@@ -20,6 +20,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <utility>
+
 namespace {
 
 constexpr int ColumnWidth = 760;
@@ -213,22 +215,45 @@ void FirewallPage::start(const QStringList &arguments, bool asRoot, const QStrin
         run_ = nullptr;
         waiting_.clear();
         run->deleteLater();
+        same_ = false;
         then(run, ok, answerOf(run));
-        draw();
+        // A reading that changed nothing leaves the page, and a button being
+        // pressed, as they are.
+        if (!same_ || drawnBusy_)
+            draw();
+        // What was pressed while the state was being read.
+        if (const auto later = std::exchange(later_, nullptr))
+            later();
     });
     run_->start();
     if (asRoot)
         draw();
 }
 
-void FirewallPage::read()
+bool FirewallPage::waits(const std::function<void()> &press)
+{
+    if (run_ && reading_)
+        later_ = press;
+    return run_ != nullptr;
+}
+
+void FirewallPage::read(bool stale)
 {
     if (run_)
         return;
-    start({"state", "--json"}, false, QString(), [this](Run *run, bool ok, const QJsonObject &answer) {
+    reading_ = true;
+    const QJsonObject before = state_;
+    const QString failed = failure_;
+    const bool looked = rulesLooked_;
+    const auto compare = [=, this] {
+        same_ = !stale && state_ == before && failure_ == failed && rulesLooked_ == looked;
+    };
+    start({"state", "--json"}, false, QString(), [this, compare](Run *run, bool ok, const QJsonObject &answer) {
+        reading_ = false;
         if (!ok || !answer["open"].isArray()) {
             failure_ = run->problem().isEmpty() ? tr("recfirewall state gave no answer.") : run->problem();
             state_ = QJsonObject();
+            compare();
             return;
         }
         failure_.clear();
@@ -238,8 +263,8 @@ void FirewallPage::read()
         if (lookedAt_.isValid()) {
             for (const char *key : {"other_rules", "refused_lately"})
                 if (now[QLatin1String(key)].isNull())
-                    now[QLatin1String(key)] = state_[QLatin1String(key)];
-            QJsonArray open = now["open"].toArray(), before = state_["open"].toArray();
+                    now[QLatin1String(key)] = state_.value(QLatin1String(key));
+            QJsonArray open = now["open"].toArray(), before = state_.value(QLatin1String("open")).toArray();
             bool same = open.size() == before.size();
             for (qsizetype i = 0; same && i < open.size(); ++i)
                 same = openingWords(open[i].toObject()) == openingWords(before[i].toObject());
@@ -247,10 +272,11 @@ void FirewallPage::read()
             if (same && now["active"].toString() == QLatin1String("unknown") && !now.contains("file_mistake")) {
                 rulesLooked_ = true;
                 for (const char *key : {"active", "reason", "next", "locked", "message"})
-                    now[QLatin1String(key)] = state_[QLatin1String(key)];
+                    now[QLatin1String(key)] = state_.value(QLatin1String(key));
             }
         }
         state_ = now;
+        compare();
     });
 }
 
@@ -258,17 +284,18 @@ void FirewallPage::refresh()
 {
     if (run_ || view_ != View::List)
         return;
+    const bool noticed = !notice_.isEmpty();
     notice_.clear();
     if (state_.isEmpty())
         failure_.clear();
-    read();
+    read(noticed);
     if (state_.isEmpty())
         draw();
 }
 
 void FirewallPage::look()
 {
-    if (run_)
+    if (waits([this] { look(); }))
         return;
     notice_.clear();
     start({"state", "--json"}, true, tr("Waiting for the administrator password..."),
@@ -288,7 +315,7 @@ void FirewallPage::look()
 
 void FirewallPage::check()
 {
-    if (run_)
+    if (waits([this] { check(); }))
         return;
     QStringList arguments{"check"};
     if (const QString port = checkPort_.trimmed(); !port.isEmpty())
@@ -344,7 +371,7 @@ QStringList FirewallPage::changeArguments() const
 
 void FirewallPage::preview(const QString &action)
 {
-    if (run_)
+    if (waits([this, action] { preview(action); }))
         return;
     action_ = action;
     fromForm_ = view_ == View::Form;
@@ -436,6 +463,7 @@ void FirewallPage::draw()
     const bool sameView = drawn_ == view_ && body_;
     const int scrolled = sameView ? scroll_->verticalScrollBar()->value() : 0;
     drawn_ = view_;
+    drawnBusy_ = run_ != nullptr;
 
     body_ = new QWidget;
     auto *wide = new QHBoxLayout(body_);
@@ -485,22 +513,22 @@ QPushButton *FirewallPage::lookButton(const QString &name)
 
 void FirewallPage::drawStatus(QVBoxLayout *column)
 {
-    const QString active = state_["active"].toString();
+    const QString active = state_.value(QLatin1String("active")).toString();
     const bool unlooked = active == QLatin1String("unknown") && !rulesLooked_;
     const bool wrong = active == QLatin1String("differs") || active == QLatin1String("missing");
     auto *card = new Card(wrong ? Card::Wrong : Card::Plain);
     QVBoxLayout *inside = card->column();
     inside->setSpacing(6);
-    const QString message = state_["message"].toString();
+    const QString message = state_.value(QLatin1String("message")).toString();
     inside->addWidget(plain(message));
     if (!unlooked && active != QLatin1String("matches")) {
-        if (const QString reason = state_["reason"].toString(); !reason.isEmpty() && !message.contains(reason))
+        if (const QString reason = state_.value(QLatin1String("reason")).toString(); !reason.isEmpty() && !message.contains(reason))
             inside->addWidget(plain(reason));
     }
-    for (const QJsonValue &left : state_["left_from_firewalld"].toArray())
+    for (const QJsonValue &left : state_.value(QLatin1String("left_from_firewalld")).toArray())
         inside->addWidget(plain(left.toString()));
     if (!unlooked)
-        nextSteps(inside, state_["next"].toArray());
+        nextSteps(inside, state_.value(QLatin1String("next")).toArray());
 
     auto *line = new QHBoxLayout;
     if (unlooked)
@@ -545,7 +573,7 @@ void FirewallPage::drawList(QVBoxLayout *column)
 
     // ---- Open
     QVBoxLayout *open = section(column, tr("Open"));
-    const QJsonArray openings = state_["open"].toArray();
+    const QJsonArray openings = state_.value(QLatin1String("open")).toArray();
     if (openings.isEmpty())
         open->addWidget(plain(tr("Nothing is open.")));
     for (const QJsonValue &value : openings) {
@@ -573,7 +601,7 @@ void FirewallPage::drawList(QVBoxLayout *column)
     open->addLayout(more);
 
     // ---- Wants to be reached
-    const QJsonArray closed = state_["listening_but_closed"].toArray();
+    const QJsonArray closed = state_.value(QLatin1String("listening_but_closed")).toArray();
     if (!closed.isEmpty()) {
         QVBoxLayout *list = section(column, tr("Wants to be reached"));
         for (const QJsonValue &value : closed) {
@@ -587,7 +615,7 @@ void FirewallPage::drawList(QVBoxLayout *column)
     }
 
     // ---- Refused in the last hour
-    const QJsonValue refusedLately = state_["refused_lately"];
+    const QJsonValue refusedLately = state_.value(QLatin1String("refused_lately"));
     if (refusedLately.isNull() || !refusedLately.toArray().isEmpty()) {
         QVBoxLayout *list = section(column, tr("Refused in the last hour"));
         if (refusedLately.isNull())
@@ -615,7 +643,7 @@ void FirewallPage::drawList(QVBoxLayout *column)
     }
 
     // ---- Opened by other programs: to read only
-    const QJsonValue others = state_["other_rules"];
+    const QJsonValue others = state_.value(QLatin1String("other_rules"));
     QList<QPair<QString, QString>> published;
     for (const QJsonValue &value : others.toArray()) {
         const QJsonObject t = value.toObject();

@@ -158,7 +158,8 @@ the programs whose newer recipe adds or raises what it may use — the line besi
 the button says which, and each is updated from its page — and it includes the
 programs whose changes Recipe does not know, also named beside the button. The
 run for everyone comes first, and the person's run starts once that one has begun
-(sent its first event): if its password is turned down, or it is stopped, the person's programs
+(sent its first event): if its password is turned down, or the person asked to stop it (even when
+it ended before it could), the person's programs
 are named as not started and nothing else runs. "Written into the other root" is said when the
 command's answer lists packages it wrote, whether or not it ended well. A program whose newer
 recipe this system cannot run is left out by name too. No `--keep`/`--no-keep` is sent, so each program keeps the choice Recipe
@@ -184,7 +185,7 @@ command has exited carrying the stopped class; when the run finished on its own
 first, the page shows that real result instead. In a short part that cannot be
 stopped at once the command says `stoppable:false`, and Stop is disabled with
 what cannot be stopped and how long it takes. It ends on its last event: `done` or `failed` shows the
-result at once (no Stop, no bar), whenever the command exits and before the lists
+result at once (no Stop, no bar, a Back), whenever the command exits and before the lists
 are read again. An update waits for the command's exit: whether it changed
 anything is in the final answer, which may arrive after `done`. A system change ("for everyone", on both kinds of computer) is
 different: the recipe's `done` comes before the software is written into the root
@@ -216,16 +217,16 @@ already downloaded (or built) stays; Clean up on the program's page deletes it",
 meanwhile is worded the same way. "Copy for agent" only copies text.
 
 A stopped install shows the issue in one sentence and the facts: what Recipe
-recorded (the refused address and the recipe's allowed list, Recipe's own
-message, the recipe's path, what is still installed) and the last 20 lines of the
+recorded (Recipe's own message, the recipe's path, what is still installed) and the last 20 lines of the
 output, with where the run's log is (`recipe: diagnostics: DIRECTORY`).
 "Try again" repeats it, "Show the output" reveals the whole output and "Copy for
-agent" puts the issue, the facts and the output on the clipboard. A refused
-connection names the numeric address Recipe reports, never a host name.
+agent" puts the issue, the facts and the output on the clipboard.
 
 Short changes (remove, cleaning up, add or remove a source, fetch
 the lists) have a page of their own with a Stop, the
-command's output, and on failure "Try again" and "Back". Only one change runs at
+command's output, and on failure "Try again", "Back" and "Copy for agent". A change
+that asks for the password and cannot be told to stop (add or remove a source) has no
+Stop, and closing the window then waits for it. Only one change runs at
 a time: a second one is told "One thing at a time". Closing the window while a
 run is going asks first ("Stop it, then close", or "Close when it is done" inside
 a part that cannot be stopped at once), says what stops and what is kept, and
@@ -235,7 +236,9 @@ when the run has ended.
 Reads time out: a catalog read that gives no answer in 60 seconds ends with the
 problem page and "Try again" (`updates --upstream`, which goes to the network,
 after 300 seconds; `RECIPE_GUI_QUERY_SECONDS` overrides both for the checks).
-Asking again stops the read still going first.
+Asking again stops the read still going first. When lists were read before, a re-read that fails
+leaves the page shown as it is and says so in the status line; the problem page is
+for the first read and for Browse.
 
 ## A program's page and Installed
 
@@ -249,7 +252,7 @@ Asking again stops the read still going first.
   button when the recipe says where its newest version is (`UPSTREAM`); a recipe that
   does not say so is told in a sentence instead. For a program that is not installed
   "For me" the question goes to the computer's sources. State, sizes and marks come from
-  `recipe list`, `installed` and `state`; the window decides none of them.
+  `recipe list` and `installed`; the window decides none of them.
 - **Install** (or **Update**) and **Remove** are the two main buttons. Remove asks
   first, and says that what is left of the program's downloads and build is removed
   with it (`recipe remove NAME`). On a program that is not installed but holds
@@ -264,8 +267,11 @@ Asking again stops the read still going first.
   an unfinished run included) and "Remove only the program" (`remove NAME --keep`) are beside
   them, and cannot be pressed when there is nothing to remove. The checkbox "Keep
   downloads and build after installing" is the keep option: it is sent as `--keep` or
-  `--no-keep` with Build, Install and Update, Recipe remembers it per program, and Storage
-  lists what is kept.
+  `--no-keep` with Build, Install and Update (not with an install or update for everyone, which
+  keeps nothing), Recipe remembers it per program, and Storage lists what is kept.
+  Download, Build and Clean up, and the Remove for what is left, are there only for a
+  program's own "For me" place (or the one store a window was started with): Recipe has
+  none of them for the system.
 - **Open** starts the program from the profile of the place it is in: the `Exec`
   line of `PROFILE/share/applications/NAME.desktop` (field codes dropped), else
   the first `bin/` file the receipt lists, with `PROFILE/bin` first on its
@@ -329,7 +335,7 @@ more. That fetches nothing from the network.
 
 A read is `list`, then for each place that has a store `installed`, `updates`,
 `storage` and `history`, `--system installed --json`, and `--system updates --json` and `--system history --json`
-for the root system changes go to. `state NAME --json` is read when a program's page needs it. Upstream is never asked
+for the root system changes go to. A program's page draws its state from these reads. Upstream is never asked
 by a read: only the "Check for updates" buttons do (`recipe updates --upstream`). When `updates` fails the catalog is not shown and the page says why; when
 `storage` or `history` fails only the sizes or the history are missing, and a Recipe without the
 two `--system` reads leaves the rest of the page and says what it does not know.
@@ -348,7 +354,6 @@ Reads (JSON on stdout, `"schema_version": 1`):
 | `recipe installed --json` | per package `name`, `version`, `recipe`, `installed_on`, `size_bytes`, `source`, `commit`, `keep`, `on_disk` (`downloads`, `build`, `unfinished`) and `update` (`to`, `reason`, `source`; the "Update" mark); and `profile` |
 | `recipe updates --json` | `updates` (`name`, `source`, `from`, `to`, `reason`, `changes`, `changes_known`) and `problems`; `changes_known` says whether `changes` (null when not) was recorded |
 | `recipe updates --upstream [NAME...] --json` | only when asked: `upstream` (`name`, `installed`, `recipe_version`, `latest`, `newer`, `how`, `error`; the "Newer upstream" mark) beside `updates` |
-| `recipe state NAME --json` | `state`, `installed_version`, `keep`, `steps`, `on_disk` |
 | `recipe storage --json` | `total_bytes` and the seven `kinds`, each with `bytes`, `removable`, `remove`, `programs`, `path` |
 | `recipe history --json` | `history`, each with `at`, `what`, `package`, `from`, `to`, `source` |
 | `recipe --system installed --json` | on both kinds of computer. A/B: `booted`, `other`; one root: `root`, `packages`. Per package `name`, `version`, `dependencies`, `sessions`; for the base `release` and `serial` |
@@ -358,10 +363,11 @@ Reads (JSON on stdout, `"schema_version": 1`):
 
 Changes, through the root helper unless they are for the person's own store, with
 `--machine-events`: `download`, `build`, `install`, `update` (the last three with `--keep` or
-`--no-keep` when the keep checkbox says so), `remove` (`remove --keep` for "Remove only the program"),
-`cleanup [NAME] [--downloads|--build]`, `cleanup --logs`, `runtime remove`, with `--system` first for
-the ones that change software for everyone (not on the one explicit store a check names); `refresh`;
-`source add`, `source remove`. `--recipes-path` is added when `RECIPE_GUI_RECIPES_PATH` is set.
+`--no-keep` when the keep checkbox says so, but not an install or update for everyone), `remove`
+(`remove --keep` for "Remove only the program"), `cleanup [NAME] [--downloads|--build]`,
+`cleanup --logs`, `runtime remove`, with `--system` first for the ones that change software for
+everyone (not on the one explicit store a check names); `refresh`; `source add`, `source remove`.
+`--recipes-path` is added when `RECIPE_GUI_RECIPES_PATH` is set.
 Update all sends one `update NAME…` for everyone and one for the person, with no keep option.
 A finished run prints its result (section 8.6: `operation`, `state`, `steps`, `kept`, `freed_bytes`, ...)
 on standard output. An update of several programs carries `outcomes`, one entry per name, the same for the
@@ -375,8 +381,7 @@ The events the run page reads, one JSON object per line on stderr; any other lin
 is shown as output: `plan` (recipes and their steps), `step` (`recipe`, `step`, `status`:
 `running`, `done`, `already`, `none`, `failed`), `fetch` (`bytes`, `total`), `progress`
 (`done`, `total`), `say`, `output`, and the last one, `done` or `failed`
-(`recipe`, `step`, `reason`, and `refused` with `endpoint` and `declared` for a
-refused connection). Without a `plan` the window adds four steps for each recipe
+(`recipe`, `step`, `reason`). Without a `plan` the window adds four steps for each recipe
 as its first step arrives.
 
 The password prompt (`data/org.levitateos.recipe.policy`) says what the action

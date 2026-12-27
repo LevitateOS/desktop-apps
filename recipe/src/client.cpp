@@ -509,7 +509,10 @@ Run *RecipeClient::change(const QStringList &arguments, Place place)
     // The person's own store needs no helper: it is theirs.
     if (rootHelper_.isEmpty() || (place == Place::Me && !explicit_))
         return new Run(program_, arguments, this);
-    return new Run(rootHelper_, QStringList{program_} + arguments, this);
+    Run *run = new Run(rootHelper_, QStringList{program_} + arguments, this);
+    // Once the password is given the command is root's and takes no signal from here.
+    run->setStoppable(false);
+    return run;
 }
 
 // A changing command: it takes `--stop-on-stdin-close`, so closing standard
@@ -518,6 +521,7 @@ Run *RecipeClient::changing(const QStringList &arguments, Place place)
 {
     Run *run = change(arguments + QStringList{"--stop-on-stdin-close"}, place);
     run->setStopByInput(true);
+    run->setStoppable(true);
     return run;
 }
 
@@ -544,14 +548,15 @@ Run *RecipeClient::build(const QString &name, Place place, Keep keep)
     return step("build", name, place, keepArguments(keep));
 }
 
+// A system change keeps no downloads or build material, and Recipe takes no `--keep` with it.
 Run *RecipeClient::install(const QString &name, Place place, Keep keep)
 {
-    return step("install", name, place, keepArguments(keep));
+    return step("install", name, place, keepArguments(lead(place).isEmpty() ? keep : Keep::Default));
 }
 
 Run *RecipeClient::update(const QString &name, Place place, Keep keep)
 {
-    return step("update", name, place, keepArguments(keep));
+    return step("update", name, place, keepArguments(lead(place).isEmpty() ? keep : Keep::Default));
 }
 
 // A run of several programs at once. No `--keep`/`--no-keep`: each program keeps the choice Recipe
@@ -588,13 +593,6 @@ Run *RecipeClient::cleanupLogs(Place place)
 Run *RecipeClient::removeBuildImage(Place place)
 {
     return change(lead(place) + QStringList{"runtime", "remove"} + at(place), place);
-}
-
-void RecipeClient::state(const QString &name, Place place, std::function<void(const StateInfo &, const QString &)> then)
-{
-    query(QStringList{"state", name, "--json"} + collection() + at(place), [then](const QJsonObject &answer, const QString &problem) {
-        then(problem.isEmpty() ? StateInfo::fromJson(answer) : StateInfo(), problem);
-    });
 }
 
 // Asked only when the person asks: Recipe goes to each program's upstream.

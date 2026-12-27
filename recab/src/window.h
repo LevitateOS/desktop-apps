@@ -68,6 +68,7 @@ private:
         QString kind; // "copy", "update"
         QString title, body, words, step;
         int percent = -1;
+        int n = 0, of = 0; // the numbered step an update is in
         QStringList notes, output;
         QList<QPair<QString, QString>> plan; // the steps a `plan` event named: id, words
         QString said;     // every error it reported

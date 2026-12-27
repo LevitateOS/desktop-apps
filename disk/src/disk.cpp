@@ -162,6 +162,7 @@ Space spaceAt(const QString &path)
     space.known = true;
     space.total = qint64(st.f_blocks) * qint64(st.f_frsize);
     space.free = qint64(st.f_bavail) * qint64(st.f_frsize);
+    space.used = qint64(st.f_blocks - st.f_bfree) * qint64(st.f_frsize);
     return space;
 }
 
@@ -197,7 +198,7 @@ DiskLayout layoutFromLsblk(const QJsonObject &answer, const QString &homeDevice,
         const Space space = spaceAt(part.mount);
         if (space.known) {
             part.total = space.total;
-            part.used = space.total - space.free;
+            part.used = space.used;
             part.free = space.free;
         }
     }
@@ -434,7 +435,7 @@ void DiskPage::show(const DiskInfo &info)
         // The disk's own count of used room covers more than the folders read; say so only
         // where lengths and room taken are counted alike.
         if (info.home.known && !info.apparent) {
-            const qint64 used = info.home.total - info.home.free;
+            const qint64 used = info.home.used;
             if (used > info.scannedBytes)
                 column->addWidget(dim(text(tr("The disk counts %1 as used; %2 of that is outside the folders that were read.")
                                                .arg(bytesText(used), bytesText(used - info.scannedBytes)),

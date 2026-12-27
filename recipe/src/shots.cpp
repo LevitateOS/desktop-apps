@@ -1088,7 +1088,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         const QString page = window.runPage()->pageText();
         expect(QStringLiteral("stopped: the programs are named as stopped, the person's own as not started (%1)").arg(results.join(" | ")),
                results.contains("Stopped before they finished: GIMP.")
-                   && results.contains("Not started: tree, because the run for everyone was stopped first.")
+                   && results.contains("Not started: tree, because you asked to stop.")
                    && !results.join(" ").contains("Updated") && asked(before).size() == 1);
         expect(QStringLiteral("stopped: the page says nothing was updated, and the stored versions did not change"),
                page.contains("Nothing was updated") && !page.contains("Everything that could be updated is updated")
@@ -1124,7 +1124,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         expect(QStringLiteral("stopped run of two programs: the first is named as updated, the second as stopped, the person's own as not started (%1)")
                    .arg(results.join(" | ")),
                results.contains("Updated GIMP.") && results.join(" ").contains("Stopped before they finished: Plasma")
-                   && results.join(" ").contains("Not started: tree, because the run for everyone was stopped first.")
+                   && results.join(" ").contains("Not started: tree, because you asked to stop.")
                    && results.contains("Written into the other root (B). It becomes active when root B is started."));
         save(window, "p21-update-all-stopped-second");
         clickButton(window.runPage(), "Back");
@@ -1639,8 +1639,9 @@ void lagShots(Window &window, const Save &save, const Expect &expect)
     expect(QStringLiteral("no running bar, no Stop, no \"step 3 of 3\" any more (%1)").arg(buttonTexts(window).join("|")),
            !window.runPage()->showsRunning() && !buttonTexts(window).contains("Stop")
                && !words.contains("step 3 of 3") && !window.frame()->statusText().contains("step"));
-    expect(QStringLiteral("it says what happened and what comes next (%1)").arg(window.runPage()->stateWords()),
-           words.contains("Installed Claude Code") && window.runPage()->stateWords() == "Done. Reading what is installed now…");
+    expect(QStringLiteral("it says what happened, and has a way back (%1)").arg(window.runPage()->stateWords()),
+           words.contains("Installed Claude Code") && window.runPage()->stateWords() == "Done."
+               && buttonTexts(window).contains("Back"));
     expect(QStringLiteral("every step check is ticked, none still running"),
            !words.contains("Fetching Claude Code") && !words.contains("Building Claude Code"));
     expect(QStringLiteral("the window said it was installed, while the lists are still being read (busy: %1)").arg(window.busy()),
@@ -2468,16 +2469,10 @@ int takeShots(Window &window, const QString &folder)
     waitUntilIdle(window);
     ok &= save(window, "4-stopped");
     {
-        // The refused connection: recipe reports a numeric address, and the page words it as one.
+        // The refused download: the page shows recipe's own message.
         const QString words = wordsOn(window);
-        QRegularExpression address(QStringLiteral(R"(the address (\d+\.\d+\.\d+\.\d+), port (\d+), which is not on the recipe's list)"));
-        const bool numeric = address.match(words).hasMatch();
-        if (!numeric || words.contains("cdn.example.net")) {
-            said << "not as expected: the stopped run names the address recipe reports, in words, not a host name\n";
-            ok = false;
-        }
-        if (!words.contains("Recipe reports the address the recipe tried to reach, not a host name.")) {
-            said << "not as expected: the facts say that the address is not a host name\n";
+        if (!words.contains("connection refused")) {
+            said << "not as expected: the stopped run shows recipe's own message\n";
             ok = false;
         }
         // Where recipe keeps the log is a fact of the stop; the output itself is under "Show the output".
@@ -2517,7 +2512,7 @@ int takeShots(Window &window, const QString &folder)
                  && update->changes.first().added() == QStringList{"static.element.io:443"});
     }
 
-    // A first install the sandbox refuses: the failure offers "Copy for agent", which puts the issue, the facts
+    // A first install whose download is refused: the failure offers "Copy for agent", which puts the issue, the facts
     // and the whole output on the clipboard, and nothing else.
     qputenv("RECIPE_STANDIN_REFUSE_NEW", "krita");
     window.startInstall("krita", Place::Computer);

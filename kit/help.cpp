@@ -1,6 +1,7 @@
 #include "help.h"
 
 #include "parts.h"
+#include "release.h"
 
 #include <QAbstractButton>
 #include <QHBoxLayout>
@@ -19,7 +20,19 @@ const int readingWidth = 720;
 
 QString appName(Frame::App app)
 {
-    return app == Frame::Recipe ? QObject::tr("Recipe") : app == Frame::Recab ? QObject::tr("Recab") : QObject::tr("Recdirstat");
+    return app == Frame::Recipe  ? QObject::tr("Recipe")
+           : app == Frame::Recab ? QObject::tr("Recab")
+           : app == Frame::Updater ? QObject::tr("Updater")
+                                   : QObject::tr("Recdirstat");
+}
+
+// The app that installs a release here: Recab where there are two roots, else the Updater.
+QPair<Frame::App, QString> installerApp()
+{
+    if (releaseInstaller() == ReleaseInstaller::Recab)
+        return {Frame::Recab, QObject::tr("See how A and B differ, copy one over to the other, and restart into "
+                                          "the other one.")};
+    return {Frame::Updater, QObject::tr("Install a newer release of this system.")};
 }
 
 // ---- Recab
@@ -130,12 +143,11 @@ HelpText recipeText()
         {QObject::tr("An install or update stopped"),
          QObject::tr("The page says what stopped and shows what Recipe recorded. “Try again” repeats it, and “Copy for "
                      "agent” puts the whole output on the clipboard, to paste into your own agent. Removing, sources "
-                     "and fetching have a page of their own with Stop; if one does "
-                     "not finish it shows Recipe's message and “Try again”."),
+                     "and fetching have a page of their own, with Stop where it can be stopped; if one does "
+                     "not finish it shows Recipe's message, “Try again” and “Copy for agent”."),
          QString(), QString()}};
-    t.others = {{Frame::Recab, QObject::tr("See how A and B differ, copy one over to the other, and restart into "
-                                            "the other one.")},
-                {Frame::Recdirstat, QObject::tr("See how full the disk is, find mess and set it aside, and compare the two "
+    t.others = {installerApp(),
+                {Frame::Recdirstat, QObject::tr("See how full the disk is, find mess and hand the list to your agent, and compare the two "
                                           "roots where there are two.")}};
     return t;
 }
@@ -177,8 +189,7 @@ HelpText diskText()
                      "it can take a few minutes."),
          QStringLiteral("systems"), QObject::tr("The two roots")}};
     t.others = {{Frame::Recipe, QObject::tr("Find, install, update and remove software.")},
-                {Frame::Recab, QObject::tr("See how A and B differ, copy one over to the other, and restart into "
-                                            "the other one.")}};
+                installerApp()};
     return t;
 }
 

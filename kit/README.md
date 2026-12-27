@@ -17,7 +17,7 @@ only: no stylesheet.
 | `help.*` | the Help page, owned by the frame, and `helpText(app)`: the words of Help for each app (below) |
 | `firstrun.*` | the page before the app's own the first time, owned by the frame (below) |
 | `helpstory.*` | the checks of the stories about Help and the first page, the same in the apps that have them; only the picture modes use it; not compiled with `-DLEVITATE_STORIES=OFF` (as are `guardPictureMode` and `guardRefuses` in `look.*`) |
-| `release.*` | `ReleaseCheck` (`recupdate check --json`, and the files the daily check and the release left) and `ReleaseCard`: checking, up to date, a newer release, or the failure; the apps' "Check for updates". A turned-off daily check (`"automatic": false`) adds "Automatic checks are off" with the line that turns it back on, and the old file's release is said to have been found by the automatic check before it was turned off |
+| `release.*` | `ReleaseCheck` (`recupdate check --json`, and the files the daily check and the release left) and `ReleaseCard`: checking, up to date, a newer release, or the failure; the apps' "Check for updates". With up to date or a newer release it also names the single programs whose own update waits (`app_updates`), and says to run `recupdate app-updates` first for those not fetched yet. A turned-off daily check (`"automatic": false`) adds "Automatic checks are off" with the line that turns it back on, and the old file's release is said to have been found by the automatic check before it was turned off |
 | `releasepage.*` | the page of "Check for updates" that the frame owns, with the button that starts the app that installs |
 | `install.*` | `InstallPage`: the steps and progress of `recab update --json` / `recupdate apply --json` as the JSON lines come (`note` lines under the steps), then the result; an up-to-date answer (`done` with `up_to_date`) gets its own words, and the app can add lines and result buttons (`addLine`, `addAction`) |
 | `firewall.*` | the "Firewall" page of the Recab app and the Updater (below) |
@@ -61,8 +61,8 @@ signals: chosen(key)
   page. Help draws a thing to do only when its page exists (a rail entry), so no
   link leads nowhere.
 - The rail has no switcher: each window is one app. `startApp` starts another
-  app's program detached for a labelled button or link only (Help's "Open …" and Recdirstat's "Open Recab…"; `recipe-gui`, `recab-gui`, `disk-gui`; override with `LEVITATE_APP_RECIPE`,
-  `LEVITATE_APP_SYSTEM`, `LEVITATE_APP_DISK`). If that fails the status line
+  app's program detached for a labelled button or link only (Help's "Open …" and Recdirstat's "Open Recab…"; `recipe-gui`, `recab-gui`, `disk-gui`, `updater-gui`; override with `LEVITATE_APP_RECIPE`,
+  `LEVITATE_APP_SYSTEM`, `LEVITATE_APP_DISK`, `LEVITATE_APP_UPDATER`). If that fails the status line
   says so.
 - The rail is reachable by Tab; Up and Down move between entries; Space or
   Return chooses. Every entry has an accessible name, with its badge.
@@ -193,8 +193,9 @@ so the first page can take Help's ideas. In order:
    (underlined, in the palette's link colour) to the page where it is done.
 4. "When something is wrong": Recipe: an install or update stopped; Recdirstat has
    none and the section is left out.
-5. "The other two apps", one line each with "Open APP" (`Frame::startApp`), and
-   "Show the first page again".
+5. "The other two apps", one line each with "Open APP" (`Frame::startApp`); the
+   one that installs a release (`releaseInstaller()`) is Recab on two roots and
+   the Updater on one. Then "Show the first page again".
 
 The page scrolls and its text column is at most 720 pixels wide. It has no
 search. A sentence goes in only when a README or the code makes it true of the

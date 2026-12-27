@@ -42,6 +42,9 @@ struct ReleaseState {
     // (`available.unfinished` in the answer): not empty when the release
     // named above is the installed one, only partly installed.
     QStringList unfinished;
+    // Single programs with an update of their own waiting (`app_updates` in the answer):
+    // those Recipe can install, and those `recupdate app-updates` has to fetch first.
+    QStringList appsReady, appsToFetch;
     QDateTime checkedAt;        // invalid when the answer did not say
     bool fromFile = false;      // the daily check's answer, not one asked for now
     // The daily check runs (`"automatic"` in the answer). False when the person turned it
@@ -108,7 +111,7 @@ signals:
     void fileRead();
 
 private:
-    void useFiles(const QByteArray &available, const QByteArray &release);
+    void useFiles(const QByteArray &available, const QByteArray &release, bool applying);
     ReleaseState state_, cached_, installed_;
     Run *run_ = nullptr;
 };

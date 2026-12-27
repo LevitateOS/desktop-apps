@@ -33,7 +33,7 @@ reach this computer. It reads without a password and asks for one after **Look**
   one-root sentence above, the password, the command `recupdate apply`. Then `recupdate apply --json` runs
   through the root helper and the page (kit `install.*`) shows the steps and the progress live and the result
   at once. On success it offers "Restart now" (or "Later"); the first screen then keeps a "Restart to use
-  release X" notice. On failure it shows the error; once step 3 was reached, or when an earlier update had
+  release X" notice, also in a window opened later, until the computer is restarted. On failure it shows the error; once step 3 was reached, or when an earlier update had
   not finished, it also says some files may be new and some old and that the update can be finished. A
   closed password window is said as that: nothing was changed.
 - **Finish the update**: when `recupdate check --json` answers `"interrupted": {...}` (an earlier apply did not

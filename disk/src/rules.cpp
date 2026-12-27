@@ -1,5 +1,6 @@
 #include "rules.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,8 +28,24 @@ QStringList readNever()
     return paths;
 }
 
-bool writeNever(const QStringList &paths)
+// A list that is there and cannot be read as one, after a typing error for one.
+static bool neverIsDamaged()
 {
+    QFile file(neverFile());
+    if (!file.exists())
+        return false;
+    return !file.open(QIODevice::ReadOnly) || !QJsonDocument::fromJson(file.readAll()).object()["paths"].isArray();
+}
+
+bool writeNever(const QStringList &paths, QString *keptAs)
+{
+    // What the person wrote is not lost by writing the new list.
+    if (neverIsDamaged()) {
+        const QString aside = neverFile() + QDateTime::currentDateTime().toString(QStringLiteral(".yyyyMMdd-HHmmss"));
+        if (!QFile::rename(neverFile(), aside))
+            return false;
+        *keptAs = aside;
+    }
     QDir().mkpath(QFileInfo(neverFile()).absolutePath());
     QSaveFile file(neverFile());
     if (!file.open(QIODevice::WriteOnly))

@@ -105,8 +105,8 @@ Environment:
                           real recipe does. Without it a close is never noticed.
   RECIPE_STANDIN_NO_STOP  "part:seconds": the change first emits a `stoppable:false`
                           zone with that part and length, then `stoppable:true`
-  RECIPE_STANDIN_REFUSE_NEW  a recipe whose install (not yet installed) the sandbox refuses,
-                          as it refuses Element's update
+  RECIPE_STANDIN_REFUSE_NEW  a recipe whose download is refused at its install (not yet installed),
+                          as Element's is at its update
   RECIPE_STANDIN_FIXED    "element": Element's update is no longer refused (its source fixed it)
   RECIPE_STANDIN_STOP_AT  also "name:remove": stay in the middle of that short change forever; so do
                           "refresh:refresh", "source:add" and "source:remove"
@@ -745,12 +745,10 @@ def step_event(name, step, status):
     emit(event="step", recipe=name, step=step, status=status)
 
 
-def stop_failed(name, step, reason, refuse=None):
+def stop_failed(name, step, reason):
     """A step that does not finish: its `step` and `failed` events, what it left behind kept, the exit."""
     step_event(name, step, "failed")
     event = dict(event="failed", recipe=name, step=step, reason=reason)
-    if refuse:
-        event["refused"] = refuse
     emit(**event)
     flush()
     linger()
@@ -766,9 +764,7 @@ def play_step(item, step, refuse=None):
         total = download_bytes(item)
         for part in range(1, 9):
             if part == 3 and refuse:
-                # `refused` is asked for: the real recipe names the step and its own message only.
-                stop_failed(name, step, "connection refused by the sandbox",
-                            {"endpoint": refuse, "declared": item["needs"]["network"]})
+                stop_failed(name, step, "could not fetch %s: connection refused" % next(iter(item["sources"])))
             if part == 3 and FAIL in ("download", "download:%s" % name):
                 if MAT is not None:
                     MAT.setdefault(name, {})["downloads"] = total * 2 // 8
@@ -861,14 +857,12 @@ def run_command(command, name, keep_flag=None):
     needed = [recipe(dep) for dep in item["build_deps"]] if compiling else []
     emit(event="plan", recipes=[{"name": each["name"], "steps": each["steps"]} for each in needed]
          + [{"name": name, "steps": wanted}])
-    # The sample story: the newer Element recipe reaches for a host it has not declared.
-    # The real `recipe` reports the numeric address Ginux's audit names, never a host name.
+    # The sample story: the newer Element recipe's download is refused.
     # RECIPE_STANDIN_REFUSE_NEW names a recipe whose first install is refused the same way.
     # RECIPE_STANDIN_FIXED=element: its source has since published a recipe that does not.
-    refuse = ("203.0.113.9:443" if (name == "element" and current and command in ("install", "update")
-                                    and os.environ.get("RECIPE_STANDIN_FIXED") != name)
-              or (not current and command in ("install", "update") and name == os.environ.get("RECIPE_STANDIN_REFUSE_NEW"))
-              else None)
+    refuse = ((name == "element" and current and command in ("install", "update")
+               and os.environ.get("RECIPE_STANDIN_FIXED") != name)
+              or (not current and command in ("install", "update") and name == os.environ.get("RECIPE_STANDIN_REFUSE_NEW")))
     dependencies = []
     for each in needed:
         play(each)
@@ -999,16 +993,13 @@ def run_update(names, keep_flag=None):
                            "outcomes": stopped_outcomes([{key: value for key, value in each.items() if not key.startswith("_")}
                                                          for each in outcomes], names, "update")}
 
-    def failed(name, step, reason, refused=None):
+    def failed(name, step, reason):
         """One name did not update; the message is in the `step` event itself. For several names the
         others go on; for one the engine's own `failed` event follows and the run ends at the end."""
         emit(event="step", recipe=name, step=step, status="failed", msg=reason)
         outcomes.append({"recipe": name, "name": name, "ok": False, "error": reason})
         if not several:
-            event = dict(event="failed", recipe=name, step=step, reason=reason)
-            if refused:
-                event["refused"] = refused
-            emit(**event)
+            emit(event="failed", recipe=name, step=step, reason=reason)
 
     for name, item, current, problem, keep_now, wanted in asked:
         if problem:
@@ -1030,15 +1021,12 @@ def run_update(names, keep_flag=None):
             # Each recipe sends its own plan again, once its checks have run.
             emit(event="plan", recipes=[{"name": name, "steps": wanted}])
             emit(event="plan", recipe=name, steps=wanted)
-        # The sample story: the newer Element recipe reaches for a host it has not declared.
-        refused = ("203.0.113.9:443"
-                   if (name == "element" and os.environ.get("RECIPE_STANDIN_FIXED") != name)
-                   or name == os.environ.get("RECIPE_STANDIN_REFUSE_NEW")
-                   else None)
+        # The sample story: the newer Element recipe's download is refused.
+        refused = ((name == "element" and os.environ.get("RECIPE_STANDIN_FIXED") != name)
+                   or name == os.environ.get("RECIPE_STANDIN_REFUSE_NEW"))
         if refused:
             sys.stderr.write("recipe: fetching %s %s from %s\n" % (name, item["version"], next(iter(item["sources"]))))
-            failed(name, "download", "connection refused by the sandbox",
-                   {"endpoint": refused, "declared": item["needs"]["network"]})
+            failed(name, "download", "could not fetch %s: connection refused" % next(iter(item["sources"])))
             continue
         if update_fails(name):
             step = "install" if "install" in wanted else (wanted[-1] if wanted else "install")

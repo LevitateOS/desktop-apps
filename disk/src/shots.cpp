@@ -140,6 +140,12 @@ qint64 statFree(const QString &path)
     return ::statvfs(path.toLocal8Bit().constData(), &st) == 0 ? qint64(st.f_bavail) * qint64(st.f_frsize) : -1;
 }
 
+qint64 statUsed(const QString &path)
+{
+    struct statvfs st;
+    return ::statvfs(path.toLocal8Bit().constData(), &st) == 0 ? qint64(st.f_blocks - st.f_bfree) * qint64(st.f_frsize) : -1;
+}
+
 qint64 statTotal(const QString &path)
 {
     struct statvfs st;
@@ -228,7 +234,7 @@ void diskShots(Window &window, const Save &save, const Expect &expect, QTextStre
         if (part.path == QStringLiteral("/dev/vda4"))
             homePart = &part;
     expect(QStringLiteral("the home partition's used and free are statvfs's (%1 free)").arg(bytesText(homePart ? homePart->free : 0)),
-           homePart && near(homePart->free, statFree(home)) && homePart->used == homePart->total - homePart->free
+           homePart && near(homePart->free, statFree(home)) && near(homePart->used, statUsed(home))
                && homePart->total == total && words.contains(bytesText(homePart->free)));
     // The other system sits on a partition recab names; it is not mounted, so its use is not read.
     const Partition *other = nullptr;
@@ -679,7 +685,7 @@ int takeShots(Window &window, const QString &folder)
     window.readState();
     waitUntilIdle(window, 30);
     expect(QStringLiteral("after the roots swapped, the kept comparison says it is out of date"),
-           window.stale() && pageText(window.systemsPage()).contains(QStringLiteral("Another root is booted now than when this was compared")));
+           window.stale() && pageText(window.systemsPage()).contains(QStringLiteral("A root was started or written to since this was compared")));
     save("6c-stale");
     // recab cannot be read.
     qputenv("DISK_STANDIN_SCENARIO", "failing");

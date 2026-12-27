@@ -122,17 +122,20 @@ void look(Node *node, const QString &path, Search &s)
         s.add(Trash, node, path, QObject::tr("The trash"), QObject::tr("Things you already threw away."));
         return;
     }
-    // What a program keeps for itself is not a leftover, even when it looks
-    // like a project: an editor's own tools live here, for one.
-    const bool programData = path.startsWith(s.home + QStringLiteral("/.local/share/"))
-                             || path.startsWith(s.home + QStringLiteral("/.config/"))
-                             || path.startsWith(s.home + QStringLiteral("/.var/"));
+    // What a program keeps for itself, in a hidden folder of the home folder,
+    // is not a leftover, even when it looks like a project: an editor's own
+    // tools live there, for one.
+    const bool programData = path.startsWith(s.home + QStringLiteral("/."));
     if (programData && !(node->markers & Node::CacheTag)) {
         for (auto &child : node->children)
             look(child.get(), path + QLatin1Char('/') + child->name, s);
         return;
     }
-    if (name == QLatin1String("node_modules") && parent && (parent->markers & Node::PackageJson)) {
+    // One inside another belongs to a library there, not to a project.
+    bool nested = false;
+    for (const Node *up = parent; up; up = up->parent)
+        nested = nested || up->name == QLatin1String("node_modules");
+    if (name == QLatin1String("node_modules") && !nested && parent && (parent->markers & Node::PackageJson)) {
         s.add(Build, node, path, shortPath(path, s.home),
               QObject::tr("Libraries fetched by the project's own tool, which fetches them again when the project is built."));
         return;
@@ -201,25 +204,24 @@ QString shortPath(const QString &path, const QString &home)
 Finding pickedByHand(Node *node, const QString &home, QList<Finding> &found)
 {
     qint64 known = 0;
-    int inside = 0;
+    QList<Finding> held;
     for (int index = found.size() - 1; index >= 0; --index)
         for (Node *up = found[index].node->parent; up; up = up->parent)
             if (up == node) {
                 known += found[index].bytes;
-                ++inside;
-                found.removeAt(index);
+                held << found.takeAt(index);
                 break;
             }
     node->kind = Picked;
     const QString path = node->path();
     QString why = QObject::tr("Picked by hand. It is not known what this is or whether it is still needed.");
-    if (inside)
+    if (!held.isEmpty())
         why += QLatin1Char(' ')
                + QObject::tr("%1 of it, in %2, is known leftovers: caches, build output or the like.")
-                     .arg(bytesText(known), counted(inside, QObject::tr("%1 place"), QObject::tr("%1 places")));
+                     .arg(bytesText(known), counted(held.size(), QObject::tr("%1 place"), QObject::tr("%1 places")));
     return Finding{Picked, node, path, node->bytes, shortPath(path, home), why,
                    QObject::tr("Find out what it is and what takes the room in it, and tell me before removing anything."),
-                   false};
+                   false, held};
 }
 
 QString kindWords(int kind)

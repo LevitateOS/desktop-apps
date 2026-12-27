@@ -65,7 +65,7 @@ B?". An update that has to copy over changes asks the same way.
 
 **A copy or an update** shows a bar, what recab says ("Step 2 of 3: Copy the
 booted root"), and **Stop** (after the current step). recab gives no figure for
-how far a copy is, so its bar only moves; an update's fills. Closing the window
+how far a copy is, so its bar only moves; an update's fills, each download within its step's share. Closing the window
 asks first. A failure has a page with the reason, the output, **Copy for agent**,
 and where it helps **Finish copying** or **Leave out Podman** (a program a copy
 cannot put back).

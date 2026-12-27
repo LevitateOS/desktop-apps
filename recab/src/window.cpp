@@ -625,8 +625,8 @@ void Window::notices(HomeModel &m)
         m.notices << NoticeModel{tr("%1 is used at the next start, once").arg(other()), {}, false,
                                  {{tr("Do not start %1").arg(other()), [this] {
                                        afterLooking([this] {
-                                           command(client_.cancelBootOther(), [this](Run *, bool ok, const QString &said) {
-                                               if (!ok)
+                                           command(client_.cancelBootOther(), [this](Run *run, bool ok, const QString &said) {
+                                               if (!ok && !declined(run))
                                                    showOutput(tr("It stopped"), said, {}, true);
                                            });
                                        });
@@ -1011,6 +1011,8 @@ void Window::drawSettings()
     m.save = {tr("Save the settings now"), [this] {
                   afterLooking([this] {
                       command(client_.settingsSave(), [this](Run *run, bool ok, const QString &said) {
+                          if (declined(run))
+                              return;
                           if (!ok) {
                               showOutput(tr("The settings were not saved"), said, {}, true);
                               return;
@@ -1197,7 +1199,6 @@ void Window::runCopy(const RecabClient::Takes &takes)
     job.words = tr("%1 goes into %2").arg(booted(), other());
     releaseWaiting_ = hasRelease(status_.changesOf(other()));
     releaseRemoved_ = false;
-    view_ = View::Job;
     showPage(home_);
     afterLooking([this, job, takes] { startJob(client_.copy(takes), job); });
 }
@@ -1216,7 +1217,6 @@ void Window::runUpdate(bool reinstall, const RecabClient::Takes &takes)
     upToDate_.clear();
     menu_.clear();
     releaseRemoved_ = false;
-    view_ = View::Job;
     showPage(home_);
     afterLooking([this, job, reinstall, takes] { startJob(client_.update(reinstall, takes), job); });
 }
@@ -1248,8 +1248,11 @@ void Window::jobEvent(const QJsonObject &e)
     const QString kind = e["event"].toString();
     if (kind == QLatin1String("progress")) {
         const double done = e["done"].toDouble(), total = e["total"].toDouble();
-        if (total > 0)
-            job_.percent = int(qMin(done, total) * 100 / total);
+        if (total > 0) {
+            const int part = int(qMin(done, total) * 100 / total);
+            // In a numbered step it fills that step's share; a step may fetch several files, so the bar does not go back.
+            job_.percent = job_.of > 0 ? qMax(job_.percent, ((job_.n - 1) * 100 + part) / job_.of) : part;
+        }
     } else if (kind == QLatin1String("plan")) {
         job_.plan.clear();
         for (const QJsonValue &step : e["steps"].toArray())
@@ -1260,6 +1263,8 @@ void Window::jobEvent(const QJsonObject &e)
         const QString line = of > 0 ? tr("Step %1 of %2: %3").arg(n).arg(of).arg(e["text"].toString()) : e["text"].toString();
         job_.output << line;
         job_.notes = {line};
+        job_.n = n;
+        job_.of = of;
         job_.percent = of > 0 ? (n - 1) * 100 / of : -1;
     } else if (kind == QLatin1String("step")) {
         // `copy` says which step runs, not how far it is: the bar only moves.
@@ -1313,9 +1318,14 @@ void Window::jobDone(Run *run, bool ok)
     if (ok) {
         if (job_.kind == QLatin1String("copy")) {
             releaseRemoved_ = releaseWaiting_;
-            // What the release that is gone ships no longer counts.
-            if (releaseRemoved_)
+            // What the release that is gone ships no longer counts, and it is not in the other root any more.
+            if (releaseRemoved_) {
                 hiddenKnown_ = false;
+                installed_.clear();
+                installedNote_.clear();
+                menu_.clear();
+                menuVersion_.clear();
+            }
             // Nothing to do: recab says why.
             const QJsonObject answer = QJsonDocument::fromJson(run->answer()).object();
             QStringList notes;
@@ -1383,8 +1393,8 @@ void Window::jobDone(Run *run, bool ok)
     }
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
-        const QString words = tr("%1 was not finished. Copy %2 to %1 again to finish it.").arg(other(), booted());
-        showOutput(title, words, output, true);
+        // How far it got is not known here: the reload says whether the other root is unfinished.
+        showOutput(title, untouched + QLatin1Char(' ') + tr("Go back to see how %1 is now.").arg(other()), output, true);
         reload();
         return;
     }

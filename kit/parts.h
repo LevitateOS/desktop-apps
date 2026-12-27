@@ -16,6 +16,9 @@ class QVBoxLayout;
 // For a tooltip or a message box, which would read markup in `words`: the same words as formatted text.
 QString richPlain(const QString &words);
 
+// Only web links are opened from a page: true for an http or https address.
+bool safeLink(const QString &url);
+
 // text(), strong(), heading(), ClickLabel and ElidedLabel show their words as plain text; a
 // caller that writes markup sets Qt::RichText on the label.
 QLabel *text(const QString &words, bool wrap = false);

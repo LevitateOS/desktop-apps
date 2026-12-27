@@ -391,9 +391,12 @@ QStringList Comparison::facts() const
     QStringList facts{rootsWords(),
                       QObject::tr("%1 in %2 are the same in both.")
                           .arg(bytesText(sameBytes), counted(sameFiles, QObject::tr("%1 file"), QObject::tr("%1 files")))};
+    QStringList ownNames;
+    for (const QString &path : own)
+        ownNames << quoted(path);
     if (!own.isEmpty())
         facts << QObject::tr("%1 differ by design, because each root names its own partition: %2.")
-                     .arg(counted(own.size(), QObject::tr("%1 file"), QObject::tr("%1 files")), own.join(QObject::tr(", ")));
+                     .arg(counted(own.size(), QObject::tr("%1 file"), QObject::tr("%1 files")), ownNames.join(QObject::tr(", ")));
     // By folder first, so a long list still says where the differences are.
     QMap<QString, QList<int>> groups;
     for (const Difference &difference : differences)
@@ -403,7 +406,7 @@ QStringList Comparison::facts() const
         for (int kind = 0; kind < changeKinds().size(); ++kind)
             if (const auto n = group.value().count(kind))
                 parts << QObject::tr("%1 %2").arg(n).arg(changeKinds().at(kind).inFact);
-        facts << QObject::tr("%1: %2.").arg(group.key(), parts.join(QObject::tr(", ")));
+        facts << QObject::tr("%1: %2.").arg(printable(group.key()), parts.join(QObject::tr(", ")));
     }
     // Then the biggest single differences by name.
     QList<Difference> biggest = differences;
@@ -411,11 +414,11 @@ QStringList Comparison::facts() const
         return std::max(a.runningBytes, a.otherBytes) > std::max(b.runningBytes, b.otherBytes);
     });
     for (const Difference &difference : biggest.mid(0, 25)) {
-        QString line = QObject::tr("%1: %2").arg(difference.path, changeKinds().at(difference.change).inFact);
+        QString line = QObject::tr("%1: %2").arg(quoted(difference.path), changeKinds().at(difference.change).inFact);
         if (difference.change == Difference::Content)
             line += QObject::tr(" (%1 here, %2 in the other)").arg(bytesText(difference.runningBytes), bytesText(difference.otherBytes));
         else if (difference.change == Difference::Metadata)
-            line += difference.detail.isEmpty() ? QString() : QObject::tr(" (%1)").arg(difference.detail);
+            line += difference.detail.isEmpty() ? QString() : QObject::tr(" (%1)").arg(printable(difference.detail));
         else
             line += QObject::tr(" (%1)").arg(bytesText(std::max(difference.runningBytes, difference.otherBytes)));
         facts << line;
@@ -480,8 +483,12 @@ SystemsState SystemsState::fromJson(const QJsonObject &object)
     }
     s.known = true;
     s.otherMount = object["other_mount"].toString();
-    // A comparison made while another root was booted is out of date.
-    s.key = s.booted + QLatin1Char('/') + s.other;
+    // A comparison made while another root was booted, or before the other root was written to,
+    // is out of date: the two roots, then what recab records of the other one.
+    s.key = QStringList{s.booted, s.other, object["other_recorded"].toString(),
+                        object["other_changed"].toBool() ? QStringLiteral("changed") : QString(),
+                        QString::number(object["other_serial"].toInteger())}
+                .join(QLatin1Char('/'));
     return s;
 }
 
@@ -515,6 +522,16 @@ static QLayout *twoFrames(const SystemsState &state, SideFrame *frames[2])
     return sides;
 }
 
+// Why the last comparison failed, with the whole reason to copy.
+static Verdict *failedCard(const QString &title, const QString &why)
+{
+    auto *verdict = new Verdict;
+    verdict->column()->addWidget(strong(title));
+    verdict->column()->addWidget(text(why, true));
+    verdict->column()->addWidget(copyForAgentButton([why] { return why; }), 0, Qt::AlignLeft);
+    return verdict;
+}
+
 void SystemsPage::showState(const SystemsState &state, const QString &why)
 {
     QVBoxLayout *column = fresh();
@@ -544,13 +561,8 @@ void SystemsPage::showState(const SystemsState &state, const QString &why)
     header->addWidget(system, 0, Qt::AlignBottom);
     column->addLayout(header);
 
-    if (!why.isEmpty()) {
-        auto *verdict = new Verdict;
-        verdict->column()->addWidget(strong(tr("They could not be compared")));
-        verdict->column()->addWidget(text(why, true));
-        verdict->column()->addWidget(copyForAgentButton([why] { return why; }), 0, Qt::AlignLeft);
-        column->addWidget(verdict);
-    }
+    if (!why.isEmpty())
+        column->addWidget(failedCard(tr("They could not be compared"), why));
     SideFrame *frames[2];
     column->addLayout(twoFrames(state, frames), 1);
     frames[0]->set(0, tr("Not read yet"));
@@ -622,7 +634,7 @@ void SystemsPage::progress(const QJsonObject &event)
     }
 }
 
-void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale)
+void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, const QString &why)
 {
     QVBoxLayout *column = fresh();
     forget();
@@ -660,7 +672,7 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale)
     connect(system, &QPushButton::clicked, this, &SystemsPage::openSystem);
     header->addWidget(system, 0, Qt::AlignBottom);
     auto *again = new QPushButton(tr("Compare again"));
-    again->setDefault(stale);
+    again->setDefault(stale || !why.isEmpty());
     connect(again, &QPushButton::clicked, this, &SystemsPage::compare);
     header->addWidget(again, 0, Qt::AlignBottom);
     column->addLayout(header);
@@ -678,9 +690,11 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale)
     scroll->setWidget(inside);
     column->addWidget(scroll, 1);
 
+    if (!why.isEmpty())
+        body->addWidget(failedCard(tr("They could not be compared again"), why));
     if (stale) {
         auto *old = new Card(Card::Open);
-        old->column()->addWidget(strong(tr("Another root is booted now than when this was compared")));
+        old->column()->addWidget(strong(tr("A root was started or written to since this was compared")));
         old->column()->addWidget(text(tr("What is shown is how they were then. Compare again to see how they are now."), true));
         body->addWidget(old);
     }

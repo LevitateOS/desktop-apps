@@ -87,6 +87,8 @@ signals:
     // "Check for updates": asks upstream for these programs' newest version (only when pressed).
     void checkUpstream(const QStringList &names);
 private:
+    // The place picked beside Install, per program.
+    QMap<QString, int> scopeChoice_;
     // Where the software is, in each place that holds it.
     void whereItIs(QVBoxLayout *body, const Catalog &catalog, const QString &name);
     // What can be done to what is installed: remove (the receipt page). Nothing here needs a recipe.

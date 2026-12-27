@@ -8,5 +8,6 @@
 // <config>/levitate/disk/never-suggest.json, {"paths": ["/home/me/vm-images"]}
 QString neverFile();
 QStringList readNever();
-// False when the file could not be written.
-bool writeNever(const QStringList &paths);
+// False when the file could not be written. A file that was there and could not
+// be read is first renamed; `keptAs` then names it.
+bool writeNever(const QStringList &paths, QString *keptAs);

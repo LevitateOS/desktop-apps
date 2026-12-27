@@ -236,16 +236,6 @@ struct Store {
     bool historyKnown = false;
 };
 
-// What `recipe state NAME --json` says (section 8.5).
-struct StateInfo {
-    QString name, version, installedVersion;
-    State state = State::None;
-    bool keep = false;
-    QStringList steps;
-    OnDisk onDisk;
-    static StateInfo fromJson(const QJsonObject &object);
-};
-
 // One step of a finished run, and the program it ran for.
 struct RunStep {
     QString step, status; // status: done, already, none

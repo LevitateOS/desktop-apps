@@ -67,7 +67,7 @@ struct SystemsState {
     bool known = false;
     QString problem; // why it is not known
     QString booted, other, otherMount; // "A" or "B"; where the other is mounted, if it is
-    // Changes whenever the roots swap: a comparison made under another key is out of date.
+    // Changes when the roots swap or the other one is written to: a comparison made under another key is out of date.
     QString key;
 
     // Reads `recab status --json` (schema 13).
@@ -90,9 +90,9 @@ public:
     void showComparing(const SystemsState &state);
     // An event of the running comparison (plan, step, progress).
     void progress(const QJsonObject &event);
-    // `when` is when the systems were compared; `stale` says another root
-    // is booted now.
-    void show(const Comparison &comparison, const QDateTime &when, bool stale);
+    // `when` is when the systems were compared; `stale` says a root was
+    // started or written to since; `why` is why a later comparison failed, if one did.
+    void show(const Comparison &comparison, const QDateTime &when, bool stale, const QString &why = QString());
 
 signals:
     void compare();

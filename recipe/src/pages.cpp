@@ -207,25 +207,6 @@ QString installSentence(const Recipe &recipe)
     return sentence;
 }
 
-// A numeric address as `recipe` reports a refused connection: "203.0.113.9:443"
-// or "[2001:db8::1]:443". It is an address, not a host name, and is worded so.
-QString refusedAddressWords(const QString &endpoint)
-{
-    QString address = endpoint, port;
-    if (endpoint.startsWith(QLatin1Char('['))) {
-        const qsizetype close = endpoint.indexOf(QStringLiteral("]:"));
-        if (close > 0) {
-            address = endpoint.mid(1, close - 1);
-            port = endpoint.mid(close + 2);
-        }
-    } else if (endpoint.count(QLatin1Char(':')) == 1) {
-        address = endpoint.section(QLatin1Char(':'), 0, 0);
-        port = endpoint.section(QLatin1Char(':'), 1);
-    }
-    return port.isEmpty() ? QObject::tr("the address %1").arg(address)
-                          : QObject::tr("the address %1, port %2").arg(address, port);
-}
-
 // What a program holds on disk beside its installed files: from its receipt line when it is installed, else
 // from the kinds of `recipe storage` that name it (downloaded, built, unfinished).
 OnDisk onDiskOf(const Catalog &catalog, const QString &name, Place place)
@@ -571,6 +552,8 @@ void BrowsePage::showProblem(const QString &problem)
     auto *again = new QPushButton(tr("Try again"));
     connect(again, &QPushButton::clicked, this, &BrowsePage::retry);
     column->addWidget(again, 0, Qt::AlignLeft);
+    column->addWidget(copyForAgentButton([problem] { return tr("The recipes could not be read.\n\n%1\n").arg(problem); }), 0,
+                      Qt::AlignLeft);
     column->addStretch();
 }
 
@@ -732,7 +715,11 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                 scope->addItem(placeTitle(each), int(each));
             scope->setToolTip(tr("Where Install puts it"));
             buttons->addWidget(scope);
-            connect(scope, &QComboBox::currentIndexChanged, installWords, [installWords, scope, said] {
+            // The page is drawn again when the window is returned to: the choice stays.
+            scope->setCurrentIndex(qMax(0, scope->findData(scopeChoice_.value(name, int(free.first())))));
+            installWords->setText(said.value(scope->currentData().toInt()));
+            connect(scope, &QComboBox::currentIndexChanged, installWords, [this, name, installWords, scope, said] {
+                scopeChoice_.insert(name, scope->currentData().toInt());
                 installWords->setText(said.value(scope->currentData().toInt()));
             });
         }
@@ -756,7 +743,10 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         connect(remove, &QPushButton::clicked, this, [this, name, place] { emit this->remove(name, place); });
         buttons->addWidget(remove);
     }
-    if (held.isEmpty() && recipe.state != State::None) {
+    // Recipe downloads, builds and cleans up on their own only for the person and in the one store
+    // a window is started with, not for the system.
+    const bool singleSteps = places.one || stepPlace == Place::Me;
+    if (singleSteps && held.isEmpty() && recipe.state != State::None) {
         auto *remove = new QPushButton(tr("Remove"));
         remove->setToolTip(tr("Deletes what is left of its download and build"));
         connect(remove, &QPushButton::clicked, this, [this, name, stepPlace] { emit this->cleanup(name, stepPlace, Cleanup::Everything); });
@@ -946,11 +936,13 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         fact(with, tr("It keeps"), tr("its settings in %1. They stay when it is removed.").arg(recipe.keeps.join(tr(", "))));
     if (!recipe.license.isEmpty())
         fact(with, tr("Licence"), recipe.proprietary() ? tr("%1 (proprietary, not free software)").arg(recipe.license) : recipe.license);
-    if (!recipe.homepage.isEmpty()) {
+    if (safeLink(recipe.homepage)) {
         auto *home = new QLabel(QStringLiteral("<a href=\"%1\">%2</a>")
                                     .arg(recipe.homepage.toHtmlEscaped(), QUrl(recipe.homepage).host().toHtmlEscaped()));
         home->setOpenExternalLinks(true);
         with->addRow(dim(text(tr("Home page"))), home);
+    } else if (!recipe.homepage.isEmpty()) {
+        with->addRow(dim(text(tr("Home page"))), text(recipe.homepage, true));
     }
     if (recipe.details.isEmpty() && recipe.homepage.isEmpty() && recipe.license.isEmpty())
         with->addRow(dim(text(tr("About"))), dim(text(tr("This recipe says nothing about itself yet."), true)));
@@ -996,13 +988,13 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         connect(each, &QPushButton::clicked, this, [then] { then(); });
         return each;
     };
-    if (recipe.hasStep(QStringLiteral("download")))
+    if (singleSteps && recipe.hasStep(QStringLiteral("download")))
         steps.add(tr("Download"),
                   tr("%1 Holds %2 on disk.%3").arg(fetchSentence(recipe), bytesText(disk.downloads), authorNote("download")),
                   {button(tr("Download"), [this, name, stepPlace] { emit runStep(name, stepPlace, QStringLiteral("download")); }),
                    button(tr("Remove the download"), [this, name, stepPlace] { emit cleanup(name, stepPlace, Cleanup::Downloads); },
                           disk.downloads > 0)});
-    if (recipe.compiles())
+    if (singleSteps && recipe.compiles())
         steps.add(tr("Build"),
                   tr("%1 Holds %2 on disk.%3").arg(buildSentence(recipe), bytesText(disk.build + disk.unfinished), authorNote("build")),
                   {button(tr("Build"), [this, name, stepPlace] { emit runStep(name, stepPlace, QStringLiteral("build")); }),
@@ -1017,12 +1009,16 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
               {button(tr("Install"), [this, name, stepPlace] { emit runStep(name, stepPlace, QStringLiteral("install")); }),
                button(tr("Remove only the program"),
                       [this, name, firstHeld] { emit removeProgramOnly(name, firstHeld->place); }, removable)});
-    steps.add(tr("Clean up"),
+    if (singleSteps)
+        steps.add(tr("Clean up"),
               tr("Deletes its downloads and build material. The installed program stays. Holds %1 on disk.").arg(bytesText(disk.total())),
               {button(tr("Clean up"), [this, name, stepPlace] { emit cleanup(name, stepPlace, Cleanup::Everything); }, disk.total() > 0)});
     auto *keepBox = new QCheckBox(tr("Keep downloads and build after installing"));
     keepBox->setChecked(keep);
-    keepBox->setToolTip(tr("Off: an install deletes them when it is done. On: they stay, and Storage lists them as kept."));
+    QString keepTip = tr("Off: an install deletes them when it is done. On: they stay, and Storage lists them as kept.");
+    if (catalog.twoPlaces)
+        keepTip += tr(" An install or update for everyone keeps none.");
+    keepBox->setToolTip(keepTip);
     connect(keepBox, &QCheckBox::toggled, this, [this, name](bool on) { emit keepChanged(name, on); });
     steps.panel->column()->addWidget(keepBox);
     steps.panel->setVisible(false);
@@ -1525,6 +1521,8 @@ void RunPage::endAllPhase(Run *run, bool ok)
     // down prints one and exits 126 or 127).
     const bool started = phaseStarted_;
     const bool stopped = run->stopped();
+    // Asked to stop, whether or not the run ended before it could: what follows it does not start.
+    const bool stopping = run->stopping();
     const int exitCode = run->exitCode();
     const QString problem = run->problem();
     const QStringList names = phaseNames_;
@@ -1565,13 +1563,13 @@ void RunPage::endAllPhase(Run *run, bool ok)
             state_->setText(ok ? tr("Done.") : tr("It did not finish."));
     }
     run_ = nullptr;
-    if (more && started && !stopped) {
+    if (more && started && !stopping) {
         emit status(tr("Updating the programs of your own store"));
         emit nextPhase();
         return;
     }
     if (more)
-        recordNotStarted(mine_, started ? tr("the run for everyone was stopped first") : tr("the run for everyone did not start"));
+        recordNotStarted(mine_, started ? tr("you asked to stop") : tr("the run for everyone did not start"));
     finishAll();
 }
 
@@ -1825,6 +1823,9 @@ void RunPage::onEvent(const QJsonObject &event)
         state_->setText(tr("Building %1: %2 of %3").arg(shown).arg(event["done"].toInt()).arg(event["total"].toInt()));
     } else if (kind == QLatin1String("say")) {
         state_->setText(event["text"].toString());
+    } else if (kind == QLatin1String("not_connected")) {
+        output_->appendPlainText(tr("%1 brings %2, which has no effect here: %3.")
+                                     .arg(event["package"].toString(), event["path"].toString(), event["why"].toString()));
     } else if (kind == QLatin1String("done")) {
         // The recipe's last event. For a system change the writing into the root (and then the
         // rebuilding of its caches) is still to come: say so, and wait for the command to exit.
@@ -1858,7 +1859,8 @@ void RunPage::onEvent(const QJsonObject &event)
         // the run, and the others go on.
         if (!recipe.isEmpty())
             recipeFailure_.insert(recipe, event["reason"].toString());
-        if (!system_ && !all_)
+        // Nor while it is being stopped: whether it counts as stopped is known when it has exited.
+        if (!system_ && !all_ && !run_->stopping())
             conclude(false);
     }
 }
@@ -1937,16 +1939,20 @@ void RunPage::onFinished(bool ok)
             state_->setText(unchanged);
         } else if (answer_.contains("other_root"))
             state_->setText(nothingWritten
-                                ? tr("Nothing needed writing: %1 holds it already. Reading what is installed now…").arg(catalog_.otherWords())
-                                : tr("Written into the other root (%1). It becomes active when root %1 is started. Reading what is installed now…")
+                                ? tr("Nothing needed writing: %1 holds it already.").arg(catalog_.otherWords())
+                                : tr("Written into the other root (%1). It becomes active when root %1 is started.")
                                       .arg(answer_["other_root"].toString()));
         else if (system_)
             state_->setText(nothingWritten
-                                ? tr("Nothing needed writing: it was already in the system. Reading what is installed now…")
+                                ? tr("Nothing needed writing: it was already in the system.")
                                 : tr("Written into the system. It is active at once; programs that are already running may need a "
-                                     "restart. Reading what is installed now…"));
+                                     "restart."));
         else
-            state_->setText(tr("Done. Reading what is installed now…"));
+            state_->setText(tr("Done."));
+        // The window moves on once the lists are read again. When they cannot be read, this is what stays.
+        auto *leave = new QPushButton(tr("Back"));
+        connect(leave, &QPushButton::clicked, this, &RunPage::back);
+        column_->insertWidget(2, leave, 0, Qt::AlignLeft);
         // What the change did besides: only what is not empty.
         const QStringList lines = system_ ? systemResultLines(answer_, catalog_) : QStringList();
         if (!lines.isEmpty()) {
@@ -2026,31 +2032,15 @@ void RunPage::onFinished(bool ok)
 
     // The page puts together the issue and the facts; "Copy for agent" puts them
     // on the clipboard with the whole output.
-    const QJsonObject refused = failure["refused"].toObject();
     const QString step = failure["step"].toString();
     const QString doing = !doingWords_.isEmpty() ? doingWords_
                           : updatingFrom_.isEmpty() ? tr("Installing %1 %2").arg(shown, version)
                                                     : tr("Updating %1 from %2 to %3").arg(shown, updatingFrom_, version);
-    QString issue;
+    const QString issue = step.isEmpty() ? tr("%1 stopped.").arg(doing)
+                                         : tr("%1 stopped in the %2 step.").arg(doing, stepTitle(step).toLower());
     QStringList facts;
-    if (!refused.isEmpty()) {
-        const QString during = step == QLatin1String("download") ? tr("downloading")
-                               : step == QLatin1String("build") ? tr("building") : tr("installing");
-        QStringList declared;
-        for (const QJsonValue &value : refused["declared"].toArray())
-            declared << value.toString();
-        issue = tr("%1 stopped while %2. The recipe tried to connect to %3, which is not on the recipe's list, so the "
-                   "connection was refused.")
-                    .arg(doing, during, refusedAddressWords(refused["endpoint"].toString()));
-        facts << tr("The recipe's list allows: %1").arg(endpointsText(declared));
-        // Recipe reports the address the sandbox saw, not the name it was reached by.
-        facts << tr("Recipe reports the address the recipe tried to reach, not a host name.");
-    } else {
-        issue = step.isEmpty() ? tr("%1 stopped.").arg(doing)
-                               : tr("%1 stopped in the %2 step.").arg(doing, stepTitle(step).toLower());
-        if (!reason.isEmpty())
-            facts << tr("Recipe's own message: %1").arg(reason);
-    }
+    if (!reason.isEmpty())
+        facts << tr("Recipe's own message: %1").arg(reason);
     if (found && !found->path.isEmpty())
         facts << tr("The recipe: %1").arg(found->path);
     if (!log_.isEmpty())
@@ -2238,6 +2228,11 @@ void ChangePage::begin(const Words &words, Run *run)
     side->addWidget(stopNote_);
     header->addLayout(side);
     column_->addLayout(header);
+    // A run that cannot be stopped from here has no Stop.
+    if (!run->stoppable()) {
+        stop_->hide();
+        stopNote_->hide();
+    }
 
     auto *panel = new Panel;
     progress_ = panel;
@@ -2270,8 +2265,18 @@ void ChangePage::begin(const Words &words, Run *run)
 
 void ChangePage::onFinished(bool ok)
 {
-    if (ok)
-        return; // the window leaves this page, and says in the status line that it worked
+    if (ok) {
+        // The window leaves this page once the lists are read again, and says in the status line
+        // that it worked. When they cannot be read, this is what stays.
+        progress_->hide();
+        stop_->hide();
+        stopNote_->hide();
+        column_->insertWidget(1, strong(words_.done));
+        auto *leave = new QPushButton(tr("Back"));
+        connect(leave, &QPushButton::clicked, this, &ChangePage::back);
+        column_->insertWidget(2, leave, 0, Qt::AlignLeft);
+        return;
+    }
     const QJsonObject failure = run_->failure();
     // "Stopped" only once the run has exited carrying the stopped class. When
     // the run finished anyway, the page shows that real result instead.
@@ -2335,6 +2340,14 @@ void ChangePage::onFinished(bool ok)
     buttons->addWidget(again);
     buttons->addWidget(leave);
     buttons->addStretch();
+    if (!stoppedByUser) {
+        const QString issue = words_.failed + QLatin1Char('.');
+        const QStringList facts{reason.isEmpty() ? tr("It gave no reason.") : tr("Its own message: %1").arg(reason), words_.left};
+        buttons->addWidget(copyForAgentButton([this, issue, facts] {
+            return tr("The issue:\n%1\n\nThe facts:\n- %2\n\nThe output:\n%3\n")
+                .arg(issue, facts.join(QStringLiteral("\n- ")), output_->toPlainText());
+        }));
+    }
     verdict->column()->addLayout(buttons);
     column_->insertWidget(1, verdict);
 

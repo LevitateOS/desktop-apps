@@ -66,8 +66,6 @@ public:
     // Deletes the cached build image; it is fetched again when a recipe needs it.
     Run *removeBuildImage(Place place);
 
-    // `recipe state NAME --json`.
-    void state(const QString &name, Place place, std::function<void(const StateInfo &info, const QString &problem)> then);
     // "Check for updates": `recipe updates --upstream --json`, for these programs (none named: every
     // one installed for me), looked up in the store of `place`: mine, else the computer's. Only when
     // the person asks.

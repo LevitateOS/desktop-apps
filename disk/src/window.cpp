@@ -135,7 +135,7 @@ Window::Window(QWidget *parent)
         frame_->refreshRelease(); // the page of "Check for updates", when it shows
         if (byHand)
             refresh();
-        else if (!busy())
+        else if (!busy() && stack_->currentWidget() != before_)
             readState();
     });
     auto *again = new QToolButton;
@@ -313,6 +313,9 @@ void Window::scan()
     browse_->showLoading(tr("Looking at the disk"), tr("Reading %1. Nothing is changed.").arg(roots_.join(tr(", "))));
     frame_->setStatus(tr("Looking at the disk…"));
     tick_->start();
+    // The scan calls itself once for each folder inside another; musl's own
+    // thread stack is too small for a deep tree.
+    scanner_->setStackSize(8 * 1024 * 1024);
     scanner_->start();
     drawDisk();
 }
@@ -367,13 +370,32 @@ void Window::takeOffList(Node *node)
     for (int index = 0; index < found_.size(); ++index)
         if (found_[index].node == node) {
             const bool picked = found_[index].kind == kindPicked;
-            found_.removeAt(index);
+            const QList<Finding> inside = found_.takeAt(index).inside;
             node->kind = -1;
+            // What the rules had found inside a picked place is on the list again.
+            for (const Finding &finding : inside) {
+                bool never = false;
+                for (const QString &place : never_)
+                    never = never || finding.path == place || finding.path.startsWith(place + QLatin1Char('/'));
+                if (never)
+                    finding.node->kind = -1;
+                else
+                    found_ << finding;
+            }
             listChanged();
             frame_->flash(picked ? tr("Taken off the list.")
                                  : tr("Taken off the list. It is found again when you look again, unless you say never to suggest it."));
             return;
         }
+}
+
+void Window::saveNever()
+{
+    QString keptAs;
+    if (!writeNever(never_, &keptAs))
+        frame_->flash(tr("The list of places never to suggest could not be saved in %1").arg(neverFile()));
+    else if (!keptAs.isEmpty())
+        frame_->flash(tr("The old list of places never to suggest could not be read. It is kept as %1").arg(keptAs));
 }
 
 void Window::neverSuggest(const QString &path)
@@ -382,8 +404,7 @@ void Window::neverSuggest(const QString &path)
         return;
     if (!never_.contains(path))
         never_ << path;
-    if (!writeNever(never_))
-        frame_->flash(tr("The list of places never to suggest could not be saved in %1").arg(neverFile()));
+    saveNever();
     // What is at or inside that place leaves the list now; the rules keep it away at every later look.
     for (int index = found_.size() - 1; index >= 0; --index)
         if (found_[index].path == path || found_[index].path.startsWith(path + QLatin1Char('/'))) {
@@ -396,8 +417,7 @@ void Window::neverSuggest(const QString &path)
 void Window::suggestAgain(const QString &path)
 {
     never_.removeAll(path);
-    if (!writeNever(never_))
-        frame_->flash(tr("The list of places never to suggest could not be saved in %1").arg(neverFile()));
+    saveNever();
     // Whether it is mess is for the rules to say again.
     lookAgain();
 }
@@ -430,7 +450,8 @@ DiskInfo Window::diskInfo() const
         if (!state_.otherMount.isEmpty())
             info.otherDevice = QString::fromLocal8Bit(QStorageInfo(state_.otherMount).device());
     }
-    if (compared_ && state_.known && comparedKey_ == state_.key) {
+    // The partitions are those of then as long as the same root is booted.
+    if (compared_ && state_.known && comparedKey_.section(QLatin1Char('/'), 0, 1) == state_.key.section(QLatin1Char('/'), 0, 1)) {
         info.runningDevice = comparison_.running.device;
         info.otherDevice = comparison_.other.device;
     }
@@ -485,7 +506,7 @@ void Window::showSystems()
 
 void Window::readState()
 {
-    if (!systems_ || reading_ || job_ == Job::Comparing)
+    if (!systems_ || reading_ || run_)
         return;
     reading_ = new Run(recab_, {"status", "--json"}, this);
     reading_->setTimeLimit(60, tr("`%1 status --json` gave no answer in 60 seconds. It may be waiting for a slow disk. "
@@ -507,24 +528,26 @@ void Window::readState()
         // A page that is being worked on is left alone.
         if (job_ == Job::None)
             drawSystems();
+        else
+            startComparing();
     });
     reading_->start();
 }
 
-// The comparison is out of date when another root is booted than then.
+// The comparison is out of date when another root is booted than then, or the other root was written to since.
 bool Window::stale() const
 {
     return compared_ && state_.known && !comparedKey_.isEmpty() && state_.key != comparedKey_;
 }
 
 // The systems page as things stand: the kept comparison when there is one,
-// else what recab says is there.
-void Window::drawSystems(const QString &why)
+// else what recab says is there; with why the last one failed, if it did.
+void Window::drawSystems()
 {
-    if (compared_ && why.isEmpty())
-        systems_->show(comparison_, comparedWhen_, stale());
+    if (compared_)
+        systems_->show(comparison_, comparedWhen_, stale(), why_);
     else
-        systems_->showState(state_, why);
+        systems_->showState(state_, why_);
 }
 
 void Window::openBefore(const QString &entry, QWidget *back, const BeforePage::Content &content, std::function<void()> go)
@@ -564,6 +587,18 @@ void Window::compare()
 {
     if (run_ || reading_)
         return;
+    job_ = Job::Comparing;
+    why_.clear();
+    // It stays on the tab: the two sides fill as they are read.
+    systems_->showComparing(state_);
+    go(systems_);
+    // First what recab records of the roots now, so the comparison is kept under that and not under
+    // an older read. When it is read, the comparison starts.
+    readState();
+}
+
+void Window::startComparing()
+{
     // recab reads both systems; the other one can only be read as root. The
     // flag keeps the run stoppable through the helper: closing standard input
     // stops recab at its next safe point.
@@ -571,10 +606,6 @@ void Window::compare()
     run_ = rootHelper_.isEmpty() ? new Run(recab_, arguments, this)
                                  : new Run(rootHelper_, QStringList{recab_} + arguments, this);
     run_->setStopByInput(true);
-    job_ = Job::Comparing;
-    // It stays on the tab: the two sides fill as they are read.
-    systems_->showComparing(state_);
-    go(systems_);
     connect(run_, &Run::event, systems_, &SystemsPage::progress);
     connect(run_, &Run::finished, this, &Window::compared);
     run_->start();
@@ -582,8 +613,15 @@ void Window::compare()
 
 void Window::stopComparing()
 {
-    if (run_ && job_ == Job::Comparing)
+    if (job_ != Job::Comparing)
+        return;
+    if (run_) {
         run_->stop();
+        return;
+    }
+    // Still reading recab's status: the comparison does not start, and the page is drawn when that is read.
+    job_ = Job::None;
+    frame_->flash(tr("Comparison stopped. Nothing was changed."));
 }
 
 void Window::compared(bool ok)
@@ -597,14 +635,16 @@ void Window::compared(bool ok)
         close();
         return;
     }
-    QString why;
     if (run->stopped()) {
         // Asked to stop, and it did before anything was written: the kept
         // comparison, if any, still stands.
-        drawSystems(tr("Comparison stopped. Nothing was changed."));
+        drawSystems();
         drawDisk();
+        frame_->flash(tr("Comparison stopped. Nothing was changed."));
         return;
-    } else if (!ok) {
+    }
+    QString why;
+    if (!ok) {
         why = run->problem().isEmpty() ? tr("recab stopped without saying why.") : run->problem();
     } else {
         const QJsonObject answer = QJsonDocument::fromJson(run->answer()).object();
@@ -620,7 +660,8 @@ void Window::compared(bool ok)
             keep();
         }
     }
-    drawSystems(why);
+    why_ = why;
+    drawSystems();
     drawDisk();
 }
 

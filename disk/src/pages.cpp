@@ -417,8 +417,8 @@ QString MessPage::copyText() const
     const QList<Finding> ticked = chosen();
     QStringList lines;
     for (const Finding &finding : ticked) {
-        QString line = tr("%1 (%2, last used %3): %4").arg(finding.path, bytesText(finding.bytes),
-                                                         lastUsedText(finding.node->newest(), now_), finding.what);
+        QString line = tr("%1 (%2, last used %3): %4").arg(quoted(finding.path), bytesText(finding.bytes),
+                                                         lastUsedText(finding.node->newest(), now_), printable(finding.what));
         line += QLatin1Char(' ') + finding.why;
         if (!finding.how.isEmpty())
             line += QLatin1Char(' ') + finding.how;

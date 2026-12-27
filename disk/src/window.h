@@ -100,14 +100,18 @@ private:
     enum class Job { None, Comparing };
     void scanned();
     void go(QWidget *page);
+    // The comparison itself, once recab's status has been read for it.
+    void startComparing();
     void compared(bool ok);
     // Shows the Before page: its button runs `go`, Cancel shows `back`, and
     // `entry` is the rail entry it belongs to.
     void openBefore(const QString &entry, QWidget *back, const BeforePage::Content &content, std::function<void()> go);
-    void drawSystems(const QString &why = QString());
+    void drawSystems();
     void drawDisk();
     void readLayout();
     void listChanged();
+    // Writes never_, and says on the status line what could not be kept or read.
+    void saveNever();
     DiskInfo diskInfo() const;
     QStringList zones() const;
     void keep();
@@ -141,6 +145,7 @@ private:
     SystemsState state_;
     bool stateRead_ = false;
     QDateTime comparedWhen_;
+    QString why_; // why the last comparison failed, until the next one
     QString comparedKey_; // recab's state of the two systems when they were compared
     QJsonObject comparedAnswer_;
     Refresher *refresher_;

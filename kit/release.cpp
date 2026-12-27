@@ -20,6 +20,10 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 namespace {
 
 QString osName(const QString &os)
@@ -60,13 +64,6 @@ QString linkedText(const QString &plain, const QString &os)
     const QString url = channelHelp(os);
     html.replace(url, QStringLiteral("<a href=\"%1\">%1</a>").arg(url));
     return html;
-}
-
-// Only web links are opened from the page.
-bool safeLink(const QString &url)
-{
-    const QUrl parsed(url);
-    return parsed.isValid() && (parsed.scheme() == QLatin1String("https") || parsed.scheme() == QLatin1String("http"));
 }
 
 } // namespace
@@ -149,6 +146,10 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
         return s;
     }
     s.staleMessage = channel["stale"].toObject()["message"].toString();
+    for (const QJsonValue &value : o["app_updates"].toArray()) {
+        const QJsonObject app = value.toObject();
+        (app["stored"].toBool() ? s.appsReady : s.appsToFetch) << app["name"].toString();
+    }
     const QJsonValue available = o["available"];
     if (available.isObject()) {
         const QJsonObject a = available.toObject();
@@ -223,9 +224,15 @@ void ReleaseCheck::readFile()
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
         };
         const QByteArray a = read(available), r = read(release);
-        QMetaObject::invokeMethod(self.data(), [self, a, r] {
+        // An apply holds this lock while it runs: what it has not finished yet is not cut off. A lock
+        // file that is missing or cannot be read counts as free, and the lock taken to see it is let go at once.
+        const int lock = ::open("/run/lock/recupdate-apply.lock", O_RDONLY | O_CLOEXEC);
+        const bool applying = lock >= 0 && ::flock(lock, LOCK_SH | LOCK_NB) != 0;
+        if (lock >= 0)
+            ::close(lock);
+        QMetaObject::invokeMethod(self.data(), [self, a, r, applying] {
             if (self)
-                self->useFiles(a, r);
+                self->useFiles(a, r, applying);
         }, Qt::QueuedConnection);
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
@@ -234,7 +241,7 @@ void ReleaseCheck::readFile()
 
 // What the files said: the installed release (the manifest the system was built
 // from), and the daily check's answer, used when nothing is known or it is newer than what is.
-void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &releaseJson)
+void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &releaseJson, bool applying)
 {
     if (run_)
         return;
@@ -252,6 +259,11 @@ void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &r
     }
     QString problem;
     ReleaseState file = parse(availableJson, &problem);
+    if (applying) {
+        file.interrupted = false;
+        file.interruptedVersion.clear();
+        file.interruptedSerial = 0;
+    }
     if (!availableJson.isEmpty() && problem.isEmpty()) { // a damaged or unfinished file says nothing; the person can check
         file.fromFile = true;
         // A release the system runs already is not news: the file may be older than the last update.
@@ -432,6 +444,17 @@ void ReleaseCard::draw()
                                        true)));
         }
         break;
+    }
+    if (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available) {
+        if (!s.appsReady.isEmpty())
+            inside->addWidget(text(tr("Single programs have updates of their own: %1. Install them in the Recipe app.")
+                                       .arg(s.appsReady.join(QStringLiteral(", "))),
+                                   true));
+        if (!s.appsToFetch.isEmpty())
+            inside->addWidget(text(tr("Single programs have updates of their own: %1. Run \"recupdate app-updates\" as root; "
+                                      "then the Recipe app offers them.")
+                                       .arg(s.appsToFetch.join(QStringLiteral(", "))),
+                                   true));
     }
     if (!s.staleMessage.isEmpty() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available)) {
         auto *warning = new QLabel(QStringLiteral("<b>%1</b> %2").arg(tr("The update channel may be out of date."), linkedText(s.staleMessage, s.os)));
