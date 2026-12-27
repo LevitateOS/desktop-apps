@@ -2374,31 +2374,6 @@ QString whereSentence(const InstalledItem &item, const Catalog &catalog)
         .arg(other, catalog.otherRoot.isEmpty() ? QObject::tr("that root") : QObject::tr("root %1").arg(catalog.otherRoot));
 }
 
-// System changes that were in the other root, were wiped from it (`recab copy`), and could not be
-// written again: each with Recipe's error and the button that copies it for the person's own agent.
-void addNotDone(QVBoxLayout *into, const Catalog &catalog)
-{
-    for (const NotDone &each : catalog.notDone) {
-        auto *panel = new Panel;
-        panel->column()->addWidget(tinted(strong(QObject::tr("Not done yet: %1").arg(each.package)), Mood::Warn));
-        panel->column()->addWidget(text(QObject::tr("%1 was written into %2 and is gone from it, because %2 was made a copy of %3. Writing it "
-                                           "again did not work. Recipe tries again by itself the next time you change system software.")
-                                            .arg(each.package, catalog.otherWords(), catalog.bootedWords()),
-                                        true));
-        panel->column()->addWidget(text(each.error, true));
-        QString issue = QObject::tr("Recipe could not write %1 into %2 again after it was wiped from there.")
-                            .arg(each.package, catalog.otherWords());
-        QString copied = QObject::tr("The issue:\n%1\n\nThe facts:\n- Recipe's own message: %2\n- %3 is gone from %4 because it was made a "
-                            "copy of %5.\n- Recipe tries again by itself on the next system action.\n")
-                             .arg(issue, each.error, each.package, catalog.otherWords(), catalog.bootedWords());
-        auto *row = new QHBoxLayout;
-        row->addStretch();
-        row->addWidget(copyForAgentButton([copied] { return copied; }));
-        panel->column()->addLayout(row);
-        into->addWidget(panel);
-    }
-}
-
 // What a row says about the two marks, each in its own column.
 QString updateCell(const UpdateItem *update)
 {
@@ -2524,7 +2499,6 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     headerRow->addLayout(side);
     column->addLayout(headerRow);
     if (catalog.installed.isEmpty()) {
-        addNotDone(column, catalog);
         column->addStretch();
         return;
     }
@@ -2603,7 +2577,6 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         groups->addWidget(tree);
         trees->append(tree);
     }
-    addNotDone(groups, catalog);
     groups->addStretch();
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);

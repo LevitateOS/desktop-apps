@@ -276,11 +276,6 @@ struct RecipeProblem {
     QString path, problem;
 };
 
-// A system change that is not in the other root, and why writing it again failed.
-struct NotDone {
-    QString package, error;
-};
-
 struct Catalog {
     QList<Origin> origins;
     int unreadable = 0; // recipes in the collection that `recipe` could not read
@@ -300,8 +295,8 @@ struct Catalog {
     bool twoPlaces = false;
     // The computer's own software could not be read; why. Empty otherwise.
     QString computerProblem;
-    // `recipe --system updates --json` and `recipe --system history --json` could not be read (a Recipe
-    // before brief 7 of tools/recweb/PLAN.md knows neither); why. Empty otherwise. The rest of the page
+    // `recipe --system updates --json` and `recipe --system history --json` could not be read (an older
+    // Recipe knows neither); why. Empty otherwise. The rest of the page
     // is shown and says what is missing.
     QString systemUpdatesProblem, systemHistoryProblem;
     // An A/B system: two roots, the booted one locked, the other unlocked. Their
@@ -309,9 +304,6 @@ struct Catalog {
     // false none of this applies and no A/B word is shown.
     bool ab = false;
     QString bootedRoot, otherRoot, otherMount;
-    // System changes that were in the other root, were wiped from it (`recab
-    // copy`), and whose writing again failed.
-    QList<NotDone> notDone;
     // This system's C library as `recipe list --json` says it ("glibc", "musl", "unknown").
     QString hostLibc;
     // The system's name for its base row (os-release NAME); empty when it says none.

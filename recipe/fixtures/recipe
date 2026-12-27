@@ -20,7 +20,7 @@ tools/recipe/docs/recipe-format.md, section 8, and the commands of section 6.3:
   state NAME --json             the program's state and what it holds on disk
   download|build|install|update NAME [--keep|--no-keep]   the single steps; install and update do
                                 every step still missing, then cleanup unless the keep option is on
-  update NAME… [--keep|--no-keep]   one run for several programs (brief 7 of tools/recweb/PLAN.md).
+  update NAME… [--keep|--no-keep]   one run for several programs.
                                 The `plan` lists every asked name (`steps: []` for one that cannot be
                                 run); each is done in turn, and one that fails (a `step` event with
                                 `status: "failed"` and `msg`, no `failed` event) does not undo or stop
@@ -63,7 +63,7 @@ It tells the places software can be in apart the way the real `recipe` does
                                                var_seeded, present, effects, state, freed_bytes,
                                                schema_version, operation, outcomes}.
   recipe --system installed --json             on A/B: {booted: {root, packages}, other: {root,
-                                               mount, packages}, not_done: [{package, error}]};
+                                               mount, packages}};
                                                with one root: {root, packages}. Each package is
                                                {name, version, recipe, recipe_digest, dependencies,
                                                sessions}, and the base is {name: "base", version,
@@ -90,8 +90,6 @@ Environment:
                           the change is written, the final answer says `effects.status: "failed"`, and the command
                           exits with an error, as the real `recipe --system` does
   RECIPE_STANDIN_HOST_OS  the os-release ID of this system, for ABOUT.systems (default levitateos)
-  RECIPE_STANDIN_NOT_DONE "NAME:error text": `--system installed` lists that system change as
-                          not done (wiped by `recab copy`, writing it again failed)
   RECIPE_STANDIN_HOST_LIBC  this system's C library, as `recipe list --json` says it in host_libc (default glibc)
   RECIPE_STANDIN_LINGER   seconds the command stays alive after its last event (`done`), as a
                           recipe that tears its sandbox down slowly does
@@ -119,8 +117,8 @@ Environment:
   RECIPE_STANDIN_REFUSE_SYSTEM_READS  any value: `--system updates` and `--system history` fail ("Error: cannot read
                           ... of the root: Permission denied"), as a Recipe that cannot read the root's records does
   RECIPE_STANDIN_UPDATE_FAIL  "NAME" or "NAME,NAME": that program's update fails at its install step with
-                          recipe's own message. The other programs of the same `update NAME…` still update,
-                          as brief 7 of tools/recweb/PLAN.md says, and the exit is an error
+                          recipe's own message. The other programs of the same `update NAME…` still update, and the exit
+                          is an error
 
 It keeps a profile for each store (`profile` in its answers, `<store>/profile`; for the person's own store
 `<state>/me/profile`): `bin/NAME` for every program an installed package lists, and `share/applications/NAME.desktop`
@@ -955,7 +953,7 @@ def update_fails(name):
 
 
 def run_update(names, keep_flag=None):
-    """`recipe update NAME…` for the person's own store (brief 7 of tools/recweb/PLAN.md).
+    """`recipe update NAME…` for the person's own store.
 
     One name: its own run. Its answer is the run's, and like the answer for several names it has
     `{schema_version, operation, outcomes}`, per name `{recipe, name, ok: true, changed, version}`
@@ -1347,20 +1345,10 @@ def summary(packages):
     return found
 
 
-def not_done():
-    """System changes wiped from the other root whose writing again failed (RECIPE_STANDIN_NOT_DONE)."""
-    word = os.environ.get("RECIPE_STANDIN_NOT_DONE", "")
-    if not word:
-        return []
-    package, _, error = word.partition(":")
-    return [{"package": package, "error": error or "the recipe failed; nothing was written to the other root"}]
-
-
 def system_view():
     state = system_state()
     return {"schema_version": 1, "booted": {"root": state["booted"]["root"], "packages": summary(state["booted"]["packages"])},
-            "other": {"root": state["other"]["root"], "mount": OTHER_MOUNT, "packages": summary(state["other"]["packages"])},
-            "not_done": not_done()}
+            "other": {"root": state["other"]["root"], "mount": OTHER_MOUNT, "packages": summary(state["other"]["packages"])}}
 
 
 def play_effects(changed=True):
@@ -1452,8 +1440,8 @@ PAST = {"install": "installed", "update": "updated", "remove": "removed"}
 
 
 def system_failed_end(outcomes, action):
-    """One program of a system change did not change, while the others did: brief 7 of
-    tools/recweb/PLAN.md says one failure does not undo or stop the others, and the exit is an error."""
+    """One program of a system change did not change, while the others did. One
+    failure does not undo or stop the others, and the exit is an error."""
     if any(each["status"] == "failed" for each in outcomes):
         failed_names = [each["name"] for each in outcomes if each["status"] == "failed"]
         if len(outcomes) > 1:
@@ -1812,7 +1800,7 @@ def main(args):
     elif command == "history":
         print(json.dumps(history_view()))
     elif command == "update" and len(words) >= 2:
-        # One program or several: brief 7 of tools/recweb/PLAN.md, one failure not stopping the others.
+        # One program or several, one failure not stopping the others.
         run_update(words[1:], keep)
     elif command in ("download", "build", "install") and len(words) == 2:
         run_command(command, words[1], keep)

@@ -1,9 +1,9 @@
-// The Help page: one page for each of the three apps, owned by the frame (the
+// The Help page: one page for each of the apps that have it, owned by the frame (the
 // frame knows which app it is, so the app adds nothing). It says what the app
 // is for, the few ideas a person needs, how to do what the app can do (each
 // ending in a link to the page where it is done), and what to do when something
 // is wrong. Everything on it is a sentence that is true of
-// the app as built; what is not built is left out (see the "Not done" list of
+// the app as built; what is not built is left out (see the "Known limits" list of
 // the app's README before adding a sentence).
 #pragma once
 

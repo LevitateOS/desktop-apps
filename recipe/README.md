@@ -11,8 +11,6 @@ views, which puts the text on the clipboard.
 
 Qt 6 Widgets, C++20, CMake. It uses no stylesheet and no colours of its own
 beyond the red for "this went wrong", so it takes each desktop's own style.
-The rules it follows are the settled design in the superproject's
-`docs/product-handoff.md` (sections 2.3 to 2.8).
 
 ## The window
 
@@ -44,7 +42,7 @@ first time, then at the size it had.
 - **Sources**: where recipes come from, and how to use recipes of one's own.
 - **Storage**: one total, what Recipe holds, and each of its seven kinds with its
   programs and a way to remove it (see "Storage").
-- **Help**: the frame's page, the same shape in all three apps.
+- **Help**: the frame's page, the same shape in every app that has it.
 
 The status line says where the recipes are from and when they were read.
 "Read again" sits beside it.
@@ -78,15 +76,12 @@ need a restart." on one root). A recipe page shows no "For me" row for it.
 Libraries are not listed in Browse; they appear in Installed as shared parts.
 
 What Installed lists for the system comes from `recipe --system installed --json`
-on both kinds of computer. On an A/B computer it answers `booted`, `other` and
-`not_done`, and Installed shows three groups: "For me", "For everyone · in the
-running root (A), active now" and "In the other root (B) · active when root B is
-started" (the letters are the real ones). On a computer with one root it answers
+on both kinds of computer. On an A/B computer it answers `booted` and `other`,
+and Installed shows three groups: "For me", "For everyone · in the running root
+(A), active now" and "In the other root (B) · active when root B is started" (the
+letters are the real ones). On a computer with one root it answers
 `{root, packages}`: Installed shows "For me" and "For everyone · part of the
-system, active now", with no A/B word. A `not_done` entry is a system change
-that `recab copy` wiped from the other root and that Recipe could not write
-again. The window shows Recipe's error and "Copy for agent"; Recipe tries again
-by itself on the next system action. After an install into the other root the
+system, active now", with no A/B word. After an install into the other root the
 window says "NAME was written into the other root (B). It becomes active when
 root B is started."; on one root, "NAME was written into the system. It is
 active at once; programs that are already running may need a restart."
@@ -94,8 +89,7 @@ active at once; programs that are already running may need a restart."
 Each system package has `name`, `version`, `recipe`, `dependencies` and `sessions`.
 For software in the system the window shows only that: no size, no date,
 no programs and so no Open. It offers Update when Recipe says the root a system
-change goes to has another version (`recipe --system updates --json`, brief 7 of
-`tools/recweb/PLAN.md`; a Recipe without it says so on Installed), and Remove. A
+change goes to has another version (`recipe --system updates --json`; a Recipe without it says so on Installed), and Remove. A
 program only the other root holds has Update on its row there. A tool that is still
 part of the base and has a signed update gets a row of its own, "part of the system",
 with Update and without Remove. A program taken out of the other root but still in the
@@ -157,7 +151,7 @@ has run.
 
 **Update all** (Installed) is the same one press for every program that can be
 updated: one run for everyone, then one for the person, shown on one run page
-(`recipe update NAME…`, brief 7 of `tools/recweb/PLAN.md`) that names each
+(`recipe update NAME…`) that names each
 program and what happened to it when the last run ends: updated, already up to date,
 failed (with the reason the command's `outcomes` give), stopped, or not started (and why). It leaves out, by name,
 the programs whose newer recipe adds or raises what it may use — the line beside
@@ -334,8 +328,7 @@ F5 or Ctrl+R, and when the person comes back to the window after 20 seconds or
 more. That fetches nothing from the network.
 
 A read is `list`, then for each place that has a store `installed`, `updates`,
-`storage` and `history`, `--system installed --json`, and — brief 7 of
-`tools/recweb/PLAN.md` — `--system updates --json` and `--system history --json`
+`storage` and `history`, `--system installed --json`, and `--system updates --json` and `--system history --json`
 for the root system changes go to. `state NAME --json` is read when a program's page needs it. Upstream is never asked
 by a read: only the "Check for updates" buttons do (`recipe updates --upstream`). When `updates` fails the catalog is not shown and the page says why; when
 `storage` or `history` fails only the sizes or the history are missing, and a Recipe without the
@@ -343,8 +336,9 @@ two `--system` reads leaves the rest of the page and says what it does not know.
 
 ## What it asks of `recipe`
 
-The shapes are those of section 8 of `tools/recipe/docs/recipe-format.md`, and the commands those
-of its section 6.3.
+The shapes are those of section 8 of
+[Recipe's format](https://github.com/LevitateOS/recipe/blob/master/docs/recipe-format.md), and the
+commands those of its section 6.3.
 
 Reads (JSON on stdout, `"schema_version": 1`):
 
@@ -357,8 +351,8 @@ Reads (JSON on stdout, `"schema_version": 1`):
 | `recipe state NAME --json` | `state`, `installed_version`, `keep`, `steps`, `on_disk` |
 | `recipe storage --json` | `total_bytes` and the seven `kinds`, each with `bytes`, `removable`, `remove`, `programs`, `path` |
 | `recipe history --json` | `history`, each with `at`, `what`, `package`, `from`, `to`, `source` |
-| `recipe --system installed --json` | on both kinds of computer. A/B: `booted`, `other`, `not_done`; one root: `root`, `packages`. Per package `name`, `version`, `dependencies`, `sessions`; for the base `release` and `serial` |
-| `recipe --system updates --json` | the shape of `updates --json`, for the root system changes go to (brief 7 of `tools/recweb/PLAN.md`): what can be updated for everyone, and `changes` null where nothing was recorded |
+| `recipe --system installed --json` | on both kinds of computer. A/B: `booted`, `other`; one root: `root`, `packages`. Per package `name`, `version`, `dependencies`, `sessions`; for the base `release` and `serial` |
+| `recipe --system updates --json` | the shape of `updates --json`, for the root system changes go to: what can be updated for everyone, and `changes` null where nothing was recorded |
 | `recipe --system history --json` | the shape of `history --json`, for that root, each entry with `root`: the A/B slot's name ("B"), or the root's path; Storage says "in root B" or "in /path" ("/" is not said) |
 | `recipe info NAME --json` | `path`, to find the recipe's file |
 
@@ -435,8 +429,7 @@ holds (downloads, build, an unfinished run, the keep option) is a file beside th
 answers are `{root, packages}` and `root_route`'s result), `RECIPE_STANDIN_EFFECTS=failed`
 (the effects recipe fails after a system change: the change is written, the answer says
 `effects.status: "failed"`, the exit is an error), `RECIPE_STANDIN_HOST_OS`
-(os-release ID, for `ABOUT.systems`), `RECIPE_STANDIN_NOT_DONE`,
-`RECIPE_STANDIN_HOST_LIBC`, `RECIPE_STANDIN_SPEED`, `RECIPE_STANDIN_STOP_AT`,
+(os-release ID, for `ABOUT.systems`), `RECIPE_STANDIN_HOST_LIBC`, `RECIPE_STANDIN_SPEED`, `RECIPE_STANDIN_STOP_AT`,
 `RECIPE_STANDIN_NO_STOP` (a `stoppable:false` zone, "part:seconds"),
 `RECIPE_STANDIN_FAIL`, `RECIPE_STANDIN_UPDATE_FAIL` (a program of `update NAME…` fails; the others
 still update), `RECIPE_STANDIN_REFUSE_SYSTEM_READS` (`--system updates` and `--system history` fail),
@@ -521,58 +514,10 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
 | `LEVITATE_AB` | `1`: an A/B system, `0`: a mutable one; unset: whether recab's marker `/usr/lib/recab/immutable` or record `/var/lib/recab/installation.json` exists (every base carries `/usr/bin/recab`) | unset |
 | `LEVITATE_APP_SYSTEM`, `LEVITATE_APP_UPDATER` | the programs "Open Recab" and "Open Updater" start | `recab-gui`, `updater-gui` |
 
-## Not done
+## Known limits
 
-- **The single steps, the State panel, the two marks and the new Storage page were not run**: they
-  compiled, and the stand-in answers their commands, but no app was started, no story was run
-  and no picture was taken. The stand-in's idea of sizes (a download is a quarter of the most the recipe
-  may fetch, a build two or three times that) is its own. A build image that can be removed (the person's own
-  store, not the one installed with the system) is not in the story.
-- **None of the system-software work was run**: the system groups (kind `system`, the
-  no-choice place sentence on the program's page, one-root "for everyone" through `recipe --system`), the base
-  row and its button to the release page, "Needed by" and the held-back Remove, the last
-  desktop question, the result sentences of a system change, the page for a change
-  whose only failure is the caches, the one-line reason for `ABOUT.systems`, the
-  stand-in's new answers and the story's new parts. It was compiled, nothing more: no
-  app was started, no story was run, no picture was taken. The story still carries the
-  expectations it had, changed by hand for the new arguments and sentences.
-- `recipe --system installed --json` and the final answer were read from the engine's
-  source (`system_route.rs`), not from a run. In the A/B answer of a change, Recipe
-  writes only `packages` and `effects`: the sentences about `present`, settings files,
-  accounts and state folders appear on one root only until the A/B route reports them.
-  The names in the answer are `kept_config`, `new_config_beside`, `accounts_created`
-  and `var_seeded`; the plain names (`kept`, `beside`, `created`, `seeded`) are read too.
-- Whether a system group is offered an "Update" from the catalog between system releases
-  is not decided here: Update for such a package works as for any system software, from
-  `recipe --system updates --json`, and Update all treats it like any other.
-- **Brief 8 of `tools/recweb/PLAN.md` was run only against the stand-in.** The window no
-  longer compares versions itself: it reads `recipe --system updates --json` and
-  `recipe --system history --json`, says on Installed when a Recipe without them cannot
-  answer, has "Update all" (one run for everyone, then one for the person, on one page
-  naming each program) and lists what was done for everyone on Storage. The stand-in
-  follows the answers of the finished `tools/recipe` as read from its working tree
-  (`outcome.rs`, `docs/recipe-format.md`) and from the coordinator's recorded runs: the
-  `outcomes` list with `changed`, `operation`, `stopped`, one `plan` with all names and then
-  each recipe's own, a closing `done`/`failed` with `recipe: null` that the page ignores,
-  `unknown_changes` entries `{name, reason}`, history entries with `root`. Nothing here met
-  the real program's answer through a run of the window. The picture mode ends with
-  `all flows ended where they should` and exit 0.
-- Everything here ran offscreen against the stand-in. The real `recipe` was only
-  read from (list, installed, updates, storage, history) on a hand-made store.
-  Installing, system installs into a
-  real other root and a real refused connection have not been run through the
-  window. Neither has the window run on a real desktop, with `pkexec` or a real
-  polkit prompt.
-- Not shown, because `recipe` carries nothing for it: "Copy to your own recipes",
-  sort and licence boxes, search of Installed, sizes of downloads and
-  builds, a source's "added by you on".
-- Remove asks in its own small window; Install and Update ask nothing.
-- Recipes show a letter until the catalog carries `NAME.svg`. No translation
-  exists, though every string goes through `tr()`. No notice appears when updates
-  appear.
-- Building it for each distribution against that distribution's Qt, and shipping
-  it in the desktop images, are not finished: no image carrying it has been built
-  and run.
-- None of "Check for updates" was run: no app was started, no story was run and no screenshot was taken; it
-  compiled and nothing more. `recupdate` (`check --json`, `fetch`, `apply --json`), `recab update` and
-  `recupdate apply` did not exist when it was written: it follows `docs/release-engineering.md` section 10 only.
+- Sizes of downloads and builds are not shown before a run: Recipe does not report them.
+- Browse has no sorting and no filter by licence; Installed has no search.
+- Recipes show a letter when they have no icon.
+- The words are English only.
+- No notice appears outside the window when updates are found.

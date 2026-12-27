@@ -12,7 +12,7 @@
 namespace {
 
 // Where each sentence below comes from is in the README of the app it is about
-// ("What a person sees", and the "Not done" list); a sentence that no README or
+// ("What a person sees", and the "Known limits" list); a sentence that no README or
 // piece of code makes true is not here.
 
 const int readingWidth = 720;

@@ -240,7 +240,7 @@ static bool readRootPackage(const QJsonObject &o, InstalledItem &item)
 }
 
 // What `recipe --system installed --json` answers. On an A/B computer:
-// `{booted: {root, packages}, other: {root, mount, packages}, not_done: [{package, error}]}`.
+// `{booted: {root, packages}, other: {root, mount, packages}}`.
 // On one with a single root: `{root, packages}` (the running root). Either way each package is a name
 // and a version, what it needs and how many desktop sessions it provides: no sizes, no programs.
 static void readSystem(const QJsonObject &answer, Catalog &fresh)
@@ -280,8 +280,6 @@ static void readSystem(const QJsonObject &answer, Catalog &fresh)
         item.place = Place::Other;
         fresh.installed << item;
     }
-    for (const QJsonValue &value : answer["not_done"].toArray())
-        fresh.notDone << NotDone{value.toObject()["package"].toString(), value.toObject()["error"].toString()};
 }
 
 // `recipe updates --json` (section 8.3, without `--upstream`): what the newer recipe may use that the
@@ -447,7 +445,7 @@ void RecipeClient::load(Loaded done)
         steps->append({QStringList{"--system", "installed", "--json"}, [fresh](const QJsonObject &a) { readSystem(a, *fresh); },
                        [fresh](const QString &why) { fresh->computerProblem = why; }});
         // What can be updated and what was done for everyone. Recipe answers these from the root a
-        // system change goes to (PLAN.md, brief 7). A Recipe without them fails only this part: the
+        // system change goes to. A Recipe without them fails only this part: the
         // rest of the page is shown and Installed or Storage says what is missing.
         steps->append({QStringList{"--system", "updates", "--json"}, [fresh](const QJsonObject &a) { readSystemUpdates(a, *fresh); },
                        [fresh](const QString &why) { fresh->systemUpdatesProblem = why; }});

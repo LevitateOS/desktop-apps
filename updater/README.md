@@ -5,7 +5,7 @@ where it starts, and **Firewall** (only where `/usr/bin/recfirewall` is;
 without it there is no rail, only this one page). Updates shows the
 installed release, checks whether a newer one exists, installs it into the one root and asks for a
 restart. Qt 6 Widgets, C++20, CMake; the shared widgets are in `../kit`. On an A/B system the Recab app does
-this, and the Updater is not installed there (`docs/release-engineering.md` section 6). No agent inside:
+this, and the Updater is not installed there ([release engineering](https://github.com/LevitateOS/LevitateOS/blob/master/docs/release-engineering.md), section 6). No agent inside:
 only "Copy for agent" on a failure.
 
 ## Firewall
@@ -104,10 +104,7 @@ HOME=$S/home XDG_CONFIG_HOME=$S/cfg XDG_STATE_HOME=$S/state XDG_DATA_HOME=$S/dat
 | `src/shots.*` | the pictures of the Firewall page |
 | `data/` | the menu entry and the polkit action |
 
-## Not done
+## Known limits
 
-- No story of checking or installing an update: of **Updates** only the first screen was seen, offscreen,
-  against the stand-in `fixtures/recupdate`. It follows `docs/release-engineering.md` section 10.
-- The Firewall page was seen offscreen only: not with real polkit or on a real desktop.
-- That an install finished through this app (the one-root sentence on the first screen) is kept in QSettings, per
-  person; an update made elsewhere does not count.
+- The note that this computer has one root goes away after an update made with this app, not after one made with the command.
+- `--shots` walks the Firewall page only.

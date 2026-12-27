@@ -233,7 +233,7 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
     }
 
     // What was done, newest first across the stores, and what was done for everyone
-    // (`recipe --system history`, brief 7 of tools/recweb/PLAN.md), which has no store of its own.
+    // (`recipe --system history`), which has no store of its own.
     struct Line {
         HistoryEntry entry;
         Place place;

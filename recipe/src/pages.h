@@ -262,7 +262,7 @@ signals:
     void openRelease();
     // "Check for updates": asks upstream for every installed program's newest version.
     void checkUpstream();
-    // "Update all": the programs of each place that can be updated, left out as the brief says.
+    // "Update all": the programs of each place that can be updated, some left out.
     void updateAll(const QStringList &forEveryone, const QStringList &forMe);
 };
 

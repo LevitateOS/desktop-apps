@@ -427,7 +427,6 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         // The computer's own store, whose sources `list` reads: a folder of this check, not /var/lib/recipe.
         env.set("RECIPE_GUI_SYSTEM_ROOT", scratch + "/locked-system");
         env.unset("RECIPE_STANDIN_AB");
-        env.unset("RECIPE_STANDIN_NOT_DONE");
         // A helper that notes what it was given and runs it: only changes for everyone go through it.
         env.set("RECIPE_GUI_ROOT_HELPER", QFileInfo(recipe).absolutePath() + "/helper-log");
         env.set("HELPER_LOG", scratch + "/locked-helper.log");
@@ -681,36 +680,6 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         expect(QStringLiteral("Browse says software only the other root holds is in root B"), wordsOn(window).contains("In root B"));
         save(window, "p7-browse-both-roots");
 
-        // A system change that was wiped from the other root and could not be written again: said with its error
-        // and "Copy for agent"; nothing is suggested for the booted root.
-        {
-            Environment notDone;
-            notDone.set("RECIPE_STANDIN_NOT_DONE", "htop:the recipe failed; nothing was written to the other root");
-            window.refresh();
-            waitUntilIdle(window, 30);
-            window.showInstalled();
-            settle(100);
-            const QString words = wordsOn(window);
-            expect(QStringLiteral("a not done entry: named with Recipe's error (%1)").arg(window.catalog().notDone.size()),
-                   window.catalog().notDone.size() == 1 && window.catalog().notDone[0].package == "htop"
-                       && words.contains("Not done yet: htop")
-                       && words.contains("the recipe failed; nothing was written to the other root")
-                       && words.contains("Recipe tries again by itself the next time you change system software."));
-            expect(QStringLiteral("it offers Copy for agent, and no way to change the booted root (%1)").arg(buttonTexts(window).join("|")),
-                   buttonTexts(window).contains("Copy for agent") && !words.contains("Change the running root"));
-            save(window, "p11-installed-not-done");
-            const qsizetype ran = changesAsked().size();
-            QApplication::clipboard()->clear();
-            clickButton(window.installedPage(), "Copy for agent");
-            const QString copied = QApplication::clipboard()->text();
-            expect(QStringLiteral("Copy for agent puts the issue, the facts and Recipe's error on the clipboard and starts nothing"),
-                   copied.contains("The issue:\n") && copied.contains("The facts:\n")
-                       && copied.contains("the recipe failed; nothing was written to the other root") && changesAsked().size() == ran);
-        }
-        window.refresh();
-        waitUntilIdle(window, 30);
-        expect(QStringLiteral("when Recipe lists nothing not done, the entry is gone"), window.catalog().notDone.isEmpty());
-
         // Remove for me, and from the system.
         window.removeNow("krita", Place::Me);
         waitUntilIdle(window, 30);
@@ -788,7 +757,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         window.show();
         waitUntilIdle(window, 30);
         expect(QStringLiteral("`--system installed` answered as one root does (`{root, packages}`): read with no A/B"),
-               !window.catalog().ab && window.catalog().bootedRoot.isEmpty() && window.catalog().notDone.isEmpty()
+               !window.catalog().ab && window.catalog().bootedRoot.isEmpty()
                    && window.catalog().installedItem("tree", Place::Me) && !window.catalog().installedItem("anything", Place::Other)
                    && window.catalog().installedItem("gimp", Place::Computer) && !window.catalog().installedItem("gimp", Place::Computer)->inStore);
         qsizetype before = changesAsked().size();

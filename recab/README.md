@@ -114,8 +114,9 @@ Firewall page"). It reads without a password and asks for one after **Look**, **
 ### Reading, password, keyboard
 
 F5, Ctrl+R and coming back to the window after twenty seconds read again. Reading
-is `recab status`, which needs no password where the boot entries can be read.
-Where it is refused, the page shows no error: **Read both roots** asks for
+is `recab status`, which needs no password. Where it is refused, or does not say
+whether the other root can be started (recab does not tell that to an account that
+may not read the boot files), the page shows no error: **Read both roots** asks for
 the password and runs `recab changes`, which answers with the status too. Once it
 is no longer kept, a new reading keeps what is shown and offers **Look**.
 Everything is reached with Tab and
@@ -207,12 +208,7 @@ folders are named in the environment.
 | `fixtures/` | the stand-ins |
 | `data/` | the menu entry and the polkit actions |
 
-## Not done
+## Known limits
 
-- Checked only offscreen against the stand-ins: not run with a real recab, polkit,
-  `recupdate` or restart, or on a real desktop theme.
-- The Firewall page was never run with real polkit: against its stand-in, and against a real
-  `recfirewall` in a namespace.
-- A request to reset or restore settings cannot be taken back: recab has no
-  command for it.
-- Saved settings from before a release have no date; recab does not say it.
+- A request to reset or restore settings cannot be taken back: recab has no command for it.
+- Saved settings from before a release show no date.

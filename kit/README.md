@@ -16,7 +16,7 @@ only: no stylesheet.
 | `windowsize.*` | `rememberWindowSize`: a window opens at the size it had |
 | `help.*` | the Help page, owned by the frame, and `helpText(app)`: the words of Help for each app (below) |
 | `firstrun.*` | the page before the app's own the first time, owned by the frame (below) |
-| `helpstory.*` | the checks of the stories about Help and the first page, the same in the three apps; only the picture modes use it; not compiled with `-DLEVITATE_STORIES=OFF` (as are `guardPictureMode` and `guardRefuses` in `look.*`) |
+| `helpstory.*` | the checks of the stories about Help and the first page, the same in the apps that have them; only the picture modes use it; not compiled with `-DLEVITATE_STORIES=OFF` (as are `guardPictureMode` and `guardRefuses` in `look.*`) |
 | `release.*` | `ReleaseCheck` (`recupdate check --json`, and the files the daily check and the release left) and `ReleaseCard`: checking, up to date, a newer release, or the failure; the apps' "Check for updates". A turned-off daily check (`"automatic": false`) adds "Automatic checks are off" with the line that turns it back on, and the old file's release is said to have been found by the automatic check before it was turned off |
 | `releasepage.*` | the page of "Check for updates" that the frame owns, with the button that starts the app that installs |
 | `install.*` | `InstallPage`: the steps and progress of `recab update --json` / `recupdate apply --json` as the JSON lines come (`note` lines under the steps), then the result; an up-to-date answer (`done` with `up_to_date`) gets its own words, and the app can add lines and result buttons (`addLine`, `addAction`) |
@@ -86,7 +86,7 @@ connect(frame_, &Frame::chosen, this, [this](const QString &key) {
 
 ## The Firewall page
 
-`FirewallPage(rootHelper)` (`firewall.*`) is `docs/recfirewall.md` section 5, written once. From top to bottom:
+`FirewallPage(rootHelper)` (`firewall.*`) is section 5 of the [firewall design](https://github.com/LevitateOS/LevitateOS/blob/master/docs/recfirewall.md), written once. From top to bottom:
 Status, Open, Wants to be reached, Refused in the last hour, Opened by other programs, A device cannot
 connect; a part with nothing in it is left out, except Open. It shows the answers of
 `recfirewall state|check|change ... --json` in their own words and has no rules, defaults or warnings of
@@ -153,8 +153,8 @@ connect(before_, &BeforePage::linkClicked, ...);
 - For a check: `pageText()` (every label and button of the current page),
   `choiceNames()`, `chosen()`, `choose(key)`. A page drawn just now is shown
   once the event loop has run, so a check settles before clicking its button.
-- The Recipe app is the first user (`recipe/src/beforewords.*` has its
-  words); Recdirstat (the comparison) lists `before.cpp` in its `CMakeLists.txt` to use it.
+- Recdirstat (the comparison) and the Updater use it: each lists `before.cpp` in its
+  `CMakeLists.txt`.
 
 ## Check for updates
 
@@ -198,7 +198,7 @@ so the first page can take Help's ideas. In order:
 
 The page scrolls and its text column is at most 720 pixels wide. It has no
 search. A sentence goes in only when a README or the code makes it true of the
-app today, and it is read against the app's "Not done" list before it stays.
+app today, and it is read against the app's "Known limits" list before it stays.
 Things the design drew and nothing is behind are not on it: a menu bar and the
 keys of its menus (the apps have none; the only shortcuts in the code are F5 and
 Ctrl+R to read again, and Escape on the Before page), Ctrl+K "Go to
@@ -227,8 +227,6 @@ nothing. It has: "Welcome to APP", what the app is for and never does (Help's),
   the page the app is on.
 - Help has "Show the first page again" (`Frame::showFirstRun`). It does not change
   what was remembered.
-- Never exercised: the remembering itself (the stories run in picture mode, where
-  it is off), and the page on a real desktop.
 
 ## Checks
 

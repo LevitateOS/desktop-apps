@@ -83,7 +83,8 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
         return s;
     }
     s.otherMount = object["other_mount"].toString();
-    s.otherBootable = object["other_bootable"].toBool();
+    if (object["other_bootable"].isBool())
+        s.otherBootable = object["other_bootable"].toBool();
     s.bootDefault = object["boot_default"].toString();
     s.nextOnce = object["next_boot_once"].toString();
 

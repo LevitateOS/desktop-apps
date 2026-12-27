@@ -29,7 +29,7 @@ struct Change {
 struct Status {
     QString booted, other; // "A" or "B"
     QString otherMount;    // empty: the other root is not mounted
-    bool otherBootable = false;
+    std::optional<bool> otherBootable; // empty: recab does not tell this account
     QString bootDefault;   // empty: the boot default names neither root
     QString nextOnce;      // empty: no one-time pick
 
@@ -84,6 +84,7 @@ struct Status {
     bool notDefault() const { return bootedIsDefault.has_value() && !*bootedIsDefault; }
     // A copy that was cut off: running it again finishes it.
     bool copyUnfinished() const { return !unfinished.isEmpty() && unfinished != QLatin1String("recipe"); }
+    bool otherCannotStart() const { return otherBootable.has_value() && !*otherBootable; }
     bool otherUnhealthy() const { return otherHealthy.has_value() && !*otherHealthy; }
     bool requested(const QString &line) const { return requests.contains(line); }
     // The changes root `letter` has and the other root does not.

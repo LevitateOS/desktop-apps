@@ -1,6 +1,6 @@
 # disk-gui
 
-The third desktop app, titled "Recdirstat". It sits in the shared window frame
+The disk app, titled "Recdirstat": what fills the disk and what can go. It sits in the shared window frame
 (`../kit/frame.*`, see its README): the rail with the app name, Recdirstat's entries
 and Help; the pages; the status line.
 It does these things, each its own rail entry (it opens on the first):
@@ -19,18 +19,6 @@ It does these things, each its own rail entry (it opens on the first):
 The window only reads and shows; it deletes and moves nothing. Whoever clears
 the mess does it outside this window; "Copy for agent" hands them the list. Qt 6 Widgets, C++20, CMake.
 Shared widgets are in `../kit`.
-
-## State
-
-**The finding is real.** The scanner and the rules have run on a real home
-folder (172 GiB read in about nine seconds, on a warm disk). The pages for The
-disk, Browse and Mess were built against stand-ins for `lsblk` and
-`recab` (below) and never on a real desktop.
-
-**recab compare has only run on sample trees.** It answers in the shape written down
-under "What it asks of recab"; the two-root form, which mounts the other partition, has never
-run on an A/B computer with this window. The stories use `fixtures/recab`, which speaks
-`status` (schema 13) and `compare` without a disk.
 
 ## What a person sees
 ### The disk (the first page)
@@ -81,7 +69,7 @@ with "Suggest it again"). A second look keeps the person where they were.
 
 ### Mess
 
-The list in the mock-up's layout: kinds with their one-line meaning, each place
+The list: kinds with their one-line meaning, each place
 with its size, when it was last used (the latest read or change of anything
 inside it) and the rules' verdict (`safe to remove`, `check first`, `left
 alone`); a panel for the chosen place ("Show in Browse", "Open in Files", "Take
@@ -384,41 +372,14 @@ and "Open Updater" on a mutable one. F5 and coming back to the window read the f
 | `LEVITATE_AB` | `1`: an A/B system, `0`: a mutable one; unset: whether recab's marker `/usr/lib/recab/immutable` or record `/var/lib/recab/installation.json` exists (every base carries `/usr/bin/recab`) | unset |
 | `LEVITATE_APP_SYSTEM`, `LEVITATE_APP_UPDATER` | the programs "Open Recab" and "Open Updater" start | `recab-gui`, `updater-gui` |
 
-## Not done
+## Known limits
 
-- Logs and crash records (the mock-up's third row), and any figure for what could
-  not be read without the administrator's password, are not on The disk: neither
-  can be measured as the person, so nothing is claimed. Only the number of
-  folders the scan could not read is said.
-- The kinds of file in Browse ("By kind of file") are not there: the scanner does
-  not record file kinds.
-- "Never suggest this" is a list of whole places; there is no rule language
-  ("anything named *.qcow2 older than 90 days"), and no list of places not to
-  look at.
-- The partition table lists what `lsblk` lists below the disk. LVM, LUKS and
-  btrfs layouts were not tried (the stand-in has plain partitions); an unlisted
-  device shows by its label or filesystem. The lsblk columns `MOUNTPOINTS`
-  (util-linux 2.37 or later) and a failing lsblk were not run against a real one.
-- Choosing the other entry while a comparison reads is allowed (the page keeps
-  filling).
-- Checked only offscreen, with stand-ins; not on a real desktop, and the
-  link buttons and the Recab app were not started for real.
-- A comparison of a real pair of roots: `recab compare` has only run on
-  sample trees. It says no byte progress, so the bar cannot say how far it is.
-- The kept comparison is one file in the person's cache
-  (`DISK_GUI_KEPT`); nothing checks that it belongs to this computer's disks
-  beyond which root was booted. So a copy or a change in the other
-  root does not mark it as out of date.
-- Seeing what changed inside a file whose content differs; searching the list of
-  differences.
-- Recipe's own folders are only listed. Recdirstat does not clear them through
-  Recipe: that is done with `recipe cleanup` or `recipe runtime remove`, or in
-  the Recipe app.
-- Mess inside the roots. The map reads only the home folder and
-  `/var/lib/recipe`; the two roots are compared with each other, not searched
-  for leftovers.
-- In an image: `distro/builder/os-recipes/desktop-apps.rhai` builds and installs it with
-  the other two, and the contract's `DESKTOP_APPS` lists it; no image with it has been built.
-- None of "Check for updates" was run: no app was started, no story was run and no screenshot was taken; it
-  compiled and nothing more. `recupdate` (`check --json`, `fetch`, `apply --json`), `recab update` and
-  `recupdate apply` did not exist when it was written: it follows `docs/release-engineering.md` section 10 only.
+- Logs, crash records and folders you may not read are not measured; the page says how many folders could not be read.
+- Files are not grouped by kind.
+- "Never suggest this" works on whole places, not on patterns.
+- Only the home folder and `/var/lib/recipe` are searched for mess.
+- The disk page lists plain partitions. Disks with LVM, LUKS or btrfs may show a device by its label only.
+- While the two roots are compared, the bar cannot show how far it is.
+- The comparison does not show what changed inside a file, and the list of differences has no search.
+- A kept comparison is not marked as old when files in the other root change; compare again.
+- Recipe's own folders are listed and left alone; use the Recipe app's Storage page, or `recipe cleanup`.

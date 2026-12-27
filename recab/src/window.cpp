@@ -308,7 +308,10 @@ void Window::reload(bool compare)
         QString problem;
         Status status;
         bool permission = false;
-        if (client_.understand(run, ok, &status, &problem, &permission)) {
+        const bool understood = client_.understand(run, ok, &status, &problem, &permission);
+        // Not every account is told whether the other root can be started.
+        const bool untold = understood && !compare && !status.otherBootable && client_.asksPassword();
+        if (understood && !untold) {
             if (compare && !passwordKept())
                 password_ = asked_;
             take(status);
@@ -316,7 +319,7 @@ void Window::reload(bool compare)
         }
         // Not a fault: only the administrator may read here, and the password
         // is still to be asked, or the person closed the dialog that asked.
-        const bool ask = client_.asksPassword() && (compare ? declined(run) : permission);
+        const bool ask = untold || (client_.asksPassword() && (compare ? declined(run) : permission));
         if (ask && !compare && passwordKept()) {
             QMetaObject::invokeMethod(this, [this] { reload(true); }, Qt::QueuedConnection);
             return;
@@ -532,7 +535,7 @@ void Window::drawHome()
     }
 
     // A root that a change did not finish in is not A or B yet.
-    if (view_ != View::Job && (!status_.otherBootable || status_.copyUnfinished())) {
+    if (view_ != View::Job && (status_.otherCannotStart() || status_.copyUnfinished())) {
         m.bands.apart = true;
         for (LaneModel &lane : m.bands.lanes) {
             lane.full = lane.ring = 0;
@@ -593,7 +596,7 @@ void Window::notices(HomeModel &m)
                  .arg(s.otherMount.isEmpty() ? QStringLiteral("/run/recab/other") : s.otherMount, other())},
             true,
             {}};
-    if ((s.unfinished == QLatin1String("recipe") && s.otherBootable) || (s.unfinished.isEmpty() && s.otherWriting))
+    if ((s.unfinished == QLatin1String("recipe") && !s.otherCannotStart()) || (s.unfinished.isEmpty() && s.otherWriting))
         m.notices << NoticeModel{tr("A change into %1 is not finished").arg(other()),
                                  {tr("Recipe is still writing into %1, or was interrupted. Wait for it, or ask for the change again.")
                                       .arg(other())},
@@ -649,7 +652,7 @@ void Window::notices(HomeModel &m)
             {tr("You can use the original under Settings of both.")},
             true,
             {{tr("Settings of both"), [this] { frame_->choose("settings"); }}}};
-    if (!s.byHandChecked && s.unfinished.isEmpty() && s.otherBootable && !lookRun_) {
+    if (!s.byHandChecked && s.unfinished.isEmpty() && !s.otherCannotStart() && !lookRun_) {
         // recab still lists what its last look found: more may have changed since.
         const bool listed = std::any_of(s.changes.cbegin(), s.changes.cend(), [](const Change &c) { return c.byHand; });
         NoticeModel n{listed                ? tr("There may be more changes made by hand")
@@ -689,7 +692,7 @@ void Window::listModel(HomeModel &m)
     const bool split = !mine.isEmpty() || !its.isEmpty();
     const bool held = s.startup == QLatin1String("held_back");
     const bool unknown = s.relation == QLatin1String("unknown");
-    const Act startOlder{tr("Start %1...").arg(other()), [this] { warn(Warn::Start); }, false, s.otherBootable};
+    const Act startOlder{tr("Start %1...").arg(other()), [this] { warn(Warn::Start); }, false, !s.otherCannotStart()};
     const Act copy{tr("Copy %1 to %2").arg(booted(), other()), [this] { startCopy(); }};
     Act suggestedCopy = copy;
     suggestedCopy.def = true;
@@ -723,7 +726,7 @@ void Window::listModel(HomeModel &m)
 
     const Act files{tr("Open the files of %1").arg(other()), [this] { openFiles(); }, false, !s.otherMount.isEmpty(),
                     s.otherMount.isEmpty() ? tr("%1 is not mounted").arg(other()) : s.otherMount};
-    if (s.copyUnfinished() || !s.otherBootable) {
+    if (s.copyUnfinished() || s.otherCannotStart()) {
         m.title = tr("%1 is not finished").arg(other());
         m.body = tr("Copy %1 to %2 to finish it.").arg(booted(), other());
         m.notices.prepend({s.unfinished == QLatin1String("recipe") ? tr("A change into %1 did not finish").arg(other())
@@ -1058,7 +1061,7 @@ void Window::drawDialog()
         };
     }
     // recab has looked and could not list everything: the choice is still the person's.
-    w.partial = !w.waiting && look_ != Look::Declined && !status_.byHandChecked && status_.otherBootable
+    w.partial = !w.waiting && look_ != Look::Declined && !status_.byHandChecked && !status_.otherCannotStart()
                 && !status_.copyUnfinished();
     const bool unknown = status_.relation == QLatin1String("unknown");
     const QString why = unknown || w.partial ? whyUnknown() : QString();
@@ -1100,11 +1103,11 @@ void Window::warn(Warn kind)
         // Comparing settings holds recab's lock: it is ended first.
         if (compareRun_)
             afterLooking([this] {
-                if (warn_ != Warn::None && status_.otherBootable)
+                if (warn_ != Warn::None && !status_.otherCannotStart())
                     startLook(true);
                 drawDialog();
             });
-        else if (status_.otherBootable)
+        else if (!status_.otherCannotStart())
             startLook(true);
     }
     drawDialog();

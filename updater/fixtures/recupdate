@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""A stand-in for `recupdate` on a mutable install, for running recweb from a
-checkout against the stand-ins (tools/recweb/PLAN.md, brief 9).
+"""A stand-in for `recupdate` on a mutable install, for running the apps from a
+checkout against the stand-ins.
 
 It answers the two commands the pages use, in the shapes of
-tools/recupdate/docs and docs/release-engineering.md section 10:
+tools/recupdate/docs and section 10 of
+https://github.com/LevitateOS/LevitateOS/blob/master/docs/release-engineering.md:
 
   check --json     the daily check's answer: the installed release from
                    RECUPDATE_RELEASE_FILE, and what RECUPDATE_STANDIN_SCENARIO

@@ -1,6 +1,7 @@
 // The "Firewall" page: what `recfirewall` says may reach this computer, and the
 // two changes it takes. Shown by the Recab app (two roots) and the Updater
-// (one root); written here once (docs/recfirewall.md section 5).
+// (one root); written here once (section 5 of
+// https://github.com/LevitateOS/LevitateOS/blob/master/docs/recfirewall.md).
 //
 // It asks `recfirewall state|check|change ... --json` and shows the answers in
 // their own words. It has no rules, defaults or warnings of its own. `state` is
