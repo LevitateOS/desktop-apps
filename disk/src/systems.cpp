@@ -557,9 +557,9 @@ void SystemsPage::showState(const SystemsState &state, const QString &why)
     frames[1]->set(0, tr("Not read yet"));
 
     auto *foot = new QHBoxLayout;
-    foot->addWidget(dim(text(passwordAsked_ ? tr("Both roots are read from start to end, which takes a few minutes and needs the "
+    foot->addWidget(dim(text(passwordAsked_ ? tr("Both roots are read, which can take a few minutes and needs the "
                                                  "administrator's password. Nothing is changed on either.")
-                                            : tr("Both roots are read from start to end, which takes a few minutes. It runs as you, so no "
+                                            : tr("Both roots are read, which can take a few minutes. It runs as you, so no "
                                                  "password is asked. Nothing is changed on either."),
                              true)),
                     1);
@@ -578,7 +578,7 @@ void SystemsPage::showComparing(const SystemsState &state)
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
     top->addWidget(heading(tr("Comparing the two roots")));
-    top->addWidget(dim(text(tr("Both are read from start to end. Nothing is changed on either."), true)));
+    top->addWidget(dim(text(tr("Both are read. Nothing is changed on either."), true)));
     header->addLayout(top, 1);
     auto *halt = new QPushButton(tr("Stop"));
     connect(halt, &QPushButton::clicked, this, [this, halt] {

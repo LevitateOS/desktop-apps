@@ -174,7 +174,7 @@ HelpText diskText()
          QStringLiteral("mess"), QObject::tr("Mess")},
         {QObject::tr("Compare the two roots"),
          QObject::tr("On a computer with two roots, choose “Compare”. A page says first that both roots are read and that "
-                     "it takes minutes."),
+                     "it can take a few minutes."),
          QStringLiteral("systems"), QObject::tr("The two roots")}};
     t.others = {{Frame::Recipe, QObject::tr("Find, install, update and remove software.")},
                 {Frame::Recab, QObject::tr("See how A and B differ, copy one over to the other, and restart into "

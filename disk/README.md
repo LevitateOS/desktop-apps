@@ -99,10 +99,10 @@ The fourth entry, only on a computer with two roots:
    starts the Recab window, where the booted root is copied to the other and the other
    root is started.
 2. **Compare.** "Compare" first shows the shared Before page: both roots are
-   read from start to end, neither is changed, it takes a few minutes, whether the
+   read, neither is changed, it can take a few minutes, whether the
    administrator's password is asked (it follows the root helper this window
    really uses) and the command that will run. Cancel compares nothing. Then both
-   roots are read from start to end, which takes minutes, and with a root
+   roots are read, which can take a few minutes, and with a root
    helper the administrator's password is asked; without one it runs as the person
    and the pages say so (the page before comparing says "no password is asked",
    the frame while it waits says "Waiting"). The page stays: each frame fills as
