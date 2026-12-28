@@ -43,6 +43,7 @@ private:
     void flush();
     QStringList held_;
     QTimer timer_;
+    bool following_ = true;
 };
 
 // The list of recipes under its own header, search and two boxes. Those stay

@@ -524,6 +524,10 @@ OutputView::OutputView()
     timer_.setSingleShot(true);
     timer_.setInterval(100);
     connect(&timer_, &QTimer::timeout, this, &OutputView::flush);
+    // Only a move of the bar tells whether someone reads further up. Its end also moves away by itself, when the
+    // sideways bar appears.
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
+            [this](int value) { following_ = value >= verticalScrollBar()->maximum(); });
 }
 
 void OutputView::add(const QString &line)
@@ -546,7 +550,7 @@ void OutputView::flush()
     if (held_.size() > mostLines)
         held_.remove(0, held_.size() - mostLines);
     QScrollBar *bar = verticalScrollBar();
-    const bool reading = bar->value() < bar->maximum();
+    const bool following = following_ || bar->value() >= bar->maximum();
     const QTextCursor top(firstVisibleBlock());
     QTextCursor last(document()->lastBlock());
     last.setKeepPositionOnInsert(true);
@@ -567,7 +571,8 @@ void OutputView::flush()
     blockBoundingRect(longest);
     // The end stays in sight; someone reading further up keeps the same lines in sight.
     if (isVisible())
-        bar->setValue(reading ? top.blockNumber() : bar->maximum());
+        bar->setValue(following ? bar->maximum() : top.blockNumber());
+    following_ = following;
 }
 
 QString OutputView::text()
