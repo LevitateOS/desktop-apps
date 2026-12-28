@@ -23,6 +23,8 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTime>
@@ -262,6 +264,18 @@ void Window::reload(std::function<void()> then)
     });
 }
 
+// Scrolls a page that was just drawn: how far it reaches is known only once it is laid out.
+static void scrollTo(QScrollBar *bar, int at)
+{
+    bar->setValue(at);
+    const auto laidOut = QObject::connect(bar, &QScrollBar::rangeChanged, bar, [bar, at] { bar->setValue(at); });
+    // Last, after what the page itself does when it is laid out.
+    QTimer::singleShot(0, bar, [bar, at, laidOut] {
+        QObject::disconnect(laidOut);
+        bar->setValue(at);
+    });
+}
+
 // Reading again leaves the person where they were: the page is drawn again
 // from what was read, except a page that is being worked on.
 void Window::refresh()
@@ -272,8 +286,16 @@ void Window::refresh()
     const bool drawn = shown != runPage_ && shown != change_;
     reload([this, drawn] {
         // A copy: drawing the page sets `again_` anew, and the one running must outlive that.
-        if (const auto draw = again_; drawn && draw)
+        if (const auto draw = again_; drawn && draw) {
+            QWidget *page = stack_->currentWidget();
+            const QList<QScrollArea *> before = page->findChildren<QScrollArea *>();
+            const int at = before.isEmpty() ? -1 : before.last()->verticalScrollBar()->value();
             draw();
+            // What was read may be a problem now: a page without a list.
+            const QList<QScrollArea *> now = page->findChildren<QScrollArea *>();
+            if (at >= 0 && page == stack_->currentWidget() && !now.isEmpty())
+                scrollTo(now.last()->verticalScrollBar(), at);
+        }
     });
 }
 
