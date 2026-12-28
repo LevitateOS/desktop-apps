@@ -14,10 +14,13 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QStyledItemDelegate>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QTabBar>
 #include <QTextStream>
@@ -262,8 +265,27 @@ void diskShots(Window &window, const Save &save, const Expect &expect, QTextStre
                && words.contains(QStringLiteral("Your files,")));
     save("1-disk");
 
-    // The two other things the heading can say, drawn from a measure written here.
     const DiskInfo real = drawn;
+    // What the file system keeps back is said where it is 1% or more, so the figures add up.
+    DiskInfo kept = real;
+    kept.home.total = 100ll << 30;
+    kept.home.used = 5ll << 30;
+    kept.home.free = 90ll << 30;
+    page->show(kept);
+    settle(200);
+    expect(QStringLiteral("5 GiB of 100 neither free nor used is said to be held back"),
+           pageText(page).contains(QStringLiteral("5 GiB of the 100 GiB for your files is used. 5 GiB is held back for the system.")));
+    for (qint64 free : {(95ll << 30) - (512ll << 20), 99ll << 30}) { // half a percent, and more free than there is room
+        kept.home.free = free;
+        page->show(kept);
+        settle(200);
+        expect(QStringLiteral("nothing is said to be held back when %1 is free").arg(bytesText(free)),
+               !pageText(page).contains(QStringLiteral("held back")));
+    }
+    page->show(real);
+    settle(200);
+
+    // The two other things the heading can say, drawn from a measure written here.
     DiskInfo made = real;
     made.home.free = 1ll << 30;
     made.home.total = 100ll << 30;
@@ -460,6 +482,34 @@ void listShots(Window &window, const Expect &expect)
     expect(QStringLiteral("everything but what is left alone has a box"), boxes);
 }
 
+// A window that is not in front: KDE makes its Inactive highlight as dim as the bar's
+// track. The stories' window is always active, so one cell is drawn as such a window would.
+void inactiveBarShot(MessPage *page, const Expect &expect)
+{
+    auto *list = page->findChild<QTreeWidget *>();
+    const QTreeWidgetItem *group = list ? list->topLevelItem(0) : nullptr;
+    if (!group || !group->childCount()) {
+        expect(QStringLiteral("the list has a place whose bar can be looked at"), false);
+        return;
+    }
+    // The biggest place of the first group.
+    const QModelIndex cell = list->model()->index(0, 2, list->model()->index(0, 0));
+    QStyleOptionViewItem option;
+    option.initFrom(list->viewport());
+    option.widget = list;
+    option.state &= ~(QStyle::State_Active | QStyle::State_Selected);
+    option.rect = QRect(0, 0, 150, 30);
+    option.palette.setColor(QPalette::Active, QPalette::Highlight, QColor(0, 200, 0));
+    option.palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(60, 60, 60));
+    QImage drawn(option.rect.size(), QImage::Format_RGB32);
+    drawn.fill(Qt::black);
+    QPainter painter(&drawn);
+    list->itemDelegate()->paint(&painter, option, cell);
+    painter.end();
+    expect(QStringLiteral("a window that is not in front still shows the size bars (%1)").arg(drawn.pixelColor(7, 14).name()),
+           drawn.pixelColor(7, 14) == QColor(0, 200, 0));
+}
+
 // Mess: the list in the mock-up's words, the ticks, the panel for a place.
 void messShots(Window &window, const Save &save, const Expect &expect)
 {
@@ -477,6 +527,7 @@ void messShots(Window &window, const Save &save, const Expect &expect)
            words.contains(QStringLiteral("Build leftovers")) && words.contains(QStringLiteral("What and where"))
                && words.contains(QStringLiteral("Last used")) && !words.contains(QStringLiteral("Verdict")));
     listShots(window, expect);
+    inactiveBarShot(page, expect);
     expect(QStringLiteral("it no longer says this window removes nothing"), !words.contains(QStringLiteral("removes nothing itself")));
     const Finding shop = findingNamed(window, QStringLiteral("/Projects/shop/target"));
     page->pick(shop.node);

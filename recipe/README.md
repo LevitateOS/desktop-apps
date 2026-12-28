@@ -27,15 +27,16 @@ first time, then at the size it had.
   nothing shows a request for one's own agent to write the recipe, with "Copy for
   agent"; if it matches only outside the chosen source or kind, it offers to
   clear the filters instead. A recipe's page has what it is, what can be done to
-  it, then what it may use as one row of values (every network endpoint and its
-  port named under it), then its state, where it is, what comes with it, the
+  it, then what it may use as one row of values (the one network host, or how many
+  sites; every endpoint and its port named under it), then its state, where it is, what comes with it, the
   licence and the recipe itself.
 - **Installed**: one page that scrolls once. The heading counts the updates. A
   card at the top has "Update all", what it leaves out, and one row per update
   ("Update", or a button to the program's page when the newer recipe asks for
   more or cannot run here). Under it one list, grouped by place (below), with each
   program's version, size (and what it holds beside its files) and date; choosing
-  a row shows Open, Remove, Update and the rest below the list. Two marks follow
+  a row shows Open, Remove, Update and the rest below the list. The page, not the
+  list, scrolls; it keeps the row the keyboard is on in sight. Two marks follow
   the name and are never mixed: "Update" (the recipe as last fetched names another
   version, or is another file, so `recipe update` would change something; known
   without the network, and what the rail's badge counts) and "Newer upstream"

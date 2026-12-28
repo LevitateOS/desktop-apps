@@ -271,6 +271,11 @@ void DiskPage::show(const DiskInfo &info)
         mood = nearlyFull(info.home) ? Mood::Warn : Mood::Plain;
         sentence = (nearlyFull(info.home) ? tr("Nearly full.") : tr("There is room.")) + QLatin1Char(' ')
                    + tr("%1 of the %2 for your files is used.").arg(bytesText(info.home.used), bytesText(info.home.total));
+        // What the filesystem keeps for the administrator is neither free nor used; say so
+        // where it shows (1% or more), or the figures do not add up.
+        const qint64 held = info.home.total - info.home.used - info.home.free;
+        if (info.home.used >= 0 && info.home.free >= 0 && held > 0 && held >= info.home.total / 100)
+            sentence += QLatin1Char(' ') + tr("%1 is held back for the system.").arg(bytesText(held));
     }
     QLabel *head = heading(heading_);
     if (info.home.known) {
@@ -291,7 +296,7 @@ void DiskPage::show(const DiskInfo &info)
     header->addWidget(again, 0, Qt::AlignBottom);
     column->addLayout(header);
     if (info.home.known) {
-        const QColor colour = mood == Mood::Plain ? palette().color(QPalette::Highlight) : moodColour(palette(), mood);
+        const QColor colour = mood == Mood::Plain ? palette().color(QPalette::Active, QPalette::Highlight) : moodColour(palette(), mood);
         auto *bar = new Shares({{QString(), info.home.used, colour}}, info.home.total, 16);
         bar->setObjectName(QStringLiteral("home-bar"));
         bar->setAccessibleName(tr("%1 used of %2").arg(bytesText(info.home.used), bytesText(info.home.total)));
@@ -392,7 +397,8 @@ void DiskPage::show(const DiskInfo &info)
             grid->addWidget(dim(text(bytesText(part.size))), row, 1);
             if (part.used >= 0 && part.size > 0) {
                 const bool tight = part.free * 10 < part.total;
-                QColor colour = palette().color(QPalette::Highlight);
+                // Active: KDE dims the Inactive highlight to the track's shade.
+                QColor colour = palette().color(QPalette::Active, QPalette::Highlight);
                 if (tight)
                     colour = moodColour(palette(), Mood::Bad);
                 auto *bar = new Shares({{QString(), part.used, colour}}, part.total, 8);

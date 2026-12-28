@@ -60,6 +60,12 @@ QString kindLine(const Finding &finding)
     return QObject::tr("%1: %2").arg(messKinds().at(finding.kind).title, kindWords(finding.kind));
 }
 
+// A list without the branch lines that some styles draw left of the rows.
+class PlainTree : public QTreeWidget {
+protected:
+    void drawBranches(QPainter *, const QRect &, const QModelIndex &) const override {}
+};
+
 // Draws what the plain list cannot: a group's line (its name, a few words and
 // its total over the columns) and each place's size bar. Colours from the palette.
 class MessDelegate : public QStyledItemDelegate {
@@ -92,12 +98,21 @@ public:
         }
         const QString words = view.text;
         view.text.clear();
-        style->drawPrimitive(QStyle::PE_PanelItemViewItem, &view, painter, view.widget);
+        // CE_ItemViewItem draws the cell's panel itself: drawn twice, a row under the
+        // mouse is tinted more strongly here than in the other columns.
+        if (!heading && index.column() == Share)
+            style->drawPrimitive(QStyle::PE_PanelItemViewItem, &view, painter, view.widget);
         // A line without a box keeps its room, so that all lines stand alike.
-        if (index.column() == What && !(view.features & QStyleOptionViewItem::HasCheckIndicator))
-            view.rect.adjust(style->pixelMetric(QStyle::PM_IndicatorWidth, &view, view.widget)
-                                 + 2 * style->pixelMetric(QStyle::PM_FocusFrameHMargin, &view, view.widget),
-                             0, 0, 0);
+        if (index.column() == What && !(view.features & QStyleOptionViewItem::HasCheckIndicator)) {
+            const int box = style->pixelMetric(QStyle::PM_IndicatorWidth, &view, view.widget)
+                            + 2 * style->pixelMetric(QStyle::PM_FocusFrameHMargin, &view, view.widget);
+            // That room has the row's panel too.
+            painter->save();
+            painter->setClipRegion(QRegion(view.rect) - view.rect.adjusted(box, 0, 0, 0));
+            style->drawPrimitive(QStyle::PE_PanelItemViewItem, &view, painter, view.widget);
+            painter->restore();
+            view.rect.adjust(box, 0, 0, 0);
+        }
         if (!heading && index.column() == Share) {
             QRectF track(view.rect.adjusted(6, 0, -10, 0));
             track.setTop(view.rect.center().y() - 3);
@@ -110,7 +125,8 @@ public:
                 const double width = qMax(2.0, track.width() * part);
                 const double left = view.direction == Qt::RightToLeft ? track.right() - width : track.left();
                 painter->fillRect(QRectF(left, track.top(), width, track.height()),
-                                  selected ? ink : view.palette.color(group, QPalette::Highlight));
+                                  // KDE dims the Inactive highlight to the track's shade.
+                                  selected ? ink : view.palette.color(QPalette::Active, QPalette::Highlight));
             }
         } else if (!heading) {
             view.text = words;
@@ -232,7 +248,7 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     hint->addWidget(sure);
     column->addLayout(hint);
 
-    list_ = new QTreeWidget;
+    list_ = new PlainTree;
     // The lines say what they are, so the names of the columns are not drawn.
     list_->setHeaderLabels({tr("What and where"), tr("Kind"), tr("Share of the biggest"), tr("Size"), tr("Last used")});
     list_->setHeaderHidden(true);

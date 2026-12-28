@@ -25,7 +25,8 @@ Shared widgets are in `../kit`.
 
 - **The heading** is the free space `statvfs` says for the disk the home folder is
   on ("136 GiB free"), then "There is room." or "Nearly full." (under 5 GiB or a tenth
-  free, in the warning colour), how much of how much is used, and one bar of it. When
+  free, in the warning colour), how much of how much is used, what the filesystem
+  holds back for the system (when 1% or more), and one bar of it. When
   it could not be measured, the heading says so and there is no bar. Never counted
   from the list.
 - **What can be freed**, rows with a size, a sentence and a button:

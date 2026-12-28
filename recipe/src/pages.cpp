@@ -313,7 +313,11 @@ protected:
     {
         QWidget::resizeEvent(event);
         const int gap = grid_->horizontalSpacing();
-        arrange(qBound(1, (width() + gap) / qMax(1, cellWidth() + gap), int(cells_.size())));
+        // One row when each at its own width fits; more rows are of equal columns.
+        int all = -gap;
+        for (const QWidget *cell : cells_)
+            all += cell->sizeHint().width() + gap;
+        arrange(all <= width() ? int(cells_.size()) : qBound(1, (width() + gap) / qMax(1, cellWidth() + gap), int(cells_.size())));
     }
 
 private:
@@ -1005,12 +1009,13 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     const QStringList &network = recipe.needs.network;
     if (network.isEmpty()) {
         values->add(tr("none"), tr("network"));
+    } else if (network.size() == 1) {
+        const QString &only = network.first();
+        const qsizetype colon = only.lastIndexOf(':');
+        values->add(colon < 0 ? only : only.left(colon), tr("network"), endpointsText(network));
     } else {
-        const QString &first = network.first();
-        const qsizetype colon = first.lastIndexOf(':');
-        values->add(colon < 0 ? first : first.left(colon),
-                    network.size() == 1 ? tr("network") : tr("network, and %1 more").arg(network.size() - 1),
-                    endpointsText(network));
+        // Several host names would widen every column to the longest: the count here, the names below.
+        values->add(counted(network.size(), tr("%1 site"), tr("%1 sites")), tr("network"), endpointsText(network));
     }
     uses->column()->addWidget(values);
     uses->column()->addWidget(rule());
@@ -2985,7 +2990,15 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         emit selected(name, place);
     };
     // The page follows the row the keyboard is on.
-    auto follow = [scroll, scrolled, tree](QTreeWidgetItem *line) {
+    auto follow = [column, chosen, scroll, scrolled, tree](QTreeWidgetItem *line) {
+        // The panel was just filled: give it its height now. Left to the event loop it
+        // is empty for a moment first, the page's viewport grows, and the scroll
+        // position is cut back so that the last rows stay below the panel.
+        for (QWidget *each : chosen->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+            each->show();
+        chosen->column()->activate();
+        column->invalidate();
+        column->activate();
         const QRect at = tree->visualItemRect(line);
         const QPoint middle = tree->viewport()->mapTo(scrolled, at.center());
         scroll->ensureVisible(0, middle.y(), 0, at.height());

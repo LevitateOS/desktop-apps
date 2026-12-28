@@ -27,8 +27,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QKeyEvent>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QComboBox>
 #include <QPushButton>
 #include <QPalette>
@@ -37,6 +40,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QTreeWidget>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <optional>
@@ -1365,6 +1369,76 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
 }
 
 
+// A list longer than the page: every row can be reached, and the chosen one is seen.
+void longInstalledShots(Window &window, const Save &save, const Expect &expect)
+{
+    window.showInstalled();
+    settle(150);
+    Catalog many = window.catalog();
+    const InstalledItem like = many.installed.first();
+    for (int i = 0; i < 50; ++i) {
+        InstalledItem each = like;
+        each.name = QStringLiteral("zz-many-%1").arg(i, 2, 10, QLatin1Char('0'));
+        many.installed << each;
+    }
+    InstalledPage *page = window.installedPage();
+    page->show(many, QString(), -1);
+    settle(300);
+    QTreeWidget *tree = page->findChild<QTreeWidget *>();
+    QScrollArea *scroll = page->findChild<QScrollArea *>();
+    if (!tree || !scroll) {
+        expect(QStringLiteral("Installed has its list in a page that scrolls"), false);
+        return;
+    }
+    // Whether the chosen row is inside what the page shows, above the panel.
+    auto seen = [&] {
+        const QRect at = tree->visualItemRect(tree->currentItem());
+        const QRect shown(tree->viewport()->mapTo(scroll->viewport(), at.topLeft()), at.size());
+        return at.isValid() && shown.top() >= 0 && shown.bottom() < scroll->viewport()->height();
+    };
+    auto press = [&](Qt::Key key) {
+        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+        QApplication::sendEvent(tree, &down);
+        settle(40);
+    };
+    tree->setFocus();
+    press(Qt::Key_Home);
+    press(Qt::Key_End);
+    settle(200);
+    QTreeWidgetItem *last = tree->topLevelItem(tree->topLevelItemCount() - 1);
+    while (last->childCount())
+        last = last->child(last->childCount() - 1);
+    expect(QStringLiteral("End chooses the last of %1 rows and the page shows it").arg(many.installed.size()),
+           tree->currentItem() == last && seen());
+    save(window, "f2b-installed-end");
+    press(Qt::Key_Home);
+    bool all = true;
+    for (QTreeWidgetItem *before = nullptr; tree->currentItem() != before;) {
+        all = all && seen();
+        before = tree->currentItem();
+        press(Qt::Key_Down);
+    }
+    expect(QStringLiteral("the arrow keys reach every row, each one seen"), all && tree->currentItem() == last);
+    scroll->verticalScrollBar()->setValue(0);
+    // Qt hands a real wheel event up from what is under the pointer until a widget takes it,
+    // but not one a program sends; this does the same.
+    for (QWidget *under = tree->viewport(); under; under = under->parentWidget()) {
+        const QPointF at(under == tree->viewport() ? QPointF(under->width() / 2, 20) : QPointF(5, 5));
+        QWheelEvent wheel(at, under->mapToGlobal(at), QPoint(), QPoint(0, -360), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        if (QApplication::sendEvent(under, &wheel) && wheel.isAccepted())
+            break;
+    }
+    settle(200);
+    expect(QStringLiteral("the wheel over the list moves the page"), scroll->verticalScrollBar()->value() > 0);
+    scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+    settle(100);
+    const QRect end = tree->visualItemRect(last);
+    expect(QStringLiteral("at the end of the page's scroll bar the last row shows"),
+           tree->viewport()->mapTo(scroll->viewport(), end.bottomLeft()).y() < scroll->viewport()->height());
+    window.showInstalled();
+    settle(150);
+}
+
 // The program page in three states: not installed, installed, and installed with
 // an update.
 void programPages(Window &window, const Save &save, const Expect &expect)
@@ -2466,9 +2540,17 @@ int takeShots(Window &window, const QString &folder)
         hold("it lists what the recipe may use",
              page.contains("github.com (port 443), release-assets.githubusercontent.com (port 443)")
                  && page.contains("memory") && page.contains("up to 40 minutes")
-                 && page.contains("Network: github.com (port 443)") && page.contains("network, and 1 more")
+                 && page.contains("Network: github.com (port 443)") && page.contains("2 sites") && !page.contains("network, and")
                  && page.contains("Your files: none while it is built.")
                  && page.contains("What the recipe declares it needs while it runs."));
+        // Several hosts are counted, so the values stand in one row.
+        int sites = -1, time = -2;
+        for (const QLabel *label : window.findChildren<QLabel *>())
+            if (label->isVisible() && label->text() == "2 sites")
+                sites = label->mapTo(&window, QPoint()).y();
+            else if (label->isVisible() && label->text().startsWith("up to 40"))
+                time = label->mapTo(&window, QPoint()).y();
+        hold("the values of What it may use stand in one row", sites == time);
         hold("no running system to mention: this is not a locked computer", !page.contains("The running root is not touched."));
         ok &= save(window, "2b-before-install");
     }
@@ -2641,6 +2723,7 @@ int takeShots(Window &window, const QString &folder)
     auto saved = [&](QWidget &widget, const QString &name) { ok &= save(widget, name); };
     auto held = [&](const QString &what, bool holds) { expect(what, holds); };
     frameShots(window, saved, held);
+    longInstalledShots(window, saved, held);
     gapShots(window, saved, held);
     helpShots(window, saved, held);
     lagShots(window, saved, held);
