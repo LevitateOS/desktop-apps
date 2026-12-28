@@ -710,10 +710,13 @@ void Window::listModel(HomeModel &m)
                                   .arg(title, booted(), words, other(), s.newFailures.join(QStringLiteral(", ")));
         m.notices << NoticeModel{title, {words}, true,
                                  {{tr("Copy for agent"), [agent] { QApplication::clipboard()->setText(agent); }}}};
-        m.actions = {copy,
+        m.held = true;
+        Act quietCopy = copy;
+        quietCopy.tone = Act::Quiet;
+        m.actions = {quietCopy,
                      {tr("Keep %1").arg(booted()), [this] { keep(); }},
                      {tr("Restart into %1").arg(other()),
-                      [this] { restart(other(), QString()); }, true}};
+                      [this] { restart(other(), QString()); }, true, true, {}, Act::Line}};
         return;
     }
 
@@ -747,12 +750,17 @@ void Window::listModel(HomeModel &m)
                                     "can tell from then on.")
                                      .arg(booted(), other())
                                : why;
-        m.actions = {files, startOlder, suggestedCopy};
+        Act quietFiles = files;
+        quietFiles.tone = Act::Quiet;
+        m.actions = {quietFiles, startOlder, suggestedCopy};
     } else if (!split) {
         m.title = s.byHandChecked ? tr("A and B are the same") : tr("A and B have the same programs");
         m.body = tr("You are using %1. Changes go into %2, so there is always one that works.").arg(booted(), other());
-        m.actions = {files, copy,
-                     {tr("Put the newest release in %1").arg(other()), [this] { startUpdate(false); }, true}};
+        Act boneFiles = files;
+        boneFiles.tone = files.enabled ? Act::Bone : Act::Auto;
+        m.actions = {boneFiles, copy,
+                     {tr("Put the newest release in %1").arg(other()), [this] { startUpdate(false); }, true, true, {},
+                      files.enabled ? Act::Line : Act::Auto}};
         if (m.notices.isEmpty()) {
             m.panel = HomeModel::Empty;
             m.emptyTitle = tr("Nothing is different");
@@ -769,7 +777,9 @@ void Window::listModel(HomeModel &m)
     } else if (!its.isEmpty()) {
         m.title = tr("%1 has %2 to try").arg(other(), changesWords(its.size()));
         m.body = tr("Restart to use %1. If it does not start, this computer starts %2 again by itself.").arg(other(), booted());
-        m.actions = {copy, {tr("Restart into %1").arg(other()), [this] { boot(false, false); }, true}};
+        m.actions = {copy, {tr("Restart into %1").arg(other()), [this] { boot(false, false); }, true, true, {},
+                            // Not red while the page says it should not be started.
+                            s.otherUnhealthy() ? Act::Auto : Act::Main}};
     } else {
         m.title = tr("%1 is older than %2").arg(other(), booted());
         m.body = tr("It is your way back, until you copy %1 to it.").arg(booted());
@@ -779,6 +789,7 @@ void Window::listModel(HomeModel &m)
 
 void Window::chooseModel(HomeModel &m)
 {
+    m.choosing = true;
     const bool cannotTell = plan_.cannotTell();
     if (cannotTell) {
         m.title = tr("Overwrite %1?").arg(other());
@@ -845,7 +856,7 @@ void Window::chooseModel(HomeModel &m)
     m.actions = {{tr("Cancel"), [this] {
                       view_ = View::Auto;
                       draw();
-                  }}};
+                  }, false, true, {}, Act::Quiet}};
     const auto go = [this] {
         RecabClient::Takes takes;
         for (const QString &id : plan_.clashes())
@@ -858,7 +869,7 @@ void Window::chooseModel(HomeModel &m)
     m.actions << Act{cannotTell ? tr("Overwrite %1").arg(other())
                      : planForUpdate_ ? tr("Put the release in %1").arg(other())
                                       : tr("Copy %1 to %2").arg(booted(), other()),
-                     go, true};
+                     go, true, true, {}, cannotTell ? Act::Main : Act::Auto};
 }
 
 void Window::jobModel(HomeModel &m)
@@ -1081,6 +1092,8 @@ void Window::drawDialog()
                             .arg(booted(), other()))
                  + reason;
     }
+    w.booted = booted();
+    w.other = other();
     w.actions = {{tr("Start the older %1").arg(other()), [this] {
                       closeDialog();
                       boot(true, false);
@@ -1144,7 +1157,8 @@ void Window::command(Run *run, std::function<void(Run *, bool, const QString &)>
     run->start();
 }
 
-void Window::showOutput(const QString &title, const QString &said, QStringList lines, bool failed, const QString &after)
+void Window::showOutput(const QString &title, const QString &said, QStringList lines, bool failed, const QString &after,
+                        bool stopped)
 {
     QString words = said;
     if (failed && namesCommand(said)) {
@@ -1157,7 +1171,7 @@ void Window::showOutput(const QString &title, const QString &said, QStringList l
     if (!after.isEmpty())
         words += QStringLiteral("\n\n") + after;
     boot_->hide();
-    output_->show(title, words, lines, failed);
+    output_->show(title, words, lines, failed, stopped);
     frame_->select("home");
     showPage(output_);
 }
@@ -1394,7 +1408,7 @@ void Window::jobDone(Run *run, bool ok)
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
         // How far it got is not known here: the reload says whether the other root is unfinished.
-        showOutput(title, untouched + QLatin1Char(' ') + tr("Go back to see how %1 is now.").arg(other()), output, true);
+        showOutput(title, untouched + QLatin1Char(' ') + tr("Go back to see how %1 is now.").arg(other()), output, true, {}, true);
         reload();
         return;
     }

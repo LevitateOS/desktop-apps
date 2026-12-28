@@ -16,6 +16,7 @@ struct WarnModel {
     std::function<void()> again;
     bool partial = false;                   // recab looked and could not list everything
     QList<Act> actions;                     // after Cancel; the last one is the suggested one
+    QString booted, other;                  // the warning before a start: which is which
 };
 
 class WarnDialog : public QDialog {
@@ -27,5 +28,6 @@ public:
     QPushButton *button(const QString &label) const;
 
 private:
+    void drawBlood(const WarnModel &model); // fills body_ (blood/pages.cpp)
     QPointer<QWidget> body_;
 };

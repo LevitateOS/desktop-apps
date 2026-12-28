@@ -103,7 +103,7 @@ private:
     void notices(HomeModel &m);
     RowModel row(const Change &change);
     // `said`: recab's words. Its commands are left to Output; `after` follows in the window's own.
-    void showOutput(const QString &title, const QString &said, QStringList lines, bool failed, const QString &after = QString());
+    void showOutput(const QString &title, const QString &said, QStringList lines, bool failed, const QString &after = QString(), bool stopped = false);
     void showPage(QWidget *page);
 
     // ---- doing

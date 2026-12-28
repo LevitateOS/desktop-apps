@@ -27,6 +27,9 @@ struct Act {
     bool def = false;
     bool enabled = true;
     QString tip = {};
+    // In the BloodLoss look: how the button is drawn. Auto: bone for `def`, else a line.
+    enum Tone { Auto, Main, Bone, Line, Quiet };
+    Tone tone = Auto;
 };
 
 // One row of the list of changes.
@@ -71,6 +74,10 @@ struct HomeModel {
     int percent = -1;
     QStringList copyNotes;
     QList<Act> actions;
+    // The one in use started, but not everything in it did.
+    bool held = false;
+    // The question before a copy: which of two stays, or whether to overwrite.
+    bool choosing = false;
 };
 
 class HomePage : public Page {
@@ -91,8 +98,12 @@ public:
 
 private:
     void rows(QVBoxLayout *list, const HomeModel &model);
+    // The BloodLoss look (blood/home.cpp).
+    void drawBlood(QVBoxLayout *column, const HomeModel &model);
+    void bloodProblem(QVBoxLayout *column, const QString &problem, const QString &details, bool asAdministrator,
+                      const std::function<void()> &again);
     Bands *bands_ = nullptr;
-    CopyBar *bar_ = nullptr;
+    QProgressBar *bar_ = nullptr;
     QLabel *step_ = nullptr, *amount_ = nullptr, *notes_ = nullptr;
     QPointer<QScrollArea> scroll_;
 };
@@ -123,6 +134,7 @@ public:
     QPushButton *button(const QString &label, int nth = 0) const;
 
 private:
+    void drawBlood(QVBoxLayout *column, const SettingsModel &model); // blood/pages.cpp
     QPointer<QScrollArea> scroll_;
 };
 
@@ -144,6 +156,7 @@ signals:
     void back();
 
 private:
+    void drawBlood(QVBoxLayout *column, const QString &other, const QString &doneVersion, const QString &doneNote, bool busy);
     ReleaseCheck *check_;
     ReleaseCard *card_ = nullptr;
 };
@@ -153,8 +166,9 @@ class OutputPage : public Page {
     Q_OBJECT
 public:
     explicit OutputPage(QWidget *parent = nullptr);
-    // `failed`: the title and reason are said as what went wrong.
-    void show(const QString &title, const QString &words, const QStringList &output, bool failed);
+    // `failed`: the title and reason are said as what went wrong. `stopped`: the person
+    // stopped it, which the BloodLoss look does not draw as a failure.
+    void show(const QString &title, const QString &words, const QStringList &output, bool failed, bool stopped = false);
     // One more button before "Back" (a choice recab's answer opens).
     QPushButton *offer(const QString &words);
     // What "Copy for agent" copies: the reason, then the whole output.
@@ -166,7 +180,9 @@ signals:
     void back();
 
 private:
+    void drawBlood(QVBoxLayout *column, const QString &title, const QString &words, bool failed);
     QHBoxLayout *buttons_ = nullptr;
+    QWidget *offers_ = nullptr; // where the BloodLoss look puts the offered choices
     QString words_, output_;
 };
 

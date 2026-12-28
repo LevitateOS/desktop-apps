@@ -1,5 +1,6 @@
 #include "widgets.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QApplication>
@@ -325,6 +326,10 @@ bool BootScreen::eventFilter(QObject *watched, QEvent *event)
 
 void BootScreen::paintEvent(QPaintEvent *)
 {
+    if (bloodLook()) {
+        paintBlood();
+        return;
+    }
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillRect(rect(), palette().color(QPalette::AlternateBase));

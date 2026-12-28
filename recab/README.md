@@ -206,6 +206,7 @@ folders are named in the environment.
 | `src/dialog.*` | the warning |
 | `src/window.*` | what is shown when, and what each button does |
 | `src/shots.*` | the pictures (the Firewall page's are `../kit/firewallstory.*`) |
+| `src/blood/*` | the same pages in the BloodLoss look (`../kit/README.md`), compiled with `-DLEVITATE_BLOODLOSS=ON` |
 | `fixtures/` | the stand-ins |
 | `data/` | the menu entry and the polkit actions |
 

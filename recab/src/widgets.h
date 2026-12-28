@@ -50,6 +50,7 @@ private:
 
 // The copy's bar: filled as far as recab says, moving while it says nothing.
 class CopyBar : public QProgressBar {
+    Q_OBJECT
 public:
     explicit CopyBar(QWidget *parent = nullptr);
     void setPercent(int percent); // below 0: not known
@@ -102,6 +103,7 @@ public:
     QString words() const;
 
 protected:
+    void paintBlood(); // blood/pages.cpp
     void paintEvent(QPaintEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 

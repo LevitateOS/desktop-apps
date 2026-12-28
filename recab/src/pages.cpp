@@ -1,5 +1,6 @@
 #include "pages.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QApplication>
@@ -186,8 +187,12 @@ QString wordsIn(const QWidget *widget)
             continue;
         if (auto *label = qobject_cast<QLabel *>(child))
             all << label->text();
-        else if (auto *button = qobject_cast<QAbstractButton *>(child))
+        else if (auto *button = qobject_cast<QAbstractButton *>(child)) {
             all << button->text();
+            // A choice of the BloodLoss look draws what it says about itself.
+            if (bloodLook())
+                all << button->accessibleDescription();
+        }
         else if (auto *bands = dynamic_cast<Bands *>(child))
             all << bands->words();
     }
@@ -216,6 +221,13 @@ void HomePage::show(const HomeModel &m)
     bar_ = nullptr;
     step_ = amount_ = notes_ = nullptr;
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, m);
+        if (scroll_)
+            scroll_->verticalScrollBar()->setValue(scrolled);
+        focus.restore(this, defaultButton(this));
+        return;
+    }
     margins(column);
     top(column, m.title, m.body);
 
@@ -427,7 +439,12 @@ void HomePage::progress(int percent, const QString &step, const QStringList &not
     if (!bar_)
         return;
     step_->setText(step);
-    bar_->setPercent(percent);
+    if (auto *copy = qobject_cast<CopyBar *>(bar_)) {
+        copy->setPercent(percent);
+    } else {
+        bar_->setRange(0, percent < 0 ? 0 : 100);
+        bar_->setValue(qMin(percent, 100));
+    }
     amount_->setText(percent < 0 ? QString() : tr("%1%").arg(percent));
     notes_->setText(notes.join(QLatin1Char('\n')));
 }
@@ -442,6 +459,10 @@ void HomePage::showProblem(const QString &problem, const QString &details, bool 
     bands_ = nullptr;
     bar_ = nullptr;
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        bloodProblem(column, problem, details, asAdministrator, again);
+        return;
+    }
     margins(column);
     auto *buttons = new QHBoxLayout;
     QPushButton *main;
@@ -547,6 +568,12 @@ void SettingsPage::show(const SettingsModel &m)
     const Focus focus(this);
     const int scrolled = scroll_ ? scroll_->verticalScrollBar()->value() : 0;
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, m);
+        scroll_->verticalScrollBar()->setValue(scrolled);
+        focus.restore(this, defaultButton(this));
+        return;
+    }
     margins(column);
     top(column, tr("A and B use the same settings"),
         tr("Starting the other one does not undo a setting, and does not bring back a deleted document."));
@@ -602,6 +629,11 @@ void UpdatesPage::show(const QString &other, const QString &doneVersion, const Q
 {
     const Focus focus(this);
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, other, doneVersion, doneNote, busy);
+        focus.restore(this, card_->actionButton() ? card_->actionButton() : card_->checkButton());
+        return;
+    }
     margins(column);
     top(column, tr("Updates"),
         tr("A new release of the whole system goes into %1. The root you are using is not changed.").arg(other));
@@ -642,11 +674,16 @@ OutputPage::OutputPage(QWidget *parent)
     connect(escape, &QShortcut::activated, this, &OutputPage::back);
 }
 
-void OutputPage::show(const QString &title, const QString &words, const QStringList &output, bool failed)
+void OutputPage::show(const QString &title, const QString &words, const QStringList &output, bool failed, bool stopped)
 {
     words_ = words;
     output_ = output.join(QLatin1Char('\n'));
     QVBoxLayout *column = fresh();
+    offers_ = nullptr;
+    if (bloodLook()) {
+        drawBlood(column, title, words, failed && !stopped);
+        return;
+    }
     margins(column);
     Panel *verdict;
     if (failed) {
@@ -696,6 +733,11 @@ void OutputPage::show(const QString &title, const QString &words, const QStringL
 QPushButton *OutputPage::offer(const QString &words)
 {
     auto *button = push({words, nullptr});
+    if (offers_) {
+        button->setParent(offers_);
+        button->show();
+        return button;
+    }
     buttons_->insertWidget(buttons_->count() - 1, button);
     return button;
 }

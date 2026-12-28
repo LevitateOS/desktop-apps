@@ -1,5 +1,6 @@
 #include "dialog.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QHBoxLayout>
@@ -28,6 +29,10 @@ void WarnDialog::show(const WarnModel &m)
     }
     body_ = new QWidget(this);
     layout()->addWidget(body_);
+    if (bloodLook()) {
+        drawBlood(m);
+        return;
+    }
     auto *column = new QVBoxLayout(body_);
     column->setContentsMargins(22, 20, 22, 18);
     column->setSpacing(16);

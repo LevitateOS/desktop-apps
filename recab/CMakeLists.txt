@@ -55,7 +55,7 @@ target_link_libraries(recab-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
 # The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
 include(../kit/blood/blood.cmake)
-levitate_blood(recab-gui)
+levitate_blood(recab-gui src/blood/shared.cpp src/blood/home.cpp src/blood/pages.cpp)
 
 include(GNUInstallDirs)
 install(TARGETS recab-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
