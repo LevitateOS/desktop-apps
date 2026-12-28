@@ -22,23 +22,33 @@ updates are marks on Installed. The window opens at 1100 x 700 the
 first time, then at the size it had.
 
 - **Browse**: the search and the boxes for the source and the kind of software,
-  then the recipes. A recipe's page has what it is, its version and source,
-  where it is installed, what can be done to it, what it may use and what comes
-  with it, the licence, and the recipe itself.
-- **Installed**: what is installed, grouped by place (below), with Open, Update,
-  Remove and the rest on each row, and the size of each program and of what it
-  holds beside its files. Two marks sit in their own columns and are never
-  mixed: "Update" (the recipe as last fetched names another version, or is another
-  file, so `recipe update` would change something; known without the network, and
-  what the rail's badge counts) and "Newer upstream" (upstream has a version newer
-  than the recipe names). The second is known only after the person presses
-  "Check for updates", which asks upstream (`recipe updates --upstream`); it is a
-  read, not a run: no run page, nothing is installed. This page asks about
-  software "For me" only, and says how many programs were answered for and how
-  many could not be asked. There is nothing to
+  then the recipes. A row's button is Update, Install, or Open (installed for me
+  and has a menu entry); otherwise words say where it is. A search that matches
+  nothing shows a request for one's own agent to write the recipe, with "Copy for
+  agent"; if it matches only outside the chosen source or kind, it offers to
+  clear the filters instead. A recipe's page has what it is, what can be done to
+  it, then what it may use as one row of values (every network endpoint and its
+  port named under it), then its state, where it is, what comes with it, the
+  licence and the recipe itself.
+- **Installed**: one page that scrolls once. The heading counts the updates. A
+  card at the top has "Update all", what it leaves out, and one row per update
+  ("Update", or a button to the program's page when the newer recipe asks for
+  more or cannot run here). Under it one list, grouped by place (below), with each
+  program's version, size (and what it holds beside its files) and date; choosing
+  a row shows Open, Remove, Update and the rest below the list. Two marks follow
+  the name and are never mixed: "Update" (the recipe as last fetched names another
+  version, or is another file, so `recipe update` would change something; known
+  without the network, and what the rail's badge counts) and "Newer upstream"
+  (upstream has a version newer than the recipe names). The second is known only
+  after the person presses "Check for updates", which asks upstream
+  (`recipe updates --upstream`); it is a read, not a run: no run page, nothing is
+  installed. This page asks about software "For me" only, and says how many
+  programs were answered for and how many could not be asked. There is nothing to
   press for a newer upstream, because the recipe has to be updated first. Update
-  starts at once, from the row or from the program's page (see "Install and Update start at once"). The system's base is one row of its own,
-  and the libraries of system groups are shared parts (see "Where software goes").
+  starts at once, from the card, the panel under the list or the program's page
+  (see "Install and Update start at once"). The system's base is one row of its
+  own, and the libraries of system groups are shared parts (see "Where software
+  goes").
 - **Sources**: where recipes come from, and how to use recipes of one's own.
 - **Storage**: one total, what Recipe holds, and each of its seven kinds with its
   programs and a way to remove it (see "Storage").
@@ -50,7 +60,7 @@ The status line says where the recipes are from and when they were read.
 ## Where software goes
 
 There are two places, and the window says which in words on the program's page,
-beside the Install button, on every row of Installed and on a recipe's page.
+beside the Install button, in the groups of Installed and on a recipe's page.
 
 | Place | What it means | What the window runs |
 |---|---|---|
@@ -154,9 +164,9 @@ updated: one run for everyone, then one for the person, shown on one run page
 (`recipe update NAME…`) that names each
 program and what happened to it when the last run ends: updated, already up to date,
 failed (with the reason the command's `outcomes` give), stopped, or not started (and why). It leaves out, by name,
-the programs whose newer recipe adds or raises what it may use — the line beside
-the button says which, and each is updated from its page — and it includes the
-programs whose changes Recipe does not know, also named beside the button. The
+the programs whose newer recipe adds or raises what it may use — a line in the card
+says which, and each is updated from its page — and it includes the
+programs whose changes Recipe does not know, also named there. The
 run for everyone comes first, and the person's run starts once that one has begun
 (sent its first event): if its password is turned down, or the person asked to stop it (even when
 it ended before it could), the person's programs

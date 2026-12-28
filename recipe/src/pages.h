@@ -49,8 +49,14 @@ signals:
     // update acts where the software is.
     void install(const QString &name, Place place);
     void update(const QString &name, Place place);
+    // Software installed for me that this window can open.
+    void open(const QString &name, Place place);
+    // From a search that matches only outside the chosen source or kind.
+    void clearFilters();
     void retry();
 private:
+    // In the list's place when a search matches nothing in it.
+    QWidget *noMatch(const Catalog &catalog, const QString &search, bool filtered);
     QWidget *top_;
     QLabel *title_, *subtitle_;
     QLineEdit *search_;
@@ -235,9 +241,10 @@ private:
     QLabel *stopNote_ = nullptr;
 };
 
-// Installed: what is installed, grouped by place (below), with Open, Update,
-// Remove and the rest on each row, and the size of each program and of what it
-// holds beside its files. Two marks sit in their own columns and are never
+// Installed: one page that scrolls once. What can be updated now is a card at the
+// top; under it one list, grouped by place (below), with the size of each program
+// and of what it holds beside its files. Choosing a row shows Open, Update,
+// Remove and the rest below the list. Two marks stand in the row and are never
 // mixed: "Update" (the recipe as last fetched names another version, or is another
 // file, so `recipe update` would change something; known without the network, and
 // what the rail's badge counts) and "Newer upstream" (upstream has a version newer

@@ -299,6 +299,40 @@ void frameShots(Window &window, const Save &save, const Expect &expect)
     save(window, "f1b-browse-search");
     searchFor(window, "zzzz-nothing");
     expect(QStringLiteral("a search that matches nothing lists nothing"), window.browsePage()->listed().isEmpty());
+    {
+        const QString words = wordsOn(window);
+        QApplication::clipboard()->clear();
+        const qsizetype asked = changesAsked().size();
+        clickButton(window.browsePage(), "Copy for agent");
+        const QString copied = QApplication::clipboard()->text();
+        expect(QStringLiteral("nothing found: the request for one's own agent is shown, and copied as shown"),
+               words.contains("No recipe matches \u201czzzz-nothing\u201d") && copied.startsWith("The issue:\n")
+                   && copied.contains("The facts:\n- Searched for: zzzz-nothing") && copied.contains("Sources read: ")
+                   && copied.contains("recipe info FILE") && words.contains(copied.trimmed()) && changesAsked().size() == asked);
+        save(window, "f1d-browse-no-match");
+        clickButton(window.browsePage(), "Clear the search");
+        waitFor([&] { return window.browsePage()->listed().size() == all; });
+        expect(QStringLiteral("Clear the search lists all again"),
+               window.browsePage()->searchBox()->text().isEmpty() && window.browsePage()->listed().size() == all);
+    }
+    // A search that matches only outside the chosen kind offers to clear the filters, not to write a recipe.
+    for (const QString &kind : window.catalog().categories()) {
+        const Recipe *htop = window.catalog().recipe("htop");
+        if (!htop || htop->category == kind)
+            continue;
+        searchFor(window, "Interactive process");
+        window.showBrowse(kind);
+        settle(100);
+        expect(QStringLiteral("outside the kind: it says so and offers no request"),
+               window.browsePage()->listed().isEmpty() && wordsOn(window).contains("It matches outside the chosen source or kind.")
+                   && !buttonTexts(*window.browsePage()).contains("Copy for agent"));
+        save(window, "f1e-browse-filtered");
+        clickButton(window.browsePage(), "Clear the filters");
+        settle(100);
+        expect(QStringLiteral("Clear the filters lists what the search matches"), window.browsePage()->listed().contains("htop")
+                   && window.browsePage()->categoryBox()->currentData().toString().isEmpty());
+        break;
+    }
     searchFor(window, QString());
     expect(QStringLiteral("clearing the search lists all again"), window.browsePage()->listed().size() == all);
 
@@ -679,6 +713,22 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         settle(100);
         expect(QStringLiteral("Browse says software only the other root holds is in root B"), wordsOn(window).contains("In root B"));
         save(window, "p7-browse-both-roots");
+        {
+            QPushButton *open = nullptr;
+            for (QPushButton *button : window.browsePage()->findChildren<QPushButton *>())
+                if (button->isVisible() && button->accessibleName() == "Open Krita")
+                    open = button;
+            expect(QStringLiteral("Browse offers Open for what is installed for me and has a menu entry"), open != nullptr);
+            if (open) {
+                window.frame()->flash(QString());
+                const QString before_ = window.frame()->statusText();
+                open->click();
+                settle(200);
+                // The status line says what became of it, as after Open on the program's page.
+                expect(QStringLiteral("Browse's Open is the same Open, and says what became of it (%1)").arg(window.frame()->statusText()),
+                       window.frame()->statusText() != before_ && window.frame()->statusText().contains("Krita"));
+            }
+        }
 
         // Remove for me, and from the system.
         window.removeNow("krita", Place::Me);
@@ -1955,7 +2005,9 @@ void stepShots(const QString &folder, const Save &save, const Expect &expect)
     words = wordsOn(window);
     expect(QStringLiteral("Installed marks programs whose recipe names another version, and the rail's badge counts them (%1)").arg(window.catalog().updates.size()),
            window.catalog().update("element") && window.catalog().update("gimp") && window.frame()->badge("installed") == window.catalog().updates.size()
-               && words.contains("Update to 1.12.4") && words.contains("can be updated now"));
+               && words.contains("Update to 1.12.4") && words.contains("Can be updated now")
+               && words.contains(counted(int(window.catalog().updates.size()), "%1 update", "%1 updates"))
+               && words.contains(QStringLiteral("Element 1.12.3 \u2192 1.12.4")));
     expect(QStringLiteral("nothing is said about upstream until it is asked, and asking is a button"),
            !window.catalog().upstreamChecked && !words.contains("upstream has") && pressable(*window.installedPage(), "Check for updates")
                && !timesAsked({"updates", "--upstream"}));
@@ -2413,7 +2465,9 @@ int takeShots(Window &window, const QString &folder)
              page.contains("To build it") && page.contains("ncurses"));
         hold("it lists what the recipe may use",
              page.contains("github.com (port 443), release-assets.githubusercontent.com (port 443)")
-                 && page.contains("Memory") && page.contains("Time")
+                 && page.contains("memory") && page.contains("up to 40 minutes")
+                 && page.contains("Network: github.com (port 443)") && page.contains("network, and 1 more")
+                 && page.contains("Your files: none while it is built.")
                  && page.contains("What the recipe declares it needs while it runs."));
         hold("no running system to mention: this is not a locked computer", !page.contains("The running root is not touched."));
         ok &= save(window, "2b-before-install");

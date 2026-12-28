@@ -4,7 +4,9 @@
 #include "parts.h"
 #include "words.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
@@ -21,8 +23,12 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
+#include <QStyledItemDelegate>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -272,6 +278,109 @@ void addUpstreamMark(QVBoxLayout *into, const Catalog &catalog, const QString &n
     into->addLayout(row);
 }
 
+// Values side by side, each large with its word under it; they wrap into more rows when
+// the page is too narrow for one.
+class ValueRow : public QWidget {
+public:
+    ValueRow()
+        : grid_(new QGridLayout(this))
+    {
+        grid_->setContentsMargins(0, 0, 0, 0);
+        grid_->setHorizontalSpacing(24);
+        grid_->setVerticalSpacing(10);
+    }
+    void add(const QString &value, const QString &word, const QString &tip = QString())
+    {
+        auto *cell = new QWidget;
+        auto *column = new QVBoxLayout(cell);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(1);
+        QLabel *large = ::text(value);
+        QFont font = large->font();
+        font.setPointSizeF(font.pointSizeF() * 1.3);
+        large->setFont(font);
+        column->addWidget(large);
+        column->addWidget(dim(::text(word)));
+        if (!tip.isEmpty())
+            cell->setToolTip(richPlain(tip));
+        cells_ << cell;
+        arrange(int(cells_.size()));
+    }
+    QSize minimumSizeHint() const override { return {cellWidth(), QWidget::minimumSizeHint().height()}; }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        const int gap = grid_->horizontalSpacing();
+        arrange(qBound(1, (width() + gap) / qMax(1, cellWidth() + gap), int(cells_.size())));
+    }
+
+private:
+    int cellWidth() const
+    {
+        int widest = 0;
+        for (const QWidget *cell : cells_)
+            widest = qMax(widest, cell->sizeHint().width());
+        return widest;
+    }
+    void arrange(int columns)
+    {
+        if (columns == columns_ && grid_->count() == cells_.size())
+            return;
+        while (QLayoutItem *item = grid_->takeAt(0))
+            delete item;
+        for (int column = 0; column <= qMax(columns, columns_); ++column)
+            grid_->setColumnStretch(column, column < columns ? 1 : 0);
+        columns_ = columns;
+        for (int i = 0; i < cells_.size(); ++i)
+            grid_->addWidget(cells_[i], i / columns, i % columns, Qt::AlignTop);
+    }
+    QGridLayout *grid_;
+    QList<QWidget *> cells_;
+    int columns_ = 0;
+};
+
+// The marks of an installed row ("Update to 2.0", "upstream has 2.1") follow its name in the
+// warn colour. The item's own text holds both, so it is read as one.
+class MarkedName : public QStyledItemDelegate {
+public:
+    enum { Name = Qt::UserRole + 2, Marks };
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const QString marks = index.data(Marks).toString();
+        if (marks.isEmpty()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem item = option;
+        initStyleOption(&item, index);
+        item.text.clear();
+        QStyle *style = item.widget ? item.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &item, item.widget) + 1;
+        const QRect room = style->subElementRect(QStyle::SE_ItemViewItemText, &item, item.widget).adjusted(margin, 0, -margin, 0);
+        const QFontMetrics metrics(item.font);
+        const int gap = metrics.horizontalAdvance(QLatin1Char(' ')) * 2;
+        const QString name = metrics.elidedText(index.data(Name).toString(), Qt::ElideRight,
+                                                qMax(room.width() / 2, room.width() - gap - metrics.horizontalAdvance(marks)));
+        const int used = metrics.horizontalAdvance(name) + gap;
+        const bool chosen = item.state & QStyle::State_Selected;
+        const bool rtl = item.direction == Qt::RightToLeft;
+        const int side = int(Qt::AlignVCenter) | int(rtl ? Qt::AlignRight : Qt::AlignLeft) | int(Qt::AlignAbsolute);
+        painter->save();
+        painter->setFont(item.font);
+        painter->setPen(item.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text));
+        painter->drawText(room, side, name);
+        if (!chosen)
+            painter->setPen(moodColour(item.palette, Mood::Warn));
+        painter->drawText(rtl ? room.adjusted(0, 0, -used, 0) : room.adjusted(used, 0, 0, 0), side,
+                          metrics.elidedText(marks, Qt::ElideRight, qMax(0, room.width() - used)));
+        painter->restore();
+    }
+};
+
 QTreeWidget *table(const QStringList &columns)
 {
     auto *tree = new QTreeWidget;
@@ -379,6 +488,12 @@ QString cachesFailedWords()
                        "have its icons yet. The next system change tries again.");
 }
 
+bool matches(const Recipe &recipe, const QString &search)
+{
+    return recipe.name.contains(search, Qt::CaseInsensitive) || recipe.title.contains(search, Qt::CaseInsensitive)
+           || recipe.description.contains(search, Qt::CaseInsensitive);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- Browse
@@ -471,9 +586,7 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
             continue;
         if (!origin.isEmpty() && recipe.origin != origin)
             continue;
-        if (!search.isEmpty() && !recipe.name.contains(search, Qt::CaseInsensitive)
-            && !recipe.title.contains(search, Qt::CaseInsensitive)
-            && !recipe.description.contains(search, Qt::CaseInsensitive))
+        if (!search.isEmpty() && !matches(recipe, search))
             continue;
         listed_ << recipe.name;
         if (row)
@@ -526,6 +639,14 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
             const Place first = places.isEmpty() ? Place::Computer : places.first(); // "for me" when it is offered
             connect(button, &QPushButton::clicked, this, [this, name, first] { emit install(name, first); });
             grid->addWidget(button, row, 4, Qt::AlignRight);
+        } else if (const InstalledItem *mine = catalog.installedItem(name, Place::Me);
+                   mine && mine->inStore && !mine->menu.isEmpty()) {
+            // The rule of the program's page and of Installed: only software with a menu entry has
+            // something to open.
+            auto *button = new QPushButton(tr("Open"));
+            button->setAccessibleName(tr("Open %1").arg(recipe.shown()));
+            connect(button, &QPushButton::clicked, this, [this, name] { emit open(name, Place::Me); });
+            grid->addWidget(button, row, 4, Qt::AlignRight);
         } else {
             grid->addWidget(dim(text(onlyOther || held.isEmpty()
                                          ? (catalog.otherRoot.isEmpty() ? tr("In the other root") : tr("In root %1").arg(catalog.otherRoot))
@@ -534,12 +655,89 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
         }
         ++row;
     }
-    if (!row)
-        grid->addWidget(dim(text(search.isEmpty() ? tr("Nothing here.") : tr("No recipe matches “%1”.").arg(search))),
-                        row++, 0, 1, 5, Qt::AlignCenter);
+    if (!row && search.isEmpty())
+        grid->addWidget(dim(text(tr("Nothing here."))), row++, 0, 1, 5, Qt::AlignCenter);
+    else if (!row)
+        grid->addWidget(noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty()), row++, 0, 1, 5);
     grid->setRowStretch(row, 1);
     scroll->setWidget(inner);
     column->addWidget(scroll, 1);
+}
+
+QWidget *BrowsePage::noMatch(const Catalog &catalog, const QString &search, bool filtered)
+{
+    bool elsewhere = false;
+    QStringList libraries;
+    for (const Recipe &recipe : catalog.recipes) {
+        if (!matches(recipe, search))
+            continue;
+        if (recipe.listed())
+            elsewhere = true;
+        else
+            libraries << recipe.name;
+    }
+    auto *outer = new QWidget;
+    auto *centred = new QHBoxLayout(outer);
+    centred->setContentsMargins(0, 36, 0, 16);
+    auto *block = new QWidget;
+    block->setMaximumWidth(560);
+    auto *column = new QVBoxLayout(block);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(10);
+    centred->addStretch(1);
+    centred->addWidget(block, 100, Qt::AlignTop);
+    centred->addStretch(1);
+    auto *clearSearch = new QPushButton(tr("Clear the search"));
+    connect(clearSearch, &QPushButton::clicked, this, [this] {
+        search_->clear();
+        search_->setFocus();
+    });
+    auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(8);
+    QLabel *title = heading(filtered && elsewhere ? tr("No recipe matches “%1” here").arg(search)
+                                                  : tr("No recipe matches “%1”").arg(search));
+    title->setWordWrap(true);
+    column->addWidget(title);
+    if (filtered && elsewhere) {
+        column->addWidget(dim(text(tr("It matches outside the chosen source or kind."), true)));
+        auto *clearBoth = new QPushButton(tr("Clear the filters"));
+        connect(clearBoth, &QPushButton::clicked, this, &BrowsePage::clearFilters);
+        buttons->addWidget(clearBoth);
+    } else {
+        column->addWidget(dim(text(tr("Your own agent can write one. Copy this request and paste it to your agent. The program "
+                                      "shows up here once its recipe is in a folder Recipe reads and the recipes are read again."),
+                                   true)));
+        QStringList read, notRead, facts;
+        for (const Origin &origin : catalog.origins)
+            (origin.problem.isEmpty() ? read : notRead) << origin.shown();
+        facts << tr("Searched for: %1").arg(search);
+        if (!read.isEmpty())
+            facts << tr("Sources read: %1.").arg(read.join(tr(", ")));
+        if (!notRead.isEmpty())
+            facts << tr("Sources with a problem: %1.").arg(notRead.join(tr(", ")));
+        if (catalog.unreadable)
+            facts << counted(catalog.unreadable, tr("%1 recipe could not be read."), tr("%1 recipes could not be read."));
+        if (!libraries.isEmpty())
+            facts << tr("Libraries that match, which Browse does not list: %1.").arg(libraries.join(tr(", ")));
+        const Origin *own = catalog.origin(QStringLiteral("local"));
+        facts << (own && !own->path.isEmpty()
+                      ? tr("Your own recipes are in %1. A new one goes there, one .rhai file for each.").arg(own->path)
+                      : tr("A folder of your own recipes, one .rhai file for each, is read after `recipe source add --path FOLDER`."));
+        facts << tr("A recipe pins one version and its checksum.");
+        facts << tr("`recipe info FILE` reads a recipe file without running it and says what it is missing.");
+        const QString copied = tr("The issue:\n%1\n\nThe facts:\n- %2\n")
+                                   .arg(tr("No recipe matches “%1”. Write one.").arg(search), facts.join(QStringLiteral("\n- ")));
+        auto *panel = new Panel;
+        QLabel *words = text(copied.trimmed(), true);
+        words->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        panel->column()->addWidget(words);
+        column->addWidget(panel);
+        buttons->addWidget(copyForAgentButton([copied] { return copied; }));
+    }
+    buttons->addWidget(clearSearch);
+    buttons->addStretch();
+    column->addLayout(buttons);
+    return outer;
 }
 
 void BrowsePage::showProblem(const QString &problem)
@@ -786,8 +984,50 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                              true);
         body->addWidget(changed.isEmpty() ? dim(words) : tinted(words, Mood::Warn));
     }
+    // What it may use, first: a row of values.
+    auto *uses = new Panel;
+    auto *usesTitle = new QVBoxLayout;
+    usesTitle->setSpacing(0);
+    usesTitle->addWidget(strong(tr("What it may use")));
+    usesTitle->addWidget(dim(text(tr("What the recipe declares it needs while it runs."), true)));
+    uses->column()->addLayout(usesTitle);
+    auto *values = new ValueRow;
+    if (recipe.needs.networkMaxBytes)
+        values->add(tr("up to %1").arg(bytesText(recipe.needs.networkMaxBytes)), tr("download"));
+    if (recipe.needs.timeoutSecs)
+        values->add(counted(recipe.needs.timeoutSecs / 60, tr("up to %1 minute"), tr("up to %1 minutes")), tr("time"));
+    if (recipe.needs.memoryMib)
+        values->add(tr("up to %1").arg(bytesText(recipe.needs.memoryMib * 1048576)), tr("memory"));
+    if (recipe.needs.storageMaxBytes)
+        values->add(tr("up to %1").arg(bytesText(recipe.needs.storageMaxBytes)), tr("disk while it builds"));
+    else
+        values->add(tr("standard limit"), tr("disk"));
+    const QStringList &network = recipe.needs.network;
+    if (network.isEmpty()) {
+        values->add(tr("none"), tr("network"));
+    } else {
+        const QString &first = network.first();
+        const qsizetype colon = first.lastIndexOf(':');
+        values->add(colon < 0 ? first : first.left(colon),
+                    network.size() == 1 ? tr("network") : tr("network, and %1 more").arg(network.size() - 1),
+                    endpointsText(network));
+    }
+    uses->column()->addWidget(values);
+    uses->column()->addWidget(rule());
+    // The row has no room for every host and its port: all of them are named here.
+    if (!network.isEmpty())
+        uses->column()->addWidget(dim(text(tr("Network: %1.").arg(endpointsText(network)), true)));
+    uses->column()->addWidget(dim(text(tr("Your files: none while it is built."), true)));
+    body->addWidget(uses);
+
     if (!recipe.details.isEmpty())
         body->addWidget(text(recipe.details, true));
+
+    // Below: the state of the program here and where it is, and beside them what comes with it.
+    auto *pair = new QHBoxLayout;
+    pair->setSpacing(14);
+    auto *left = new QVBoxLayout;
+    left->setSpacing(14);
 
     // The state of the program here and the two marks, never mixed up.
     const OnDisk disk = onDiskOf(catalog, name, stepPlace);
@@ -867,45 +1107,16 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         } else {
             statePanel->column()->addWidget(dim(text(tr("This recipe does not say where its newest version is, so Recipe cannot look for one."), true)));
         }
-        body->addWidget(statePanel);
+        left->addWidget(statePanel);
     }
 
-    whereItIs(body, catalog, name);
+    whereItIs(left, catalog, name);
+    left->addStretch();
+    pair->addLayout(left, 1);
 
-    // What the recipe may use, and what comes with it.
-    auto *pair = new QHBoxLayout;
-    pair->setSpacing(14);
-
-    auto *uses = new Panel;
-    auto *usesTitle = new QVBoxLayout;
-    usesTitle->setSpacing(0);
-    usesTitle->addWidget(strong(tr("What it may use")));
-    usesTitle->addWidget(dim(text(tr("What the recipe declares it needs while it runs."))));
-    uses->column()->addLayout(usesTitle);
-    auto *form = new QFormLayout;
-    form->setHorizontalSpacing(16);
-    form->setVerticalSpacing(7);
-    // The values wrap: they take the free width, or their last words are cut off.
-    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     auto fact = [](QFormLayout *into, const QString &label, const QString &value) {
         into->addRow(dim(text(label)), text(value, true));
     };
-    fact(form, tr("Network"), recipe.needs.network.isEmpty() ? tr("none")
-                                                              : endpointsText(recipe.needs.network));
-    if (recipe.needs.networkMaxBytes)
-        fact(form, tr("Download"), tr("up to %1").arg(bytesText(recipe.needs.networkMaxBytes)));
-    if (recipe.needs.memoryMib)
-        fact(form, tr("Memory"), tr("up to %1").arg(bytesText(recipe.needs.memoryMib * 1048576)));
-    fact(form, tr("Disk"), recipe.needs.storageMaxBytes
-                               ? tr("up to %1 while it builds").arg(bytesText(recipe.needs.storageMaxBytes))
-                               : tr("the standard limit"));
-    if (recipe.needs.timeoutSecs)
-        fact(form, tr("Time"), counted(recipe.needs.timeoutSecs / 60, tr("up to %1 minute"), tr("up to %1 minutes")));
-    fact(form, tr("Your files"), tr("none while it is built"));
-    uses->column()->addLayout(form);
-    uses->column()->addStretch();
-    pair->addWidget(uses, 1);
-
     auto *comes = new Panel;
     comes->column()->addWidget(strong(tr("What comes with it")));
     auto *with = new QFormLayout;
@@ -2412,10 +2623,23 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     if (!size)
         for (const InstalledItem &item : catalog.installed)
             size += item.sizeBytes;
+    // Everything above the panel of the chosen row is one page that scrolls once.
+    auto *scrolled = new QWidget;
+    auto *page = new QVBoxLayout(scrolled);
+    page->setContentsMargins(0, 0, 2, 0);
+    page->setSpacing(14);
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(scrolled);
+    column->addWidget(scroll, 1);
+
     auto *headerRow = new QHBoxLayout;
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
-    top->addWidget(heading(tr("Installed")));
+    top->addWidget(heading(catalog.updates.isEmpty()
+                               ? tr("Installed")
+                               : counted(int(catalog.updates.size()), tr("%1 update"), tr("%1 updates"))));
     QString summary;
     if (catalog.softwareCount() == 0 && !catalog.installed.isEmpty()) {
         summary = tr("Only the base system is installed. Software comes from recipes.");
@@ -2440,9 +2664,9 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     top->addWidget(dim(text(summary, true)));
     if (!catalog.computerProblem.isEmpty())
         top->addWidget(dim(text(tr("This computer's own software could not be read: %1").arg(catalog.computerProblem), true)));
-    if (!catalog.updates.isEmpty())
-        top->addWidget(dim(text(tr("%1 can be updated now: the recipes name a newer version.")
-                                    .arg(counted(int(catalog.updates.size()), tr("%1 program"), tr("%1 programs"))), true)));
+    if (!catalog.systemUpdatesProblem.isEmpty())
+        top->addWidget(dim(text(tr("What can be updated for everyone could not be read: %1. No mark for the system's software is shown, and Update all leaves it out.")
+                                    .arg(catalog.systemUpdatesProblem), true)));
     if (catalog.upstreamChecked) {
         int newer = 0;
         for (const UpstreamItem &each : catalog.upstream)
@@ -2480,39 +2704,88 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     }
     auto *side = new QVBoxLayout;
     side->setSpacing(4);
-    if (!forEveryone.isEmpty() || !forMe.isEmpty()) {
-        // Not the window's default button: Enter must not start a change on a page of rows.
-        auto *all = new QPushButton(tr("Update all"));
-        all->setToolTip(tr("Updates every program whose recipe names a newer version: one run for everyone, then one for you. Nothing else is changed."));
-        connect(all, &QPushButton::clicked, this, [this, forEveryone, forMe] { emit updateAll(forEveryone, forMe); });
-        side->addWidget(all, 0, Qt::AlignRight);
-    }
-    auto note = [side](const QString &words) {
-        QLabel *label = dim(text(words, true));
-        label->setMaximumWidth(320);
-        side->addWidget(label, 0, Qt::AlignRight);
-    };
-    if (!leftOut.isEmpty())
-        note(tr("Left out of Update all: %1. The newer recipe asks for more than the installed one; open each and press Update there.")
-                 .arg(namesList(leftOut)));
-    if (!cannotRun.isEmpty())
-        note(tr("Left out of Update all: %1. This system cannot run the newer recipe; each program's page says why.")
-                 .arg(namesList(cannotRun)));
-    if (!unknown.isEmpty())
-        note(tr("Recipe does not know what changed for %1; Update all includes it.").arg(namesList(unknown)));
-    if (!catalog.systemUpdatesProblem.isEmpty())
-        note(tr("What can be updated for everyone could not be read: %1. No mark for the system's software is shown, and Update all leaves it out.")
-                 .arg(catalog.systemUpdatesProblem));
     auto *check = new QPushButton(tr("Check for updates"));
     check->setToolTip(tr("Asks upstream, over the network, for each program's newest version. Nothing is installed."));
     connect(check, &QPushButton::clicked, this, &InstalledPage::checkUpstream);
     side->addWidget(check, 0, Qt::AlignRight);
     if (catalog.twoPlaces)
-        note(tr("Asks about software \u201cFor me\u201d only."));
+        side->addWidget(dim(text(tr("Asks about software \u201cFor me\u201d only."))), 0, Qt::AlignRight);
+    side->addStretch();
     headerRow->addLayout(side);
-    column->addLayout(headerRow);
+    page->addLayout(headerRow);
+
+    // What can be updated now: Update all with what it leaves out, and one row for each.
+    if (!catalog.updates.isEmpty()) {
+        auto *card = new Card(Card::Ready);
+        auto *cardHead = new QHBoxLayout;
+        cardHead->setSpacing(12);
+        cardHead->addWidget(strong(tr("Can be updated now")));
+        cardHead->addStretch();
+        if (!forEveryone.isEmpty() || !forMe.isEmpty()) {
+            // Not the window's default button: Enter must not start a change on a page of rows.
+            auto *all = new QPushButton(tr("Update all"));
+            all->setToolTip(tr("Updates every program whose recipe names a newer version: one run for everyone, then one for you. Nothing else is changed."));
+            connect(all, &QPushButton::clicked, this, [this, forEveryone, forMe] { emit updateAll(forEveryone, forMe); });
+            cardHead->addWidget(all);
+        }
+        card->column()->addLayout(cardHead);
+        auto note = [card](const QString &words) { card->column()->addWidget(dim(text(words, true))); };
+        if (!leftOut.isEmpty())
+            note(tr("Left out of Update all: %1. The newer recipe asks for more than the installed one; open each and press Update there.")
+                     .arg(namesList(leftOut)));
+        if (!cannotRun.isEmpty())
+            note(tr("Left out of Update all: %1. This system cannot run the newer recipe; each program's page says why.")
+                     .arg(namesList(cannotRun)));
+        if (!unknown.isEmpty())
+            note(tr("Recipe does not know what changed for %1; Update all includes it.").arg(namesList(unknown)));
+        for (const UpdateItem &update : catalog.updates) {
+            const Recipe *recipe = catalog.recipe(update.name);
+            const QString shown = recipe ? recipe->shown() : update.name;
+            const QString name = update.name;
+            const Place place = update.place;
+            card->column()->addWidget(rule());
+            auto *line = new QHBoxLayout;
+            line->setSpacing(14);
+            line->addWidget(new Tile(shown, QString(), 36), 0, Qt::AlignTop);
+            auto *words = new QVBoxLayout;
+            words->setSpacing(1);
+            QLabel *what = strong(update.sameVersion ? tr("%1 %2 \u00b7 the recipe has changed").arg(shown, update.from)
+                                                     : tr("%1 %2 \u2192 %3").arg(shown, update.from, update.to));
+            what->setWordWrap(true);
+            words->addWidget(what);
+            if (catalog.twoPlaces) {
+                const QString into = catalog.otherRoot.isEmpty() ? tr("the other root") : tr("root %1").arg(catalog.otherRoot);
+                words->addWidget(dim(text(place == Place::Me ? tr("For me.")
+                                          : catalog.ab       ? tr("For everyone, into %1.").arg(into)
+                                                             : tr("For everyone."),
+                                          true)));
+            }
+            const bool cannot = !catalog.unavailable(name).isEmpty();
+            const bool more = update.changesKnown && update.asksMore();
+            if (cannot)
+                words->addWidget(tinted(text(tr("This system cannot run the newer recipe."), true), Mood::Warn));
+            else if (more)
+                words->addWidget(tinted(text(tr("It asks for more than the installed one."), true), Mood::Warn));
+            else
+                words->addWidget(dim(text(update.changesKnown ? tr("It asks for nothing more than the installed one.")
+                                                              : tr("Recipe does not know what changed."),
+                                          true)));
+            line->addLayout(words, 1);
+            auto *button = new QPushButton(cannot ? tr("See why\u2026") : more ? tr("See what it asks\u2026") : tr("Update"));
+            button->setAccessibleName(cannot ? tr("See why %1 cannot be updated").arg(shown)
+                                      : more ? tr("See what the update of %1 asks").arg(shown)
+                                             : tr("Update %1").arg(shown));
+            if (cannot || more)
+                connect(button, &QPushButton::clicked, this, [this, name] { emit openPage(name); });
+            else
+                connect(button, &QPushButton::clicked, this, [this, name, place] { emit this->update(name, place); });
+            line->addWidget(button, 0, Qt::AlignVCenter);
+            card->column()->addLayout(line);
+        }
+        page->addWidget(card);
+    }
     if (catalog.installed.isEmpty()) {
-        column->addStretch();
+        page->addStretch();
         return;
     }
 
@@ -2522,13 +2795,15 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         anySize = anySize || item.sizeBytes;
     }
     auto shared = std::make_shared<Catalog>(catalog);
-    auto trees = std::make_shared<QList<QTreeWidget *>>();
 
-    // The groups: where the software is. Each says what its place means.
-    auto *scrolled = new QWidget;
-    auto *groups = new QVBoxLayout(scrolled);
-    groups->setContentsMargins(0, 0, 2, 0);
-    groups->setSpacing(8);
+    // One list for all places. The groups are rows of their own that cannot be chosen; each says
+    // what its place means.
+    QTreeWidget *tree = table({tr("Name"), tr("Version"), tr("Size"), tr("Installed")});
+    tree->setAccessibleName(tr("Installed software"));
+    tree->setUniformRowHeights(false);
+    tree->setItemDelegateForColumn(0, new MarkedName(tree));
+    tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tree->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     QTreeWidgetItem *chosenLine = nullptr, *firstLine = nullptr;
     for (Place place : {Place::Me, Place::Computer, Place::Other}) {
         QList<const InstalledItem *> here;
@@ -2551,9 +2826,18 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             title += tr(" · %1").arg(counted(programs, tr("%1 program"), tr("%1 programs")));
             if (catalog.stores[int(place)].has && place != Place::Other)
                 title += tr(", %1").arg(bytesText(catalog.stores[int(place)].installedBytes()));
-            groups->addWidget(strong(title));
+            auto *group = new QTreeWidgetItem(tree, {title});
+            group->setFlags(Qt::NoItemFlags);
+            group->setFirstColumnSpanned(true);
+            QFont bold = tree->font();
+            bold.setBold(true);
+            group->setFont(0, bold);
+            // Disabled so the keyboard passes over it, and still read as a heading.
+            group->setForeground(0, tree->palette().brush(QPalette::Active, QPalette::Text));
+            group->setBackground(0, tree->palette().brush(QPalette::Active, QPalette::AlternateBase));
+            group->setToolTip(0, richPlain(title));
+            group->setSizeHint(0, QSize(0, 32));
         }
-        QTreeWidget *tree = table({tr("Name"), tr("Version"), tr("Update"), tr("Newer upstream"), tr("Installed"), tr("Size")});
         for (const InstalledItem *item : here) {
             const Recipe *recipe = catalog.recipe(item->name);
             const UpdateItem *update = catalog.update(item->name, item->place);
@@ -2572,30 +2856,35 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             QString sizeCell = item->sizeBytes ? bytesText(item->sizeBytes) : QString();
             if (item->onDisk.total() > 0)
                 sizeCell += tr(" + %1").arg(bytesText(item->onDisk.total()));
-            auto *line = new QTreeWidgetItem(tree, {shownName, item->base || item->partOfSystem ? QString() : item->version, updateCell(update),
-                                                    item->base ? QString() : upstreamCell(catalog, item->name),
-                                                    QLocale().toString(item->installedOn, "d MMM yyyy"), sizeCell});
+            QStringList marks{updateCell(update), item->base ? QString() : upstreamCell(catalog, item->name)};
+            marks.removeAll(QString());
+            const QString marked = marks.join(tr(" \u00b7 "));
+            auto *line = new QTreeWidgetItem(tree, {marked.isEmpty() ? shownName : tr("%1 \u00b7 %2").arg(shownName, marked),
+                                                    item->base || item->partOfSystem ? QString() : item->version, sizeCell,
+                                                    QLocale().toString(item->installedOn, "d MMM yyyy")});
             line->setData(0, Qt::UserRole, item->name);
             line->setData(1, Qt::UserRole, int(item->place));
+            line->setData(0, MarkedName::Name, shownName);
+            line->setData(0, MarkedName::Marks, marked);
+            line->setToolTip(0, richPlain(line->text(0)));
             line->setSizeHint(0, QSize(0, 32));
             if (!firstLine)
                 firstLine = line;
             if (item->name == selectedName && (selectedPlace < 0 || int(item->place) == selectedPlace) && !chosenLine)
                 chosenLine = line;
         }
-        // A receipt written before Recipe recorded it has no date; recab's list has none of these.
-        tree->setColumnHidden(4, !anyDate);
-        tree->setColumnHidden(5, !anySize);
-        tree->setMaximumHeight(tree->header()->sizeHint().height() + 6 + tree->sizeHintForRow(0) * int(here.size()));
-        groups->addWidget(tree);
-        trees->append(tree);
     }
-    groups->addStretch();
-    auto *scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidget(scrolled);
-    column->addWidget(scroll, 1);
+    // A receipt written before Recipe recorded it has no date; recab's list has none of these.
+    tree->setColumnHidden(2, !anySize);
+    tree->setColumnHidden(3, !anyDate);
+    // As tall as its rows: the page scrolls, not the list.
+    tree->ensurePolished();
+    int height = tree->header()->sizeHint().height() + 2 * tree->frameWidth();
+    for (int row = 0; row < tree->topLevelItemCount(); ++row)
+        height += tree->sizeHintForRow(row);
+    tree->setFixedHeight(height);
+    page->addWidget(tree);
+    page->addStretch();
 
     auto *chosen = new Panel;
     auto *row = new QHBoxLayout;
@@ -2695,21 +2984,25 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         }
         emit selected(name, place);
     };
-    // One row is current in all the groups together.
-    for (QTreeWidget *tree : *trees)
-        connect(tree, &QTreeWidget::currentItemChanged, this, [tree, trees, fill](QTreeWidgetItem *line) {
-            if (!line)
-                return;
-            for (QTreeWidget *other : *trees)
-                if (other != tree) {
-                    const QSignalBlocker quiet(other);
-                    other->setCurrentItem(nullptr);
-                }
-            fill(line);
-        });
+    // The page follows the row the keyboard is on.
+    auto follow = [scroll, scrolled, tree](QTreeWidgetItem *line) {
+        const QRect at = tree->visualItemRect(line);
+        const QPoint middle = tree->viewport()->mapTo(scrolled, at.center());
+        scroll->ensureVisible(0, middle.y(), 0, at.height());
+    };
+    connect(tree, &QTreeWidget::currentItemChanged, this, [fill, follow](QTreeWidgetItem *line) {
+        if (!line || !line->data(0, Qt::UserRole).isValid())
+            return;
+        fill(line);
+        follow(line);
+    });
     QTreeWidgetItem *start = chosenLine ? chosenLine : firstLine;
-    if (start)
-        start->treeWidget()->setCurrentItem(start);
+    if (start) {
+        tree->setCurrentItem(start);
+        // Once the page is laid out; the first row leaves the page at its top.
+        if (start != firstLine)
+            QTimer::singleShot(0, tree, [follow, start] { follow(start); });
+    }
 }
 
 // ---------------------------------------------------------------- Remove

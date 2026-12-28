@@ -92,6 +92,11 @@ Window::Window(QWidget *parent)
     connect(browse_, &BrowsePage::openRecipe, this, &Window::showRecipe);
     connect(browse_, &BrowsePage::install, this, [this](const QString &name, Place place) { startInstall(name, place); });
     connect(browse_, &BrowsePage::update, this, &Window::updateFromRow);
+    connect(browse_, &BrowsePage::open, this, &Window::open);
+    connect(browse_, &BrowsePage::clearFilters, this, [this] {
+        chooseSource(QString());
+        showBrowse();
+    });
     connect(browse_, &BrowsePage::retry, this, [this] { reload([this] { showBrowse(); }); });
     connect(sources_, &SourcesPage::refresh, this, &Window::fetchSources);
     connect(sources_, &SourcesPage::add, this, &Window::addSource);
