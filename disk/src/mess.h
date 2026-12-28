@@ -14,6 +14,8 @@
 inline constexpr int kindPicked = 6;
 // Recipe's own folders: listed, never copied.
 inline constexpr int kindRecipe = 2;
+// Kinds whose rule the list's panel names.
+inline constexpr int kindBuild = 1, kindDownload = 4, kindUntouched = 5;
 
 struct MessKind {
     QString title;
@@ -33,6 +35,10 @@ struct Finding {
 };
 
 const QList<MessKind> &messKinds();
+
+// What the rules say about a finding, in the order the Mess list shows the three.
+enum class Ruling { Safe, Check, Alone };
+Ruling rulingOf(const Finding &finding);
 
 // Looks through the tree, marks each found node with its kind, and returns
 // the findings, biggest first. `home` is the person's home folder; `now` is

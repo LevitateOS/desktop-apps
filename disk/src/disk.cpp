@@ -266,15 +266,18 @@ void DiskPage::show(const DiskInfo &info)
     if (!info.home.known) {
         heading_ = tr("The place for your files could not be measured");
         sentence = info.home.problem;
-    } else if (nearlyFull(info.home)) {
-        heading_ = tr("The place for your files is nearly full");
-        mood = Mood::Warn;
-        sentence = tr("%1 is left of %2.").arg(bytesText(info.home.free), bytesText(info.home.total));
     } else {
-        heading_ = tr("The place for your files has room");
-        sentence = tr("%1 is left of %2.").arg(bytesText(info.home.free), bytesText(info.home.total));
+        heading_ = tr("%1 free").arg(bytesText(info.home.free));
+        mood = nearlyFull(info.home) ? Mood::Warn : Mood::Plain;
+        sentence = (nearlyFull(info.home) ? tr("Nearly full.") : tr("There is room.")) + QLatin1Char(' ')
+                   + tr("%1 of the %2 for your files is used.").arg(bytesText(info.home.used), bytesText(info.home.total));
     }
     QLabel *head = heading(heading_);
+    if (info.home.known) {
+        QFont font = head->font();
+        font.setPointSizeF(font.pointSizeF() * 1.75);
+        head->setFont(font);
+    }
     if (mood != Mood::Plain) {
         QPalette palette = head->palette();
         palette.setColor(QPalette::WindowText, moodColour(palette, mood));
@@ -287,6 +290,13 @@ void DiskPage::show(const DiskInfo &info)
     connect(again, &QPushButton::clicked, this, &DiskPage::lookAgain);
     header->addWidget(again, 0, Qt::AlignBottom);
     column->addLayout(header);
+    if (info.home.known) {
+        const QColor colour = mood == Mood::Plain ? palette().color(QPalette::Highlight) : moodColour(palette(), mood);
+        auto *bar = new Shares({{QString(), info.home.used, colour}}, info.home.total, 16);
+        bar->setObjectName(QStringLiteral("home-bar"));
+        bar->setAccessibleName(tr("%1 used of %2").arg(bytesText(info.home.used), bytesText(info.home.total)));
+        column->addWidget(bar);
+    }
 
     // ---- What can be freed.
     auto *freeable = new Card(nearlyFull(info.home) ? Card::Open : Card::Plain);
@@ -310,11 +320,13 @@ void DiskPage::show(const DiskInfo &info)
             rows->addWidget(rule());
         rows->addLayout(row);
     };
-    qint64 leftovers = 0;
+    qint64 leftovers = 0, safe = 0;
     QStringList kinds;
     QSet<int> seen;
     for (const Finding &finding : info.found) {
         leftovers += finding.bytes;
+        if (rulingOf(finding) == Ruling::Safe)
+            safe += finding.bytes;
         if (!seen.contains(finding.kind)) {
             seen << finding.kind;
             // Lower case, except Recipe's name.
@@ -326,7 +338,10 @@ void DiskPage::show(const DiskInfo &info)
         auto *go = small(tr("Look at the list"), true);
         connect(go, &QPushButton::clicked, this, &DiskPage::showMess);
         QString list = kinds.size() > 1 ? kinds.mid(0, kinds.size() - 1).join(tr(", ")) + tr(" and ") + kinds.last() : kinds.value(0);
-        addRow(leftovers, tr("Known leftovers"), tr("in %1: %2.").arg(counted(info.found.size(), tr("%1 place"), tr("%1 places")), list), go);
+        addRow(leftovers, tr("Known leftovers"),
+               tr("in %1: %2.").arg(counted(info.found.size(), tr("%1 place"), tr("%1 places")), list) + QLatin1Char(' ')
+                   + tr("%1 of it is safe to remove.").arg(bytesText(safe)),
+               go);
         ++rowsShown;
     }
     if (info.scanning) {

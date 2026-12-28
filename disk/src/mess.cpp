@@ -182,6 +182,13 @@ const QList<MessKind> &messKinds()
     return kinds;
 }
 
+Ruling rulingOf(const Finding &finding)
+{
+    if (finding.kind == kindRecipe)
+        return Ruling::Alone;
+    return finding.sure && finding.kind != kindPicked ? Ruling::Safe : Ruling::Check;
+}
+
 QList<Finding> findMess(Node *tree, const QString &home, qint64 now, const QStringList &never)
 {
     Search search{home, now, {}, never};

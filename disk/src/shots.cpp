@@ -202,11 +202,20 @@ void diskShots(Window &window, const Save &save, const Expect &expect, QTextStre
     out << "the disk: " << bytesText(free) << " free of " << bytesText(total) << (nearly ? " (nearly full)" : " (has room)") << "\n";
     expect(QStringLiteral("the figures are statvfs's (free %1 and %2, total %3 and %4)").arg(free).arg(statFree(home)).arg(total).arg(statTotal(home)),
            drawn.home.known && near(free, statFree(home)) && total == statTotal(home));
-    expect(QStringLiteral("the heading is true of the measure (%1)").arg(page->headingText()),
-           page->headingText() == (nearly ? QStringLiteral("The place for your files is nearly full")
-                                          : QStringLiteral("The place for your files has room")));
-    expect(QStringLiteral("it says how much is left of how much (%1 of %2)").arg(bytesText(free), bytesText(total)),
-           words.contains(QStringLiteral("%1 is left of %2.").arg(bytesText(free), bytesText(total))));
+    expect(QStringLiteral("the heading is the free space measured (%1)").arg(page->headingText()),
+           page->headingText() == QStringLiteral("%1 free").arg(bytesText(free)));
+    const qint64 used = drawn.home.used;
+    const QString sentence = (nearly ? QStringLiteral("Nearly full.") : QStringLiteral("There is room."))
+                             + QStringLiteral(" %1 of the %2 for your files is used.").arg(bytesText(used), bytesText(total));
+    expect(QStringLiteral("it says how much of how much is used (%1)").arg(sentence), near(used, statUsed(home)) && words.contains(sentence));
+    const QWidget *bar = page->findChild<QWidget *>(QStringLiteral("home-bar"));
+    expect(QStringLiteral("one bar shows the same, with a name"),
+           bar && bar->isVisible() && bar->accessibleName() == QStringLiteral("%1 used of %2").arg(bytesText(used), bytesText(total)));
+    qint64 safe = 0;
+    for (const Finding &finding : window.found())
+        safe += finding.sure && finding.kind != kindRecipe && finding.kind != kindPicked ? finding.bytes : 0;
+    expect(QStringLiteral("the leftovers row says how much is safe to remove (%1)").arg(bytesText(safe)),
+           words.contains(QStringLiteral("%1 of it is safe to remove.").arg(bytesText(safe))));
     expect(QStringLiteral("the window's own measure is statvfs's"),
            window.space().known && near(window.space().free, statFree(home)) && window.space().total == statTotal(home));
 
@@ -252,6 +261,28 @@ void diskShots(Window &window, const Save &save, const Expect &expect, QTextStre
            sliced == window.scannedBytes() && words.contains(QStringLiteral("Whose room it is"))
                && words.contains(QStringLiteral("Your files,")));
     save("1-disk");
+
+    // The two other things the heading can say, drawn from a measure written here.
+    const DiskInfo real = drawn;
+    DiskInfo made = real;
+    made.home.free = 1ll << 30;
+    made.home.total = 100ll << 30;
+    made.home.used = 99ll << 30;
+    page->show(made);
+    settle(200);
+    expect(QStringLiteral("nearly full: the heading is still the free space, and says so (%1)").arg(page->headingText()),
+           page->headingText() == QStringLiteral("1 GiB free")
+               && pageText(page).contains(QStringLiteral("Nearly full. 99 GiB of the 100 GiB for your files is used.")));
+    save("1b-disk-full");
+    made.home = Space();
+    made.home.problem = QStringLiteral("it could not be measured");
+    page->show(made);
+    settle(200);
+    expect(QStringLiteral("not measured: it says so, and there is no bar"),
+           page->headingText() == QStringLiteral("The place for your files could not be measured")
+               && !page->findChild<QWidget *>(QStringLiteral("home-bar")));
+    page->show(real);
+    settle(200);
 }
 
 // Browse: going in and up, search, the two extra views, and what can be done with a place.
@@ -388,6 +419,47 @@ void browseShots(Window &window, const QString &folder, const Save &save, const 
     Q_UNUSED(folder)
 }
 
+// The list itself: three groups by verdict, biggest first, Recipe's without a box.
+void listShots(Window &window, const Expect &expect)
+{
+    const auto *list = window.messPage()->findChild<QTreeWidget *>();
+    QStringList names;
+    bool biggestFirst = true, rightGroup = true, boxes = true;
+    qsizetype rows = 0;
+    for (int top = 0; list && top < list->topLevelItemCount(); ++top) {
+        const QTreeWidgetItem *group = list->topLevelItem(top);
+        const QString name = group->text(0).section(QLatin1Char('\n'), 0, 0);
+        names << name;
+        const bool alone = name == QStringLiteral("Left alone");
+        boxes = boxes && bool(group->flags() & Qt::ItemIsUserCheckable) != alone;
+        qint64 last = std::numeric_limits<qint64>::max(), total = 0;
+        for (int row = 0; row < group->childCount(); ++row, ++rows) {
+            const QTreeWidgetItem *line = group->child(row);
+            const void *node = line->data(0, Qt::UserRole + 1).value<void *>();
+            for (const Finding &finding : window.found()) {
+                if (finding.node != node)
+                    continue;
+                biggestFirst = biggestFirst && finding.bytes <= last;
+                last = finding.bytes;
+                total += finding.bytes;
+                const bool sure = finding.sure && finding.kind != kindPicked && finding.kind != kindRecipe;
+                rightGroup = rightGroup
+                             && name == (finding.kind == kindRecipe ? QStringLiteral("Left alone")
+                                         : sure                     ? QStringLiteral("Safe to remove")
+                                                                    : QStringLiteral("Check first"));
+            }
+            boxes = boxes && line->data(0, Qt::CheckStateRole).isValid() != alone;
+        }
+        rightGroup = rightGroup && group->text(3) == bytesText(total);
+    }
+    expect(QStringLiteral("the groups are by verdict, in this order (%1)").arg(names.join(", ")),
+           names == QStringList({"Safe to remove", "Check first", "Left alone"}));
+    expect(QStringLiteral("every place is in the group of its verdict, and the group says their total"),
+           rightGroup && rows == window.found().size());
+    expect(QStringLiteral("each group has the biggest first"), biggestFirst);
+    expect(QStringLiteral("everything but what is left alone has a box"), boxes);
+}
+
 // Mess: the list in the mock-up's words, the ticks, the panel for a place.
 void messShots(Window &window, const Save &save, const Expect &expect)
 {
@@ -401,9 +473,10 @@ void messShots(Window &window, const Save &save, const Expect &expect)
            words.contains(QStringLiteral("%1 look like mess, %2")
                               .arg(counted(window.found().size(), QStringLiteral("%1 place"), QStringLiteral("%1 places")),
                                    bytesText(sumOf(window.found())))));
-    expect(QStringLiteral("it says what each kind is, and the columns are the mock-up's"),
-           words.contains(QStringLiteral("made again by the next build")) && words.contains(QStringLiteral("What and where"))
-               && words.contains(QStringLiteral("Last used")) && words.contains(QStringLiteral("Verdict")));
+    expect(QStringLiteral("it says the kinds and the columns are named; the verdict is said by the groups, not a column"),
+           words.contains(QStringLiteral("Build leftovers")) && words.contains(QStringLiteral("What and where"))
+               && words.contains(QStringLiteral("Last used")) && !words.contains(QStringLiteral("Verdict")));
+    listShots(window, expect);
     expect(QStringLiteral("it no longer says this window removes nothing"), !words.contains(QStringLiteral("removes nothing itself")));
     const Finding shop = findingNamed(window, QStringLiteral("/Projects/shop/target"));
     page->pick(shop.node);
@@ -414,7 +487,12 @@ void messShots(Window &window, const Save &save, const Expect &expect)
                && buttonNamed(page, QStringLiteral("Never suggest this")) && buttonNamed(page, QStringLiteral("Copy for agent")));
     expect(QStringLiteral("the foot counts what is ticked and what is safe to remove"),
            panel.contains(QStringLiteral("ticked: ")) && panel.contains(QStringLiteral("is safe to remove")));
+    expect(QStringLiteral("the panel keeps what the kind's heading said"), panel.contains(QStringLiteral("made again by the next build")));
     save("3a-mess");
+    page->pick(findingNamed(window, QStringLiteral(".iso")).node);
+    expect(QStringLiteral("an old download's panel says the rule that named it"),
+           pageText(page).contains(QStringLiteral("not opened for 90 days")));
+    page->pick(shop.node);
     // "Show in Browse" goes to the place's folder, with the place pointed at.
     buttonNamed(page, QStringLiteral("Show in Browse"))->click();
     settle(150);
@@ -437,7 +515,7 @@ void messShots(Window &window, const Save &save, const Expect &expect)
            leftAlone > 0 && page->chosen().size() == window.found().size() - leftAlone);
     const QString listed = pageText(page);
     expect(QStringLiteral("the list says Recipe's folders are left alone, and not that they are cleared through Recipe"),
-           listed.contains(QStringLiteral("left alone")) && !listed.contains(QStringLiteral("through Recipe")));
+           listed.contains(QStringLiteral("Left alone")) && !listed.contains(QStringLiteral("through Recipe")));
     // The panel for one of them says what is true.
     for (const Finding &finding : window.found())
         if (finding.kind == kindRecipe) {

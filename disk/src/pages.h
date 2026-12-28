@@ -38,6 +38,9 @@ public:
     void tickOnlySure();
     Node *pointed() const { return picked_; }
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     void rescan();
     void openFolder(const QString &path);

@@ -546,7 +546,16 @@ void FirewallPage::drawStatus(QVBoxLayout *column)
 
 void FirewallPage::drawList(QVBoxLayout *column)
 {
-    column->addWidget(title(tr("Firewall")));
+    // The count only where the rules are known to be the file's: otherwise more
+    // or less may be open than the file says.
+    QString named = tr("Firewall");
+    if (failure_.isEmpty() && state_.value(QLatin1String("active")).toString() == QLatin1String("matches")) {
+        const qsizetype count = state_.value(QLatin1String("open")).toArray().size();
+        named = count == 0   ? tr("Nothing is open")
+                : count == 1 ? tr("1 opening")
+                             : tr("%1 openings").arg(count);
+    }
+    column->addWidget(title(named));
     if (!waiting_.isEmpty())
         column->addWidget(bold(waiting_));
     if (!notice_.isEmpty()) {

@@ -23,12 +23,14 @@ Shared widgets are in `../kit`.
 ## What a person sees
 ### The disk (the first page)
 
-- **The heading** is true of what `statvfs` says for the disk the home folder is
-  on: "The place for your files is nearly full" (under 5 GiB or a tenth free) or
-  "has room", with how much is left of how much. Never counted from the list.
+- **The heading** is the free space `statvfs` says for the disk the home folder is
+  on ("136 GiB free"), then "There is room." or "Nearly full." (under 5 GiB or a tenth
+  free, in the warning colour), how much of how much is used, and one bar of it. When
+  it could not be measured, the heading says so and there is no bar. Never counted
+  from the list.
 - **What can be freed**, rows with a size, a sentence and a button:
   *Known leftovers* (the Mess list: the same figure in the same number of
-  places; the button, "Look at the list", goes to Mess). There is no row
+  places, and how much of it is safe to remove; the button, "Look at the list", goes to Mess). There is no row
   for logs and crash records: they cannot be measured without root.
 - **Every partition of this disk**, from `lsblk --json --bytes` (`DISK_GUI_LSBLK`)
   for the disk that holds the home folder (found by its device, else by what is
@@ -70,10 +72,13 @@ before a new one is written, and the status line says so). A second look keeps t
 
 ### Mess
 
-The list: kinds with their one-line meaning, each place
-with its size, when it was last used (the latest read or change of anything
-inside it) and the rules' verdict (`safe to remove`, `check first`, `left
-alone`); a panel for the chosen place ("Show in Browse", "Open in Files", "Take
+The list: three groups by the rules' verdict ("Safe to remove", "Check first",
+"Left alone"; an empty one is not shown), each with its total and, but for "Left
+alone", a box that ticks all of it. In each the biggest first: the kind's colour,
+the place, the kind, a bar against the biggest place of the list, its size and
+when it was last used (the latest read or change of anything inside it). A
+group folds by a double click or the arrow keys; what rule named a place is in its
+tooltip, and in the panel where the finding's own sentence does not say it. A panel for the chosen place ("Show in Browse", "Open in Files", "Take
 off the list", "Never suggest this"); "What you told it" (where it looked, what
 is never suggested); "Tick only what is safe to remove"; and under it how many
 places are ticked, how much that is and how much of it is safe to remove, with
@@ -206,7 +211,7 @@ below names them all). The story runs itself bare to check that.
 
 Every Before page of the shared layout is checked too (comparing): what it says, that
 Cancel leaves everything as it was (nothing compared), and that its button does it.
-Pictures `1-disk`, `2a`..`2f` Browse, `3a-mess`, `3c-mess-told`, `3-picked`,
+Pictures `1-disk`, `1b-disk-full` (a measure written by the story), `2a`..`2f` Browse, `3a-mess`, `3c-mess-told`, `3-picked`,
 `5-systems`, `5a-before-compare`, `5b-comparing`, `6-compared`, `6b-disk-compared`,
 `6c-stale`, `h-help*`, `h-firstrun`; on a single root `h-help-one-root` instead of the
 ones about the two roots.
@@ -216,9 +221,10 @@ ones about the two roots.
   The two roots (only with two roots) and Help and nothing else; the window opens on
   The disk; the Mess badge equals the number of places listed, also after a second
   look; the status line says when the disk was looked at.
-- **The disk**: the free space and total it names are what `statvfs` says for the
+- **The disk**: the free, used and total it names are what `statvfs` says for the
   sample's disk (within 256 MiB, because the disk is shared with other programs
-  while the check runs), and the heading follows them; the Known leftovers row is
+  while the check runs), in the heading, the sentence and the bar; the nearly-full
+  and not-measured pages are drawn from measures written by the story; the Known leftovers row is
   the Mess list's figure in the same number of places; there is
   no row for logs; the partitions are the `lsblk` stand-in's (right disk, the
   other disk's partition left out, the booted root and the other root named
@@ -234,7 +240,8 @@ ones about the two roots.
   removes the place at once, writes it to the config file, and a second look
   does not bring it back; Mess says what you told it; "Suggest it again" puts it
   back and clears the file.
-- **Mess**: heading, kinds' words, columns, the panel and every action, "Show in
+- **Mess**: heading, the three groups (who is in which, biggest first, boxes,
+  totals), kinds, columns, the panel and every action, "Show in
   Browse" lands on the place, "Tick only what is safe to remove" leaves only
   places that are, and "Copy for agent" puts the ticked places on the clipboard.
 - **The two roots**: which is booted and which is the other, before and after the

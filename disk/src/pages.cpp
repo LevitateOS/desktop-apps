@@ -4,17 +4,22 @@
 #include "words.h"
 
 #include <QAbstractButton>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QHeaderView>
 #include <QProgressBar>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
+#include <QStyledItemDelegate>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace {
 
@@ -23,7 +28,16 @@ QIcon swatch(const QColor &colour)
 {
     QPixmap square(12, 12);
     square.fill(colour);
-    return QIcon(square);
+    QIcon icon(square);
+    icon.addPixmap(square, QIcon::Selected); // the kind's colour, also on the chosen line
+    return icon;
+}
+
+QBrush dimmed(const QPalette &palette)
+{
+    QColor colour = palette.color(QPalette::Text);
+    colour.setAlphaF(0.66f);
+    return colour;
 }
 
 qint64 sum(const QList<Finding> &found)
@@ -34,16 +48,112 @@ qint64 sum(const QList<Finding> &found)
     return total;
 }
 
-QString verdictWords(const Finding &finding)
+const int nodeRole = Qt::UserRole + 1;
+const int bytesRole = Qt::UserRole + 2; // of the bar's column
+const int nameRole = Qt::UserRole + 3;  // of a group: its name, the start of its words
+
+enum Column { What, Kind, Share, Size, Used, Columns };
+
+// What the kind's words add to what the finding itself says.
+QString kindLine(const Finding &finding)
 {
-    if (finding.kind == kindRecipe)
-        return QObject::tr("left alone");
-    if (finding.kind == kindPicked)
-        return QObject::tr("check first");
-    return finding.sure ? QObject::tr("safe to remove") : QObject::tr("check first");
+    return QObject::tr("%1: %2").arg(messKinds().at(finding.kind).title, kindWords(finding.kind));
 }
 
-const int nodeRole = Qt::UserRole + 1;
+// Draws what the plain list cannot: a group's line (its name, a few words and
+// its total over the columns) and each place's size bar. Colours from the palette.
+class MessDelegate : public QStyledItemDelegate {
+public:
+    explicit MessDelegate(QTreeWidget *list)
+        : QStyledItemDelegate(list)
+        , list_(list)
+    {
+    }
+    qint64 biggest = 0;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem view = option;
+        initStyleOption(&view, index);
+        const bool selected = view.state & QStyle::State_Selected;
+        const QPalette::ColorGroup group = view.state & QStyle::State_Active ? QPalette::Active : QPalette::Inactive;
+        const QColor ink = view.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
+        QStyle *style = view.widget->style();
+        const bool heading = !index.parent().isValid();
+        if (index.column() != What && !(index.column() == Share && !heading)) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        painter->save();
+        if (heading && !selected) {
+            QColor tint = ink;
+            tint.setAlphaF(0.08f);
+            painter->fillRect(view.rect, tint);
+        }
+        const QString words = view.text;
+        view.text.clear();
+        style->drawPrimitive(QStyle::PE_PanelItemViewItem, &view, painter, view.widget);
+        // A line without a box keeps its room, so that all lines stand alike.
+        if (index.column() == What && !(view.features & QStyleOptionViewItem::HasCheckIndicator))
+            view.rect.adjust(style->pixelMetric(QStyle::PM_IndicatorWidth, &view, view.widget)
+                                 + 2 * style->pixelMetric(QStyle::PM_FocusFrameHMargin, &view, view.widget),
+                             0, 0, 0);
+        if (!heading && index.column() == Share) {
+            QRectF track(view.rect.adjusted(6, 0, -10, 0));
+            track.setTop(view.rect.center().y() - 3);
+            track.setHeight(8);
+            QColor back = ink;
+            back.setAlphaF(selected ? 0.3f : 0.14f);
+            painter->fillRect(track, back);
+            if (biggest > 0) {
+                const double part = double(index.data(bytesRole).toLongLong()) / double(biggest);
+                const double width = qMax(2.0, track.width() * part);
+                const double left = view.direction == Qt::RightToLeft ? track.right() - width : track.left();
+                painter->fillRect(QRectF(left, track.top(), width, track.height()),
+                                  selected ? ink : view.palette.color(group, QPalette::Highlight));
+            }
+        } else if (!heading) {
+            view.text = words;
+            style->drawControl(QStyle::CE_ItemViewItem, &view, painter, view.widget);
+        } else {
+            style->drawControl(QStyle::CE_ItemViewItem, &view, painter, view.widget); // the box
+            QRect room = style->subElementRect(QStyle::SE_ItemViewItemText, &view, view.widget).adjusted(3, 0, -3, 0);
+            // The total stands under the column of sizes.
+            const int at = list_->header()->sectionViewportPosition(Size);
+            const QRect total(at, view.rect.top(), list_->header()->sectionSize(Size) - 3, view.rect.height());
+            if (view.direction == Qt::RightToLeft)
+                room.setLeft(qMax(room.left(), total.right() + 8));
+            else
+                room.setRight(qMin(room.right(), total.left() - 8));
+            QFont bold = view.font;
+            bold.setBold(true);
+            const QString name = index.data(nameRole).toString();
+            const QFontMetrics metrics(bold);
+            painter->setFont(bold);
+            painter->setPen(ink);
+            painter->drawText(total, int(QStyle::visualAlignment(view.direction, Qt::AlignRight) | Qt::AlignVCenter),
+                              index.siblingAtColumn(Size).data().toString());
+            painter->drawText(room, int(QStyle::visualAlignment(view.direction, Qt::AlignLeft) | Qt::AlignVCenter), name);
+            const int taken = metrics.horizontalAdvance(name) + 8;
+            if (view.direction == Qt::RightToLeft)
+                room.setRight(room.right() - taken);
+            else
+                room.setLeft(room.left() + taken);
+            QColor soft = ink;
+            soft.setAlphaF(0.66f);
+            painter->setFont(view.font);
+            painter->setPen(soft);
+            const QString more = index.data().toString().section(QLatin1Char('\n'), 1);
+            if (room.width() > 0)
+                painter->drawText(room, int(QStyle::visualAlignment(view.direction, Qt::AlignLeft) | Qt::AlignVCenter),
+                                  view.fontMetrics.elidedText(more, Qt::ElideRight, room.width()));
+        }
+        painter->restore();
+    }
+
+private:
+    QTreeWidget *list_;
+};
 
 } // namespace
 
@@ -123,14 +233,19 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     column->addLayout(hint);
 
     list_ = new QTreeWidget;
-    list_->setHeaderLabels({tr("What and where"), tr("Size"), tr("Last used"), tr("Verdict")});
-    list_->setRootIsDecorated(true);
-    list_->setIndentation(14);
+    // The lines say what they are, so the names of the columns are not drawn.
+    list_->setHeaderLabels({tr("What and where"), tr("Kind"), tr("Share of the biggest"), tr("Size"), tr("Last used")});
+    list_->setHeaderHidden(true);
+    // A group folds by a double click or the arrow keys.
+    list_->setRootIsDecorated(false);
+    list_->setIndentation(16);
+    list_->setItemDelegate(new MessDelegate(list_));
     list_->setTextElideMode(Qt::ElideMiddle);
     list_->header()->setStretchLastSection(false);
-    list_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    for (int c = 1; c < 4; ++c)
-        list_->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+    list_->header()->setSectionResizeMode(What, QHeaderView::Stretch);
+    for (int c = Kind; c < Columns; ++c)
+        list_->header()->setSectionResizeMode(c, c == Share ? QHeaderView::Fixed : QHeaderView::ResizeToContents);
+    list_->viewport()->installEventFilter(this); // for the width of the bars
     column->addWidget(list_, 1);
 
     panel_ = new Panel;
@@ -224,46 +339,63 @@ void MessPage::fillList()
     list_->clear();
     const auto &kinds = messKinds();
     QTreeWidgetItem *current = nullptr;
-    for (int kind = 0; kind < kinds.size(); ++kind) {
-        qint64 total = 0;
+    qint64 biggest = 0;
+    for (const Finding &finding : found_)
+        biggest = qMax(biggest, finding.bytes);
+    static_cast<MessDelegate *>(list_->itemDelegate())->biggest = biggest;
+    const struct {
+        Ruling ruling;
+        QString name, words;
+    } groups[] = {
+        {Ruling::Safe, tr("Safe to remove"), tr("comes back by itself, or you already threw it away")},
+        {Ruling::Check, tr("Check first"), tr("only you know whether you still need it")},
+        {Ruling::Alone, tr("Left alone"), tr("belongs to Recipe, which makes it again")},
+    };
+    for (const auto &kind : groups) {
         QList<int> members;
+        qint64 total = 0;
         for (int index = 0; index < found_.size(); ++index)
-            if (found_[index].kind == kind) {
+            if (rulingOf(found_[index]) == kind.ruling) {
                 total += found_[index].bytes;
                 members << index;
             }
         if (members.isEmpty())
             continue;
-        auto *group = new QTreeWidgetItem(list_, {kinds[kind].title + QStringLiteral("  ·  ") + kindWords(kind), bytesText(total), QString(), QString()});
-        group->setIcon(0, swatch(kinds[kind].colour));
-        QFont bold = group->font(0);
-        bold.setBold(true);
-        group->setFont(0, bold);
-        group->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
-        // Ticking the kind ticks everything of that kind.
+        std::stable_sort(members.begin(), members.end(), [this](int a, int b) { return found_[a].bytes > found_[b].bytes; });
+        auto *group = new QTreeWidgetItem(list_, {kind.name + QLatin1Char('\n') + kind.words, QString(), QString(), bytesText(total)});
+        group->setData(What, nameRole, kind.name);
+        group->setFirstColumnSpanned(true);
+        group->setSizeHint(What, QSize(0, list_->fontMetrics().height() + 12));
+        group->setToolTip(What, richPlain(kind.name + QLatin1Char('\n') + kind.words));
+        // Ticking the group ticks everything in it.
         // Recipe's own folders are listed but never handed over, so there is nothing to tick.
-        group->setFlags(kind == kindRecipe ? Qt::ItemIsEnabled : Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsAutoTristate);
+        const bool alone = kind.ruling == Ruling::Alone;
+        group->setFlags(alone ? Qt::ItemIsEnabled : Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsAutoTristate);
         for (int index : members) {
             const Finding &finding = found_[index];
             const QString shown = shortPath(finding.path, home_);
-            auto *line = new QTreeWidgetItem(group, {finding.what == shown ? shown : finding.what + QStringLiteral("  ·  ") + shown,
-                                                     bytesText(finding.bytes), lastUsedText(finding.node->newest(), now_),
-                                                     verdictWords(finding)});
-            line->setData(0, nodeRole, QVariant::fromValue(static_cast<void *>(finding.node)));
-            line->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
-            if (finding.kind == kindRecipe) {
+            // A file named by its own name alone is said by its path: the name is at its end.
+            const bool named = finding.what != shown && finding.what != finding.path.section(QLatin1Char('/'), -1);
+            auto *line = new QTreeWidgetItem(group, {named ? finding.what + QStringLiteral("  ·  ") + shown : shown,
+                                                     kinds[finding.kind].title, QString(), bytesText(finding.bytes),
+                                                     lastUsedText(finding.node->newest(), now_)});
+            line->setData(What, nodeRole, QVariant::fromValue(static_cast<void *>(finding.node)));
+            line->setData(Share, bytesRole, finding.bytes);
+            line->setIcon(What, swatch(kinds[finding.kind].colour));
+            line->setForeground(Kind, dimmed(palette()));
+            line->setTextAlignment(Size, Qt::AlignRight | Qt::AlignVCenter);
+            if (alone) {
                 line->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             } else {
                 line->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-                line->setCheckState(0, unticked.contains(finding.node) ? Qt::Unchecked : Qt::Checked);
+                line->setCheckState(What, unticked.contains(finding.node) ? Qt::Unchecked : Qt::Checked);
             }
-            line->setToolTip(0, richPlain(finding.path + QLatin1Char('\n') + finding.why
+            line->setToolTip(What, richPlain(finding.path + QLatin1Char('\n') + finding.why + QLatin1Char('\n') + kindLine(finding)
                                              + (finding.sure ? QString() : QLatin1Char('\n') + tr("Check it before removing it."))));
             if (finding.node == picked_)
                 current = line;
         }
-        // A long kind stays folded: its total says enough until it is opened.
-        group->setExpanded(members.size() <= 8);
+        group->setExpanded(true);
     }
     if (current) {
         list_->setCurrentItem(current);
@@ -333,8 +465,13 @@ void MessPage::updatePanel()
         why_->setText(found_.isEmpty() ? QString() : tr("What the rules did not name can be added to the list from Browse."));
         return;
     }
+    // Where the finding's own words do not say what rule put it here, the kind's do.
+    QString facts = bytesText(finding->bytes);
+    const bool ruled = finding->kind == kindBuild || finding->kind == kindDownload || finding->kind == kindUntouched;
+    if (ruled && !finding->why.contains(kindWords(finding->kind)))
+        facts += tr(" · ") + kindLine(*finding);
     what_->setText(QStringLiteral("<b>%1</b> &nbsp; <small>%2</small>")
-                       .arg(shortPath(finding->path, home_).toHtmlEscaped(), bytesText(finding->bytes).toHtmlEscaped()));
+                       .arg(shortPath(finding->path, home_).toHtmlEscaped(), facts.toHtmlEscaped()));
     QString words = finding->why;
     if (!finding->how.isEmpty())
         words += QLatin1Char(' ') + finding->how;
@@ -377,6 +514,14 @@ void MessPage::updateTold()
         holder->setLayout(row);
         told_->addWidget(holder);
     }
+}
+
+// The bars give their room to the names when the window is narrow.
+bool MessPage::eventFilter(QObject *watched, QEvent *event)
+{
+    if (list_ && watched == list_->viewport() && event->type() == QEvent::Resize)
+        list_->header()->resizeSection(Share, qBound(40, list_->viewport()->width() - 540, 150));
+    return Page::eventFilter(watched, event);
 }
 
 QList<Finding> MessPage::chosen() const

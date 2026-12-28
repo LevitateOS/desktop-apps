@@ -81,6 +81,11 @@ void firewallStory(QWidget *window, Frame *frame, FirewallPage *page,
         expect(QStringLiteral("firewall %1 says \"%2\" (it says: %3)").arg(what, phrase, said.simplified().left(600)),
                said.contains(phrase));
     };
+    // The heading is the page's first words.
+    auto headed = [&](const QString &what, const QString &heading) {
+        const QString first = page->pageText().section(QLatin1Char('\n'), 0, 0);
+        expect(QStringLiteral("firewall %1 is headed \"%2\" (it is headed \"%3\")").arg(what, heading, first), first == heading);
+    };
     auto silent = [&](const QString &what, const QString &phrase) {
         expect(QStringLiteral("firewall %1 does not say \"%2\"").arg(what, phrase), !page->pageText().contains(phrase));
     };
@@ -116,6 +121,7 @@ void firewallStory(QWidget *window, Frame *frame, FirewallPage *page,
     says("usual", "Discovery on the network");
     says("usual", "Nothing uses this now");
     says("not looked at", "Not looked at yet");
+    headed("not looked at", "Firewall");
     says("usual", "Wants to be reached");
     save("unlooked");
     qputenv("RECFIREWALL_STANDIN_CANCEL", "1");
@@ -129,16 +135,20 @@ void firewallStory(QWidget *window, Frame *frame, FirewallPage *page,
     says("looked", "192.168.1.20");
     says("looked", "Podman");
     silent("looked", "Not looked at yet");
+    headed("looked", "4 openings");
     save("usual");
     page->refresh();
     idle();
     says("read again", "Podman");
     says("read again", "The active rules match the file.");
+    headed("read again", "4 openings");
 
     // ---- Nothing at all.
     scene("empty");
     says("empty", "Nothing is open.");
+    headed("empty, not looked at", "Firewall");
     press("fw-look-status");
+    headed("empty", "Nothing is open");
     for (const char *part : {"Wants to be reached", "Refused in the last hour", "Opened by other programs"})
         silent("empty", QLatin1String(part));
     save("empty");
@@ -184,6 +194,7 @@ void firewallStory(QWidget *window, Frame *frame, FirewallPage *page,
     says("opened", "is now open");
     says("opened", "<b>recweb</b> & friends");
     says("opened", "not looked at yet");
+    headed("opened, not looked at", "Firewall");
     save("opened");
 
     // ---- Close: the way in over SSH.
@@ -204,6 +215,7 @@ void firewallStory(QWidget *window, Frame *frame, FirewallPage *page,
     press("fw-look-status");
     says("error", "mistake on line 7");
     says("error", "sudo recfirewall load");
+    headed("error", "Firewall");
     save("error");
     press("Close 22/tcp");
     says("a close that cannot be", "has a mistake on line 7");
@@ -224,10 +236,12 @@ void firewallStory(QWidget *window, Frame *frame, FirewallPage *page,
     scene("missing");
     press("fw-look-status");
     says("no rules", "everything that listens can be reached");
+    headed("no rules", "Firewall");
     save("missing");
 
     scene("broken");
     says("no answer", "Copy for agent");
+    headed("no answer", "Firewall");
     save("broken");
 
     scene("usual");

@@ -94,6 +94,9 @@ its own. **Open...** asks for the port, from where (nothing picked) and why; **C
 show what `change --preview` answers before **Close it** or **Open it**. Errors have the answer's sentence
 and `next`, with "Copy for agent". Every label is plain text.
 
+The list's heading says how many openings there are ("Nothing is open", "4 openings") only while the
+active rules are known to match the file; otherwise it is "Firewall".
+
 `state` is read as the person, when the page is chosen, on F5 and on coming back to the window; it never
 asks for a password. After a press the program runs through the app's root helper: **Look**
 (`state`), **Check** and the change itself. What only the administrator sees stays as it was last looked
