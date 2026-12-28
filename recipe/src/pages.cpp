@@ -557,14 +557,12 @@ void BrowsePage::showLoading(const QString &title, const QString &words)
 {
     top_->hide();
     listed_.clear();
+    list_ = nullptr;
     Page::showLoading(title, words);
 }
 
 void BrowsePage::show(const Catalog &catalog, const QString &category, const QString &search, const QString &origin)
 {
-    QVBoxLayout *column = fresh();
-    // The header above has the page's top margin already: only the usual gap is left.
-    column->setContentsMargins(28, 14, 28, 16);
     top_->show();
     listed_.clear();
     title_->setText(!search.isEmpty() ? tr("Search: %1").arg(search)
@@ -578,14 +576,89 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
     if (from)
         subtitle = tr("Only what %1 has. %2").arg(from->shown(), subtitle);
     subtitle_->setText(subtitle);
+
+    QList<Line> lines;
+    QSet<qsizetype> wanted;
+    for (qsizetype at = 0; at < catalog.recipes.size(); ++at) {
+        const Recipe &each = catalog.recipes.at(at);
+        const Recipe *shown = &each;
+        if (from && !isFrom(shown))
+            shown = catalog.recipe(each.name, each.place == Place::Me ? Place::Computer : Place::Me);
+        if (from && !isFrom(shown))
+            continue;
+        if (!shown->listed() || (!category.isEmpty() && shown->category != category))
+            continue;
+        if (!search.isEmpty() && !matches(*shown, search))
+            continue;
+        listed_ << shown->name;
+        lines << Line{shown, shown != &each, at};
+        wanted << at;
+    }
+
+    // The rows of a list that is still true stay, and the ones not asked for are hidden: making them again at
+    // every letter of a search takes far longer. A row that was not made before means making the list again.
+    const auto held = std::count_if(rows_.cbegin(), rows_.cend(), [&wanted](const Row &row) { return wanted.contains(row.at); });
+    if (!list_ || held != wanted.size() || origin != origin_ || QApplication::palette() != palette_
+        || QApplication::font() != font_ || catalog != catalog_) {
+        catalog_ = catalog;
+        origin_ = origin;
+        palette_ = QApplication::palette();
+        font_ = QApplication::font();
+        drawRows(lines);
+    }
+    QWidget *inner = list_->widget();
+    auto *grid = static_cast<QGridLayout *>(inner->layout());
+    if (message_) {
+        // A click inside it may still be on the stack.
+        message_->hide();
+        message_->deleteLater();
+        message_ = nullptr;
+    }
+    if (listed_.isEmpty()) {
+        message_ = search.isEmpty() ? dim(text(tr("Nothing here."))) : noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty());
+        grid->addWidget(message_, 2 * int(rows_.size()), 0, 1, 5, search.isEmpty() ? Qt::AlignCenter : Qt::Alignment());
+    }
+    bool first = true, hidden = false;
+    for (Row &row : rows_) {
+        const bool shown = wanted.contains(row.at), ruled = shown && !first;
+        first = first && !shown;
+        if (shown == row.shown && ruled == row.ruled)
+            continue;
+        // Hidden meanwhile: in sight, the list would be laid out again for every widget.
+        if (!hidden)
+            inner->hide();
+        hidden = true;
+        row.rule->setVisible(ruled);
+        if (shown != row.shown)
+            for (QWidget *widget : std::as_const(row.widgets))
+                widget->setVisible(shown);
+        grid->setRowMinimumHeight(row.line, shown ? 58 : 0);
+        row.shown = shown;
+        row.ruled = ruled;
+    }
+    if (hidden)
+        inner->show();
+    list_->verticalScrollBar()->setValue(0);
+    list_->horizontalScrollBar()->setValue(0);
+}
+
+// Every row of `lines`, all in sight.
+void BrowsePage::drawRows(const QList<Line> &lines)
+{
+    const Catalog &catalog = catalog_;
+    rows_.clear();
+    message_ = nullptr; // goes with the list
+    QVBoxLayout *column = fresh();
+    // The header above has the page's top margin already: only the usual gap is left.
+    column->setContentsMargins(28, 14, 28, 16);
     // More than one source: say on every line which one it is from.
     int sourcesWithRecipes = 0;
     for (const Origin &o : catalog.origins)
         sourcesWithRecipes += catalog.countFrom(o) > 0;
 
-    auto *scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::StyledPanel);
+    list_ = new QScrollArea;
+    list_->setWidgetResizable(true);
+    list_->setFrameShape(QFrame::StyledPanel);
     auto *inner = new QWidget;
     inner->setBackgroundRole(QPalette::Base);
     inner->setAutoFillBackground(true);
@@ -598,22 +671,13 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
     grid->setColumnMinimumWidth(3, 70);
     grid->setColumnMinimumWidth(4, 100);
 
-    int row = 0;
-    for (const Recipe &each : catalog.recipes) {
-        const Recipe *shown = &each;
-        if (from && !isFrom(shown))
-            shown = catalog.recipe(each.name, each.place == Place::Me ? Place::Computer : Place::Me);
-        if (from && !isFrom(shown))
-            continue;
-        const Recipe &recipe = *shown;
-        const bool turned = shown != &each; // about the other place than its row without the filter
-        if (!recipe.listed() || (!category.isEmpty() && recipe.category != category))
-            continue;
-        if (!search.isEmpty() && !matches(recipe, search))
-            continue;
-        listed_ << recipe.name;
-        if (row)
-            grid->addWidget(rule(), row++, 0, 1, 5);
+    for (const Line &line : lines) {
+        const Recipe &recipe = *line.recipe;
+        const bool turned = line.turned;
+        const int row = 2 * int(rows_.size()) + 1;
+        const qsizetype before = inner->children().size();
+        QWidget *above = rule();
+        grid->addWidget(above, row - 1, 0, 1, 5);
         grid->setRowMinimumHeight(row, 58);
         const QString name = recipe.name;
         const Place place = recipe.place;
@@ -684,15 +748,15 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
                                          : tr("Installed"))),
                             row, 4, Qt::AlignRight);
         }
-        ++row;
+        QList<QWidget *> widgets;
+        for (QObject *child : inner->children().mid(before))
+            if (child->isWidgetType() && child != above)
+                widgets << static_cast<QWidget *>(child);
+        rows_ << Row{line.at, row, above, widgets};
     }
-    if (!row && search.isEmpty())
-        grid->addWidget(dim(text(tr("Nothing here."))), row++, 0, 1, 5, Qt::AlignCenter);
-    else if (!row)
-        grid->addWidget(noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty()), row++, 0, 1, 5);
-    grid->setRowStretch(row, 1);
-    scroll->setWidget(inner);
-    column->addWidget(scroll, 1);
+    grid->setRowStretch(2 * int(rows_.size()) + 1, 1);
+    list_->setWidget(inner);
+    column->addWidget(list_, 1);
 }
 
 QWidget *BrowsePage::noMatch(const Catalog &catalog, const QString &search, bool filtered)
@@ -778,6 +842,7 @@ void BrowsePage::showProblem(const QString &problem)
     QVBoxLayout *column = fresh();
     top_->hide();
     listed_.clear();
+    list_ = nullptr;
     column->addWidget(heading(tr("The recipes could not be read")));
     column->addWidget(text(problem, true));
     auto *again = new QPushButton(tr("Try again"));

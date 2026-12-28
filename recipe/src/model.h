@@ -25,11 +25,13 @@ struct Source {
     QString host() const;
     // How the source is pinned, as the end of a sentence.
     QString pin() const;
+    bool operator==(const Source &) const = default;
 };
 
 struct Needs {
     QStringList network;
     qint64 memoryMib = 0, storageMaxBytes = 0, timeoutSecs = 0, networkMaxBytes = 0;
+    bool operator==(const Needs &) const = default;
 };
 
 // Where recipes come from: a repository whose index was fetched, or a folder
@@ -53,6 +55,7 @@ struct Origin {
     QString where() const { return remote() ? address : path; }
     // "fetched today at 09:12", or why it could not be.
     QString state() const;
+    bool operator==(const Origin &) const = default;
 };
 
 // Where a program stands on this system (`recipe state`, section 6.2 of the recipe format): nothing
@@ -70,6 +73,7 @@ struct OnDisk {
     qint64 downloads = 0, build = 0, unfinished = 0;
     qint64 total() const { return downloads + build + unfinished; }
     static OnDisk fromJson(const QJsonObject &object);
+    bool operator==(const OnDisk &) const = default;
 };
 
 // How a recipe says where its newest upstream version is (`UPSTREAM`): a GitHub project, or its own
@@ -78,6 +82,7 @@ struct UpstreamDecl {
     QString github;
     bool latestFunction = false;
     bool declared() const { return latestFunction || !github.isEmpty(); }
+    bool operator==(const UpstreamDecl &) const = default;
 };
 
 struct Recipe {
@@ -121,6 +126,7 @@ struct Recipe {
     // The licence is `proprietary …` (the recipe format requires SPDX or `proprietary`).
     bool proprietary() const { return license.trimmed().startsWith(QLatin1String("proprietary"), Qt::CaseInsensitive); }
     static Recipe fromJson(const QJsonObject &object);
+    bool operator==(const Recipe &) const = default;
 };
 
 struct InstalledItem {
@@ -160,6 +166,7 @@ struct InstalledItem {
     // A tool that is still files of the base and has a signed update: no package yet, so it is not
     // removed. `version` is the release it came with.
     bool partOfSystem = false;
+    bool operator==(const InstalledItem &) const = default;
 };
 
 // One field of what a recipe may use (NEEDS) that the newer recipe changes,
@@ -174,6 +181,7 @@ struct Change {
     bool isList() const;
     // An amount in a person's words: "8388608 bytes" as "8 MiB".
     static QString amount(const QString &value);
+    bool operator==(const Change &) const = default;
 };
 
 // "Update": the recipe as last fetched names another version, or is another file for the same
@@ -192,6 +200,7 @@ struct UpdateItem {
     // What it asks for beyond what the installed version had, in a few words:
     // "network, memory". Empty when nothing is more.
     QString asksMoreWords() const;
+    bool operator==(const UpdateItem &) const = default;
 };
 
 // "Newer upstream": what `recipe updates --upstream --json` found out when the person asked. Only
@@ -200,6 +209,7 @@ struct UpstreamItem {
     QString name, installed, recipeVersion, latest, how, error;
     bool newer = false;
     Place place = Place::Computer; // whose recipe was asked about
+    bool operator==(const UpstreamItem &) const = default;
 };
 
 // What asking upstream found, in one or two sentences: how many programs were answered for, how many
@@ -213,6 +223,7 @@ struct HistoryEntry {
     QString what;  // install, update, remove
     QString package, from, to, source;
     QString root; // only what was done for everyone: the A/B root's name, or the root's path
+    bool operator==(const HistoryEntry &) const = default;
 };
 
 // One kind of what Recipe holds on disk (`recipe storage --json` `kinds`): installed, downloaded,
@@ -227,6 +238,7 @@ struct StorageKind {
     QList<QPair<QString, qint64>> programs;
     // The folder, for build_image and logs.
     QString path;
+    bool operator==(const StorageKind &) const = default;
 };
 
 // What one store holds, as `recipe storage` says.
@@ -235,6 +247,7 @@ struct StorageInfo {
     QList<StorageKind> kinds;
     const StorageKind *kind(const QString &name) const;
     qint64 bytesOf(const QString &name) const;
+    bool operator==(const StorageInfo &) const = default;
 };
 
 // What one store holds, as `recipe storage` says, and what was done to it, as
@@ -246,6 +259,7 @@ struct Store {
     QList<HistoryEntry> history;
     // `recipe history` answered (an empty history is an answer).
     bool historyKnown = false;
+    bool operator==(const Store &) const = default;
 };
 
 // One step of a finished run, and the program it ran for.
@@ -276,6 +290,7 @@ struct RunResult {
 // A recipe `recipe list` could not read, and why.
 struct RecipeProblem {
     QString path, problem;
+    bool operator==(const RecipeProblem &) const = default;
 };
 
 struct Catalog {
@@ -391,6 +406,7 @@ struct Catalog {
     // Every place that holds it.
     QList<const InstalledItem *> installedEverywhere(const QString &name) const;
     QStringList categories() const;
+    bool operator==(const Catalog &) const = default;
 };
 
 QString categoryTitle(const QString &id);
