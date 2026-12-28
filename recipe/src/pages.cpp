@@ -28,6 +28,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStyledItemDelegate>
+#include <QTextBlock>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QUrl>
@@ -511,6 +512,76 @@ bool matches(const Recipe &recipe, const QString &search)
 }
 
 } // namespace
+
+// ---------------------------------------------------------------- Output
+
+OutputView::OutputView()
+{
+    setReadOnly(true);
+    setUndoRedoEnabled(false);
+    setLineWrapMode(QPlainTextEdit::NoWrap);
+    setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    timer_.setSingleShot(true);
+    timer_.setInterval(100);
+    connect(&timer_, &QTimer::timeout, this, &OutputView::flush);
+}
+
+void OutputView::add(const QString &line)
+{
+    // An empty line above everything is not shown (appendPlainText leaves an empty text as it is).
+    if (line.isEmpty() && held_.isEmpty() && document()->isEmpty())
+        return;
+    held_ << line;
+    if (held_.size() >= 2 * mostLines)
+        held_.remove(0, held_.size() - mostLines);
+    if (!timer_.isActive())
+        timer_.start();
+}
+
+void OutputView::flush()
+{
+    timer_.stop();
+    if (held_.isEmpty())
+        return;
+    if (held_.size() > mostLines)
+        held_.remove(0, held_.size() - mostLines);
+    QScrollBar *bar = verticalScrollBar();
+    const bool reading = bar->value() < bar->maximum();
+    const QTextCursor top(firstVisibleBlock());
+    QTextCursor last(document()->lastBlock());
+    last.setKeepPositionOnInsert(true);
+    // Not a newline: a line that ends in a carriage return would lose it to that.
+    appendPlainText(held_.join(QChar(QChar::ParagraphSeparator)));
+    held_.clear();
+    // The oldest go. setMaximumBlockCount would measure each of them once more.
+    if (blockCount() > mostLines) {
+        QTextCursor oldest(document());
+        oldest.setPosition(document()->findBlockByNumber(blockCount() - mostLines).position(), QTextCursor::KeepAnchor);
+        oldest.removeSelectedText();
+    }
+    // A line that was never in sight has no width yet: measure the longest, so that the bar below reaches its end.
+    QTextBlock longest = last.block();
+    for (QTextBlock block = longest; block.isValid(); block = block.next())
+        if (block.length() > longest.length())
+            longest = block;
+    blockBoundingRect(longest);
+    // The end stays in sight; someone reading further up keeps the same lines in sight.
+    if (isVisible())
+        bar->setValue(reading ? top.blockNumber() : bar->maximum());
+}
+
+QString OutputView::text()
+{
+    flush();
+    return toPlainText();
+}
+
+// What came while it was in sight is placed before it goes.
+void OutputView::setVisible(bool on)
+{
+    flush();
+    QPlainTextEdit::setVisible(on);
+}
 
 // ---------------------------------------------------------------- Browse
 
@@ -1622,11 +1693,7 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
 
     outputTitle_ = strong(tr("Output"));
     column_->addWidget(outputTitle_);
-    output_ = new QPlainTextEdit;
-    output_->setReadOnly(true);
-    output_->setMaximumBlockCount(5000);
-    output_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    output_ = new OutputView;
     column_->addWidget(output_, 1);
 
     connect(run, &Run::event, this, [this, run](const QJsonObject &event) {
@@ -1636,7 +1703,7 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     connect(run, &Run::output, this, [this, run](const QString &line) {
         if (run != run_)
             return;
-        output_->appendPlainText(line);
+        output_->add(line);
         lines_ << line;
         if (lines_.size() > 400)
             lines_.removeFirst();
@@ -1718,11 +1785,7 @@ void RunPage::beginAll(const Catalog &catalog, const QStringList &forEveryone, c
 
     outputTitle_ = strong(tr("Output"));
     column_->addWidget(outputTitle_);
-    output_ = new QPlainTextEdit;
-    output_->setReadOnly(true);
-    output_->setMaximumBlockCount(5000);
-    output_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    output_ = new OutputView;
     column_->addWidget(output_, 1);
 
     emit status(tr("Updating %1")
@@ -1798,7 +1861,7 @@ void RunPage::startAllPhase(const QString &title, Run *run)
         if (run != run_)
             return;
         // Not a sign that the run began: a refused password prints a line of its own and nothing else.
-        output_->appendPlainText(line);
+        output_->add(line);
         lines_ << line;
         if (lines_.size() > 400)
             lines_.removeFirst();
@@ -2122,7 +2185,7 @@ void RunPage::onEvent(const QJsonObject &event)
     } else if (kind == QLatin1String("say")) {
         state_->setText(event["text"].toString());
     } else if (kind == QLatin1String("not_connected")) {
-        output_->appendPlainText(tr("%1 brings %2, which has no effect here: %3.")
+        output_->add(tr("%1 brings %2, which has no effect here: %3.")
                                      .arg(event["package"].toString(), event["path"].toString(), event["why"].toString()));
     } else if (kind == QLatin1String("done")) {
         // The recipe's last event. For a system change the writing into the root (and then the
@@ -2365,7 +2428,7 @@ void RunPage::onFinished(bool ok)
     copied.removeAll(outputFact);
     auto copyText = [this, issue, copied] {
         return tr("The issue:\n%1\n\nThe facts:\n- %2\n\nThe output:\n%3\n")
-            .arg(issue, copied.join(QStringLiteral("\n- ")), output_->toPlainText());
+            .arg(issue, copied.join(QStringLiteral("\n- ")), output_->text());
     };
 
     auto *showOutput = new QPushButton(tr("Show the output"));
@@ -2460,7 +2523,7 @@ void RunPage::cachesFailed(const QJsonObject &answer)
     facts << lines;
     auto copyText = [this, issue, facts] {
         return tr("The issue:\n%1\n\nThe facts:\n- %2\n\nThe output:\n%3\n")
-            .arg(issue, facts.join(QStringLiteral("\n- ")), output_->toPlainText());
+            .arg(issue, facts.join(QStringLiteral("\n- ")), output_->text());
     };
     auto *showOutput = new QPushButton(tr("Show the output"));
     showOutput->setCheckable(true);
@@ -2544,16 +2607,12 @@ void ChangePage::begin(const Words &words, Run *run)
 
     outputTitle_ = strong(tr("Output"));
     column_->addWidget(outputTitle_);
-    output_ = new QPlainTextEdit;
-    output_->setReadOnly(true);
-    output_->setMaximumBlockCount(5000);
-    output_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    output_ = new OutputView;
     column_->addWidget(output_, 1);
 
     connect(run, &Run::output, this, [this, run](const QString &line) {
         if (run == run_)
-            output_->appendPlainText(line);
+            output_->add(line);
     });
     connect(run, &Run::finished, this, [this, run](bool ok) {
         if (run == run_)
@@ -2600,7 +2659,7 @@ void ChangePage::onFinished(bool ok)
                                 tr("Recipe's own message: %1").arg(error)};
         auto copyText = [this, issue, facts] {
             return tr("The issue:\n%1\n\nThe facts:\n- %2\n\nThe output:\n%3\n")
-                .arg(issue, facts.join(QStringLiteral("\n- ")), output_->toPlainText());
+                .arg(issue, facts.join(QStringLiteral("\n- ")), output_->text());
         };
         auto *row = new QHBoxLayout;
         auto *leave = new QPushButton(tr("Back"));
@@ -2610,7 +2669,7 @@ void ChangePage::onFinished(bool ok)
         row->addWidget(copyForAgentButton(copyText));
         done->column()->addLayout(row);
         column_->insertWidget(1, done);
-        const bool printed = !output_->toPlainText().isEmpty();
+        const bool printed = !output_->text().isEmpty();
         outputTitle_->setVisible(printed);
         output_->setVisible(printed);
         if (!printed)
@@ -2626,7 +2685,7 @@ void ChangePage::onFinished(bool ok)
     verdict->column()->addWidget(strong(stoppedByUser ? tr("You stopped it") : words_.failed));
     if (!stoppedByUser)
         verdict->column()->addWidget(text(!reason.isEmpty() ? reason
-                                          : output_->toPlainText().isEmpty() ? tr("It gave no reason and printed nothing.")
+                                          : output_->text().isEmpty() ? tr("It gave no reason and printed nothing.")
                                                                              : tr("The output below ends with the reason."),
                                           true));
     verdict->column()->addWidget(text(words_.left, true));
@@ -2643,14 +2702,14 @@ void ChangePage::onFinished(bool ok)
         const QStringList facts{reason.isEmpty() ? tr("It gave no reason.") : tr("Its own message: %1").arg(reason), words_.left};
         buttons->addWidget(copyForAgentButton([this, issue, facts] {
             return tr("The issue:\n%1\n\nThe facts:\n- %2\n\nThe output:\n%3\n")
-                .arg(issue, facts.join(QStringLiteral("\n- ")), output_->toPlainText());
+                .arg(issue, facts.join(QStringLiteral("\n- ")), output_->text());
         }));
     }
     verdict->column()->addLayout(buttons);
     column_->insertWidget(1, verdict);
 
     // What the command printed is shown as it is; nothing to show when it printed nothing.
-    const bool printed = !output_->toPlainText().isEmpty();
+    const bool printed = !output_->text().isEmpty();
     outputTitle_->setVisible(printed);
     output_->setVisible(printed);
     if (!printed)

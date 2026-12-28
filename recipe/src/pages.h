@@ -9,7 +9,9 @@
 #include <QDialog>
 #include <QJsonObject>
 #include <QMap>
+#include <QPlainTextEdit>
 #include <QSet>
+#include <QTimer>
 
 #include <functional>
 #include <QWidget>
@@ -19,13 +21,29 @@ class QComboBox;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QTreeWidget;
 class QVBoxLayout;
 class Run;
 class StepMark;
+
+// What a run prints, its last lines. They are placed together, ten times a second: a fast
+// build prints thousands, and placing each one by itself takes the window longer than the
+// build takes to print them.
+class OutputView : public QPlainTextEdit {
+public:
+    OutputView();
+    void add(const QString &line);
+    // Everything that was added and is still kept.
+    QString text();
+    void setVisible(bool on) override;
+private:
+    static constexpr int mostLines = 5000;
+    void flush();
+    QStringList held_;
+    QTimer timer_;
+};
 
 // The list of recipes under its own header, search and two boxes. Those stay
 // while the list is drawn again, so typing is not interrupted.
@@ -189,7 +207,7 @@ private:
     QMap<QString, StepMark *> marks_;
     QLabel *title_ = nullptr, *state_ = nullptr, *outputTitle_ = nullptr;
     QProgressBar *bar_ = nullptr;
-    QPlainTextEdit *output_ = nullptr;
+    OutputView *output_ = nullptr;
     QPushButton *stop_ = nullptr;
     QLabel *stopNote_ = nullptr;
     int stepsTotal_ = 0, stepsStarted_ = 0;
@@ -241,7 +259,7 @@ private:
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr;
     QWidget *progress_ = nullptr;
-    QPlainTextEdit *output_ = nullptr;
+    OutputView *output_ = nullptr;
     QLabel *outputTitle_ = nullptr;
     QPushButton *stop_ = nullptr;
     QLabel *stopNote_ = nullptr;
