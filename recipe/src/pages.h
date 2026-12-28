@@ -22,6 +22,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QScrollArea;
 class QTreeWidget;
 class QVBoxLayout;
 class Run;
@@ -57,11 +58,35 @@ signals:
 private:
     // In the list's place when a search matches nothing in it.
     QWidget *noMatch(const Catalog &catalog, const QString &search, bool filtered);
+    // One recipe the list is to show. `turned`: about the other place than its row without the source's filter.
+    // `at`: its place in the catalog.
+    struct Line {
+        const Recipe *recipe;
+        bool turned;
+        qsizetype at;
+    };
+    // The widgets of one, in the grid's row `line`, with a rule above them unless it is the first in sight.
+    struct Row {
+        qsizetype at;
+        int line;
+        QWidget *rule;
+        QList<QWidget *> widgets;
+        bool shown = true, ruled = true;
+    };
+    void drawRows(const QList<Line> &lines);
     QWidget *top_;
     QLabel *title_, *subtitle_;
     QLineEdit *search_;
     QComboBox *from_, *category_;
     QStringList listed_;
+    // The list, and what it was made from; null while something else is shown.
+    QScrollArea *list_ = nullptr;
+    QList<Row> rows_;
+    QWidget *message_ = nullptr;
+    Catalog catalog_;
+    QString origin_;
+    QPalette palette_;
+    QFont font_;
 };
 
 class RecipePage : public Page {
