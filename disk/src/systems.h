@@ -44,6 +44,8 @@ struct Comparison {
     QList<FolderSize> folders; // what the maps are drawn from
     QStringList own;  // files that differ by design: each root names its own partition
     qint64 more = 0;  // differences recab left out of the list
+    // Files recab took from its record of the last copy and did not read.
+    qint64 notReadFiles = 0, notReadBytes = 0;
 
     // Reads recab's answer. An empty `error` means it was understood.
     static Comparison fromJson(const QJsonObject &object, QString *error);
@@ -55,6 +57,8 @@ struct Comparison {
     double alike() const;
     // One sentence on which root is booted and which is the other.
     QString rootsWords() const;
+    // What recab did not read, and how to have all of it read. Empty when it read every file.
+    QString notReadWords() const;
     // What the differences are, as plain text for "Copy for agent".
     QString issue() const;
     QStringList facts() const;

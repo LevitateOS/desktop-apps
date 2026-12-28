@@ -787,6 +787,11 @@ int takeShots(Window &window, const QString &folder)
                    && said.contains(QStringLiteral("Root B")) && said.contains(QStringLiteral("Other — unlocked."))
                    && said.contains(QStringLiteral("Root A is booted and locked; root B is the other root and unlocked.")));
     }
+    expect(QStringLiteral("it says how many files recab did not read, and how to have all of them read"),
+           compared->notReadFiles > 0 && pageText(window.systemsPage()).contains(compared->notReadWords())
+               && compared->copyText().contains(compared->notReadWords())
+               && compared->notReadWords().contains(QStringLiteral("recab compare --read-all"))
+               && !pageText(window.systemsPage()).contains(QStringLiteral("are identical")));
     save("6-compared");
     if (!compared->identical()) {
         // "Copy for agent" puts the differences on the clipboard, and nothing else happens.
