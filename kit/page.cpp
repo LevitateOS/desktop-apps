@@ -1,5 +1,6 @@
 #include "page.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QProgressBar>
@@ -25,6 +26,10 @@ QVBoxLayout *Page::fresh()
     auto *column = new QVBoxLayout(body_);
     column->setContentsMargins(28, 20, 28, 16);
     column->setSpacing(14);
+    if (bloodLook()) {
+        column->setContentsMargins(32, 22, 32, 20);
+        column->setSpacing(16);
+    }
     return column;
 }
 
@@ -33,11 +38,6 @@ void Page::showLoading(const QString &title, const QString &words)
     QVBoxLayout *column = fresh();
     column->addWidget(heading(title));
     column->addWidget(dim(text(words, true)));
-    auto *bar = new QProgressBar;
-    bar->setRange(0, 0);
-    bar->setTextVisible(false);
-    bar->setFixedHeight(8);
-    bar->setMaximumWidth(360);
-    column->addWidget(bar);
+    column->addWidget(progressBar(360));
     column->addStretch();
 }

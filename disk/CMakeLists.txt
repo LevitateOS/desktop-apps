@@ -50,6 +50,10 @@ target_include_directories(disk-gui PRIVATE ../kit)
 target_compile_options(disk-gui PRIVATE -Wall -Wextra)
 target_link_libraries(disk-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
+# The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
+include(../kit/blood/blood.cmake)
+levitate_blood(disk-gui)
+
 include(GNUInstallDirs)
 install(TARGETS disk-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.levitateos.disk.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

@@ -1,5 +1,6 @@
 #include "help.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 #include "release.h"
 
@@ -17,14 +18,6 @@ namespace {
 // piece of code makes true is not here.
 
 const int readingWidth = 720;
-
-QString appName(Frame::App app)
-{
-    return app == Frame::Recipe  ? QObject::tr("Recipe")
-           : app == Frame::Recab ? QObject::tr("Recab")
-           : app == Frame::Updater ? QObject::tr("Updater")
-                                   : QObject::tr("Recdirstat");
-}
 
 // The app that installs a release here: Recab where there are two roots, else the Updater.
 QPair<Frame::App, QString> installerApp()
@@ -215,6 +208,14 @@ QLabel *sectionHead(const QString &words)
 
 } // namespace
 
+QString appTitle(Frame::App app)
+{
+    return app == Frame::Recipe  ? QObject::tr("Recipe")
+           : app == Frame::Recab ? QObject::tr("Recab")
+           : app == Frame::Updater ? QObject::tr("Updater")
+                                   : QObject::tr("Recdirstat");
+}
+
 HelpText helpText(Frame::App app)
 {
     return app == Frame::Recipe ? recipeText() : app == Frame::Recab ? systemText() : diskText();
@@ -232,6 +233,10 @@ void HelpPage::draw(const QStringList &targets)
     targets_ = targets;
     const HelpText t = helpText(app_);
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, t);
+        return;
+    }
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
@@ -338,10 +343,10 @@ void HelpPage::draw(const QStringList &targets)
             row->setSpacing(12);
             auto *words = new QVBoxLayout;
             words->setSpacing(1);
-            words->addWidget(strong(appName(other.first)));
+            words->addWidget(strong(appTitle(other.first)));
             words->addWidget(text(other.second, true));
             row->addLayout(words, 1);
-            auto *open = new QPushButton(tr("Open %1").arg(appName(other.first)));
+            auto *open = new QPushButton(tr("Open %1").arg(appTitle(other.first)));
             connect(open, &QPushButton::clicked, this, [this, app = other.first] { emit startApp(app); });
             row->addWidget(open, 0, Qt::AlignVCenter);
             inside->addLayout(row);

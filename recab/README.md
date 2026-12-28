@@ -176,8 +176,9 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
 
 - `recab` speaks the commands above in recab's JSON and reads no disk. Its state
   is the file `RECAB_STANDIN_STATE`, made from `RECAB_STANDIN_SCENARIO` the first
-  time. The scenarios and the two settings that slow it or hold it part way
-  (`RECAB_STANDIN_SPEED`, `RECAB_STANDIN_HOLD`) are listed at its top.
+  time. The scenarios and the settings that slow it or hold it part way
+  (`RECAB_STANDIN_SPEED`, `RECAB_STANDIN_HOLD`, and `RECAB_STANDIN_GO`, the file that lets it on:
+  the picture run needs that one named) are listed at its top.
 - `root-helper` stands in for `pkexec`: it runs only the exact command forms the
   window is allowed to run and refuses anything else.
   `RECAB_STANDIN_CANCEL=1` is a closed password dialog.

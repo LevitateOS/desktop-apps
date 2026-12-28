@@ -1,5 +1,6 @@
 #include "before.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QAbstractButton>
@@ -69,6 +70,11 @@ void BeforePage::show(const Content &content)
     const int scrolled = scroll_ ? scroll_->verticalScrollBar()->value() : 0;
     content_ = content;
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        showBlood(column);
+        scroll_->verticalScrollBar()->setValue(scrolled);
+        return;
+    }
     column->setContentsMargins(28, 20, 28, 16);
 
     auto *top = new QVBoxLayout;
@@ -201,7 +207,7 @@ QString BeforePage::pageText() const
     for (const QLabel *label : body->findChildren<QLabel *>())
         words << label->text();
     for (const QAbstractButton *button : body->findChildren<QAbstractButton *>())
-        words << button->text();
+        words << (bloodLook() ? button->text() + QLatin1Char('\n') + button->accessibleDescription() : button->text());
     return words.join(QLatin1Char('\n'));
 }
 

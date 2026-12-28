@@ -25,7 +25,7 @@ int main(int argc, char **argv)
                     "see /usr/share/licenses/desktop-apps."));
     parser.addHelpOption();
     parser.addVersionOption();
-    const QCommandLineOption look("look", "From a checkout: a stand-in look, levitate or acorn.", "name");
+    const QCommandLineOption look("look", "From a checkout: a stand-in look, levitate, acorn or blood.", "name");
 #ifndef LEVITATE_NO_STORIES
     const QCommandLineOption shots("shots", "From a checkout: walk every state and action against the stand-in "
                                             "(fixtures/recab), save a picture at each point into this folder, then quit.",
@@ -40,8 +40,7 @@ int main(int argc, char **argv)
 #else
     const bool pictures = false;
 #endif
-    if (parser.isSet(look))
-        applyLook(parser.value(look));
+    takeLook(parser.value(look));
 #ifndef LEVITATE_NO_STORIES
     // A picture run must not reach the person's real system: it needs every stand-in named.
     if (parser.isSet(shots)) {

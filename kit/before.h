@@ -63,6 +63,8 @@ signals:
     void linkClicked();
 
 private:
+    // The same page in the BloodLoss look (blood/pages/).
+    void showBlood(QVBoxLayout *column);
     Content content_;
     // Weak: the page's body is deleted after it is replaced.
     QPointer<QScrollArea> scroll_;

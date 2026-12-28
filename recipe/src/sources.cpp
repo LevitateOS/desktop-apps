@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QPlainTextEdit>
@@ -95,7 +94,7 @@ void SourcesPage::show(const Catalog &catalog)
         // A folder's path is a path: shown as one.
         QLabel *where = text(origin.where(), true);
         if (!origin.remote())
-            where->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+            where->setFont(fixedFont());
         dim(where);
         words->addWidget(where);
         // Said only of a source that one of the two lists does not hold: its recipes are offered for one place.
@@ -149,7 +148,7 @@ void SourcesPage::show(const Catalog &catalog)
             row->setSpacing(14);
             auto *file = new QLabel(QFileInfo(problem.path).fileName());
             file->setTextFormat(Qt::PlainText);
-            file->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+            file->setFont(fixedFont());
             file->setMinimumWidth(130);
             row->addWidget(file, 0, Qt::AlignTop);
             row->addWidget(text(problem.problem, true), 1);

@@ -1,5 +1,6 @@
 #include "firewall.h"
 
+#include "blood/blocks.h"
 #include "parts.h"
 #include "progpath.h"
 #include "run.h"
@@ -45,6 +46,11 @@ QLabel *plain(const QString &words)
 
 QLabel *bold(const QString &words)
 {
+    if (bloodLook()) {
+        QLabel *label = strong(breakable(words));
+        label->setWordWrap(true);
+        return label;
+    }
     QLabel *label = plain(words);
     QFont font = label->font();
     font.setBold(true);
@@ -116,6 +122,8 @@ QString copyText(const QStringList &arguments, const QString &said)
 // A title over a box of rows.
 QVBoxLayout *section(QVBoxLayout *column, const QString &name)
 {
+    if (bloodLook())
+        return blood::section(column, name);
     column->addSpacing(6);
     column->addWidget(bold(name));
     auto *panel = new Panel;
@@ -470,6 +478,10 @@ void FirewallPage::draw()
     wide->setContentsMargins(28, 20, 28, 16);
     auto *inside = new QWidget;
     inside->setMaximumWidth(ColumnWidth);
+    if (bloodLook()) {
+        wide->setContentsMargins(32, 22, 32, 20);
+        inside->setMaximumWidth(1000);
+    }
     auto *column = new QVBoxLayout(inside);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(8);
@@ -570,15 +582,15 @@ void FirewallPage::drawList(QVBoxLayout *column)
     }
     if (state_.isEmpty()) {
         column->addWidget(dim(plain(tr("Asking recfirewall what may reach this computer."))));
-        auto *bar = new QProgressBar;
-        bar->setRange(0, 0);
-        bar->setTextVisible(false);
-        bar->setFixedHeight(8);
-        bar->setMaximumWidth(360);
-        column->addWidget(bar);
+        column->addWidget(progressBar(360));
         return;
     }
     drawStatus(column);
+    if (bloodLook()) {
+        drawDoors(column);
+        drawRefused(column);
+        return;
+    }
 
     // ---- Open
     QVBoxLayout *open = section(column, tr("Open"));
@@ -623,6 +635,12 @@ void FirewallPage::drawList(QVBoxLayout *column)
         }
     }
 
+    drawRefused(column);
+}
+
+// What was refused, what other programs opened, and the check of one device.
+void FirewallPage::drawRefused(QVBoxLayout *column)
+{
     // ---- Refused in the last hour
     const QJsonValue refusedLately = state_.value(QLatin1String("refused_lately"));
     if (refusedLately.isNull() || !refusedLately.toArray().isEmpty()) {
@@ -871,6 +889,8 @@ void FirewallPage::drawPreview(QVBoxLayout *column)
     if (!preview_.isEmpty()) {
         QPushButton *go = push(opening ? tr("Open it") : tr("Close it"), QStringLiteral("fw-go"), [this] { change(); });
         go->setEnabled(!run_);
+        if (bloodLook())
+            blood::setKind(go, blood::Kind::Main);
         line->addWidget(go);
     }
     column->addSpacing(6);

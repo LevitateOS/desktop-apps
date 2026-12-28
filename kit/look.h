@@ -10,7 +10,11 @@
 // "levitate": the LevitateOS dark green palette (sage accent). "acorn": the
 // AcornOS dark palette (sand accent). On a real desktop an app takes the desktop's
 // own style and colours and this is never called.
+// "blood": the BloodLoss look (blood/), in a build that has it.
 void applyLook(const QString &look);
+// What every app calls first, with the word after --look: that look, or, without
+// a word, the BloodLoss look on BloodLoss and else the desktop's own.
+void takeLook(const QString &look);
 
 // Let the event loop run for a while.
 void settle(int milliseconds);

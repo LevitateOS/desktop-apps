@@ -1,5 +1,6 @@
 #include "frame.h"
 
+#include "blood/blocks.h"
 #include "firstrun.h"
 #include "help.h"
 #include "look.h"
@@ -47,8 +48,10 @@ bool sharedKey(const QString &key)
 class RailButton : public QAbstractButton {
     Q_OBJECT
 public:
-    RailButton(const QString &title, QWidget *parent = nullptr)
+    // `icon`: a line icon in front of the words, in the BloodLoss look.
+    RailButton(const QString &title, const QString &icon, QWidget *parent = nullptr)
         : QAbstractButton(parent)
+        , icon_(icon)
     {
         setText(title);
         setCheckable(true);
@@ -56,7 +59,7 @@ public:
         setCursor(Qt::PointingHandCursor);
         setAttribute(Qt::WA_Hover);
         setAccessibleName(title);
-        setFixedHeight(32);
+        setFixedHeight(bloodLook() ? 44 : 32);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
     void setBadge(int count, bool warn)
@@ -86,8 +89,33 @@ protected:
         }
         QAbstractButton::keyPressEvent(event);
     }
+    void paintBlood()
+    {
+        QPainter painter(this);
+        const bool on = isChecked();
+        painter.fillRect(rect(), on ? blood::bone : underMouse() ? blood::raised : blood::black);
+        painter.drawPixmap(16, 12, blood::icon(icon_, 20, on ? blood::black : blood::grey, devicePixelRatioF()));
+        int right = width() - 16;
+        if (count_ > 0) {
+            const QString number = QString::number(count_);
+            painter.setFont(blood::mono(15));
+            painter.setPen(on ? blood::black : warn_ ? blood::bone : blood::soft);
+            painter.drawText(rect().adjusted(0, 0, -16, 0), Qt::AlignVCenter | Qt::AlignRight, number);
+            right -= painter.fontMetrics().horizontalAdvance(number) + 10;
+        }
+        painter.setFont(blood::mono(16, on));
+        painter.setPen(on ? blood::black : blood::bone);
+        painter.drawText(QRect(48, 0, right - 48, height()), Qt::AlignVCenter | Qt::AlignLeft,
+                         painter.fontMetrics().elidedText(blood::small(text()), Qt::ElideRight, right - 48));
+        if (hasFocus())
+            blood::frame(&painter, rect().adjusted(3, 3, -3, -3), on ? blood::black : blood::bone);
+    }
     void paintEvent(QPaintEvent *) override
     {
+        if (bloodLook()) {
+            paintBlood();
+            return;
+        }
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const QPalette &p = palette();
@@ -144,6 +172,7 @@ protected:
     }
 
 private:
+    QString icon_;
     bool warn_ = false;
     int count_ = 0;
 };
@@ -159,7 +188,7 @@ protected:
     {
         QColor colour = palette().color(QPalette::WindowText);
         colour.setAlphaF(0.13f);
-        QPainter(this).fillRect(rect(), colour);
+        QPainter(this).fillRect(rect(), bloodLook() ? blood::line : colour);
     }
 };
 
@@ -171,14 +200,26 @@ const AppInfo apps[] = {{"Recipe", "recipe-gui", "LEVITATE_APP_RECIPE"},
                         {"Recdirstat", "disk-gui", "LEVITATE_APP_DISK"},
                         {"Updater", "updater-gui", "LEVITATE_APP_UPDATER"}};
 
+// The line icon of an entry, by its key.
+QString railIcon(const QString &key)
+{
+    static const QMap<QString, QString> icons = {{"browse", "search"}, {"installed", "check"}, {"sources", "web"},
+                                                 {"storage", "sliders"}, {"help", "chat"}, {"home", "hearts"},
+                                                 {"settings", "sliders"}, {"firewall", "lock"}, {"disk", "sliders"},
+                                                 {"mess", "trash"}, {"folder", "folder"}, {"systems", "hearts"}, {"updates", "down"}};
+    return icons.value(key, QStringLiteral("doc"));
+}
+
 QWidget *rail(QWidget *parent)
 {
     auto *widget = new QWidget(parent);
     widget->setFixedWidth(196);
     widget->setAutoFillBackground(true);
     QPalette p = widget->palette();
-    p.setColor(QPalette::Window, shade(p, 0.07));
+    p.setColor(QPalette::Window, bloodLook() ? blood::black : shade(p, 0.07));
     widget->setPalette(p);
+    if (bloodLook())
+        widget->setFixedWidth(230);
     return widget;
 }
 
@@ -209,20 +250,28 @@ Frame::Frame(App app, QWidget *parent)
         title->setFont(f);
         title->setContentsMargins(10, 4, 10, 2);
     }
+    QWidget *under = rule();
     railColumn->addWidget(title);
     railColumn->addSpacing(4);
-    railColumn->addWidget(rule());
+    railColumn->addWidget(under);
     railColumn->addSpacing(4);
+    if (bloodLook()) {
+        // The window's title bar has the app's name; the rail is its entries.
+        railColumn->setContentsMargins(0, 4, 0, 12);
+        railColumn->setSpacing(0);
+        title->hide();
+        under->hide();
+    }
 
     appEntries_ = new QWidget;
     auto *own = new QVBoxLayout(appEntries_);
     own->setContentsMargins(0, 0, 0, 0);
-    own->setSpacing(2);
+    own->setSpacing(bloodLook() ? 0 : 2);
     railColumn->addWidget(appEntries_);
     railColumn->addStretch();
     // The shared entry, below the gap. The Updater has its two pages only.
     if (app != Updater) {
-        auto *help = new RailButton(tr("Help"));
+        auto *help = new RailButton(tr("Help"), railIcon(helpKey()));
         help->setAccessibleDescription(tr("How %1 works and where to look when something is wrong").arg(tr(apps[app].name)));
         entries_.insert(helpKey(), help);
         order_ << help;
@@ -283,6 +332,15 @@ Frame::Frame(App app, QWidget *parent)
     status->addWidget(releaseButton_);
     // The Updater is the check for updates itself.
     releaseButton_->setVisible(app != Updater);
+    if (bloodLook()) {
+        line->setFixedHeight(38);
+        status->setContentsMargins(16, 0, 10, 0);
+        status_->setFont(blood::mono(15));
+        releaseButton_->setFont(blood::mono(15));
+        // What one presses stands together at the right end.
+        status->removeItem(statusExtras_);
+        status->insertLayout(status->indexOf(releaseButton_), statusExtras_);
+    }
     outer->addWidget(line);
 
     flashTimer_ = new QTimer(this);
@@ -315,13 +373,20 @@ void Frame::setContent(QWidget *content)
 
 void Frame::addEntry(const QString &key, const QString &title)
 {
-    auto *button = new RailButton(title);
+    auto *button = new RailButton(title, railIcon(app_ == Recdirstat && key == QLatin1String("browse") ? QStringLiteral("folder") : key));
     entries_.insert(key, button);
     // Before the shared entry (Help), which is last in the order where there is one.
     order_.insert(order_.size() - (entries_.contains(helpKey()) ? 1 : 0), button);
     static_cast<QVBoxLayout *>(appEntries_->layout())->addWidget(button);
     connect(button, &QAbstractButton::clicked, this, [this, key] { choose(key); });
     connect(button, &RailButton::stepped, this, [this, button](int by) { step(button, by); });
+    // The keyboard goes down the rail, Help last, and starts at the first entry.
+    if (bloodLook()) {
+        if (entries_.contains(helpKey()))
+            setTabOrder(button, entries_.value(helpKey()));
+        if (selected_.isEmpty())
+            button->setFocus();
+    }
     if (selected_.isEmpty())
         mark(key);
 }

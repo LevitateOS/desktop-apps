@@ -4,7 +4,6 @@
 
 #include <QApplication>
 #include <QButtonGroup>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -397,7 +396,7 @@ void HomePage::rows(QVBoxLayout *list, const HomeModel &m)
                     one->addWidget(side, 0, Qt::AlignTop);
                 }
                 QLabel *code = text(breakable(l.second), true);
-                code->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+                code->setFont(fixedFont());
                 QPalette cp = code->palette();
                 cp.setColor(QPalette::WindowText, ink);
                 code->setPalette(cp);
@@ -684,7 +683,7 @@ void OutputPage::show(const QString &title, const QString &words, const QStringL
     view->setReadOnly(true);
     view->setPlainText(output_);
     view->setLineWrapMode(QPlainTextEdit::NoWrap);
-    view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    view->setFont(fixedFont());
     view->setTabChangesFocus(true);
     view->setAccessibleName(tr("Output"));
     column->addWidget(view, 3);

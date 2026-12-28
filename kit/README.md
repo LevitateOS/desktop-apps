@@ -7,7 +7,7 @@ only: no stylesheet.
 
 | File | What |
 |---|---|
-| `look.*` | a stand-in look from a checkout (`--look`), and `settle` for the picture modes |
+| `look.*` | the look an app starts with (`takeLook`), a stand-in look from a checkout (`--look`), and `settle` for the picture modes |
 | `parts.*` | small widgets: text, `Card`, `Panel`, `ElidedLabel`, `ClickLabel`, `Mood` colours |
 | `page.*` | `Page`, the base of every page (it rebuilds itself; says "loading") |
 | `run.*` | `Run`, one command and its JSON events; `stop()` asks it to end |
@@ -24,6 +24,7 @@ only: no stylesheet.
 | `firewallstory.*` | its checks and pictures, the same in both apps; only the picture modes use it |
 | `fixtures/` | the stand-ins of the Firewall page: `recfirewall`, and `root-helper` in place of `pkexec` |
 | `before.*` | `BeforePage`: what will happen, shown before anything starts (below) |
+| `blood/` | the look of BloodLoss: style, building blocks, art, letters, and how the shared pages are drawn in it (below); only with `-DLEVITATE_BLOODLOSS=ON` |
 
 ## The frame
 
@@ -231,6 +232,109 @@ nothing. It has: "Welcome to APP", what the app is for and never does (Help's),
   the page the app is on.
 - Help has "Show the first page again" (`Frame::showFirstRun`). It does not change
   what was remembered.
+
+## The BloodLoss look
+
+`blood/` holds the look of BloodLoss: black, bone and one red, square, with one tall headline on a page. It is
+compiled in with `-DLEVITATE_BLOODLOSS=ON` (default OFF), and worn on BloodLoss (`ID=bloodloss` in
+`/etc/os-release`) or with `--look blood`. A build without the option has none of its sources or art:
+`bloodLook()` is then false at compile time, and what stands behind it is left out.
+
+`takeLook` puts on the palette, the letters and `BloodStyle`, so every button, field, box, list, menu and
+tooltip has the look by itself. So have the frame, the parts (`heading`, `strong`, `text`, `dim`, `rule`, `Panel`,
+`Card`, `Verdict`, `ClickLabel`, `StepMark`, `progressBar`) and the kit's own pages. A page nobody drew for
+this look is therefore whole and in style; draw it when the drawing has another layout.
+
+### A page with a layout of its own
+
+Leave the page's model, signals and slots alone, and give it a second way to build its widgets:
+
+```cpp
+// src/pages.h, in the class
+void drawBlood(QVBoxLayout *column);   // the BloodLoss look (blood/storage.cpp)
+
+// src/pages.cpp, where the page is built
+QVBoxLayout *column = fresh();
+if (bloodLook()) {
+    drawBlood(column);
+    return;
+}
+
+// src/blood/storage.cpp, named in CMakeLists.txt: levitate_blood(recipe-gui src/blood/browse.cpp src/blood/storage.cpp)
+#include "../pages.h"
+#include "blood/blocks.h"
+using namespace blood;
+
+void StoragePage::drawBlood(QVBoxLayout *column)
+{
+    column->addWidget(new Headline(tr("Recipe holds %1").arg(bytesText(all))));
+    QVBoxLayout *page = scrolled(column, 0);
+    auto *row = new Row(tr("Downloads"), tr("For programs that are not installed."), "down");
+    row->right()->addWidget(new Name(bytesText(size), 16, soft));
+    QPushButton *remove = button(tr("Remove"));
+    connect(remove, &QPushButton::clicked, this, [this] { emit clean("downloads"); });
+    row->right()->addWidget(remove);
+    page->addWidget(row);
+    page->addStretch();
+}
+```
+
+- `recipe/src/blood/browse.cpp` is a whole page made this way. What both looks share (which button a program
+  gets, the request for an agent) is a function of the page that both call.
+- Give every text as the app writes it, "Copy for agent", and keep object names and accessible names: the
+  checks and screen readers read `text()`. The look draws names and buttons without capitals and the headline in
+  capitals. A file or folder name goes in a `value()`, which is drawn as it is (`strong()` is a `Name`, which is
+  not); a widget that shows a path or a command's words takes `fixedFont()` of the parts.
+- `button`, `read` and other short names can be hidden by a member of the page: write `blood::button` there.
+- Say only what the app knows. All that the usual look can do stays reachable.
+- One `Kind::Main` on a page. The drop (`Failure`) is for failures only.
+- With the option off a function behind `if (bloodLook())` is never linked, so its file is only in `levitate_blood`.
+  Members that hold widgets are plain Qt types (`QWidget *`), so a page's header needs nothing of `blood/`.
+
+### `blood/blood.h`
+
+| | |
+|---|---|
+| `bloodLook()` | whether the look is on |
+| `black raised line grey soft bone red fill wrong` | the colours: ground, under the pointer, lines, second text, reading text, names, the pulse, the main button, words of an error |
+| `mono(px, medium)`, `read(px)`, `tall(px)` | the letters: what one presses, names and values; sentences; the headline |
+| `small(words)` | words as this look writes what one presses: no capitals, but for names written their own way, single letters and paths |
+| `icon(name, px, colour, ratio)` | a line icon: `search check web sliders chat folder hearts lock trash jar doc down up open brush x bt home key copy re plus user pic term bell` |
+| `dots(name, px, ratio)`, `programArt(name, category)` | pixel art of `blood/art` at a whole number of dots; which art a program has |
+| `still()` | nothing moves: animations are off, or a picture run |
+
+### `blood/blocks.h`
+
+| | |
+|---|---|
+| `button(words, kind, height)`, `setKind(button, kind, height)` | `Kind::Main` red, `Bone` filled, `Line` outlined (every plain `QPushButton`), `Quiet` words only; 44 high in rows, 48 at the end of a page |
+| `buttonRow({a, b}, after)` | buttons from the left, with grey words after them |
+| `Name(words, px, colour)` | a name or value in mono, on one line with an ellipsis (or `setWordWrap`) |
+| `value`, `sentence`, `note` | a value as it is, reading text, the same in grey; all wrap |
+| `Headline(words, px)` | the one big line, 60 on most pages; takes the width it gets |
+| `Pulse` | a `QProgressBar`: range 0,0 moves, any other is the share done; `setCalm(beats, changes)` is the line at rest, with a bone beat for each change. `progressBar()` of the parts makes one |
+| `Row(name, under, icon, height)` | a row under a thin line; `right()` for values and buttons, `words()` for more under the name, `setMarked` |
+| `Facts(width)` | `add(word, value)`: facts under thin lines |
+| `section(into, name, lined)`, `scrolled(into, spacing)`, `thinLine()` | a named group (`lined` false for `Row`s and `Facts`); the scrolled part of a page; a line |
+| `Box(strong)`, `outputBox(view, title)` | a one-pixel frame with a `column()`; a command's output |
+| `Cells(narrowest, height)` | cells that share their lines, as many beside each other as fit: `add`, then `arrange()` after hiding or showing some |
+| `ChoiceBox(name, words)`, `Segments(names, chosen)` | one of a few places (a `QRadioButton`); buttons side by side |
+| `ProgramPicture(name, category, iconFile, px)` | a program's art, its icon of the theme Blood, its own icon, or its letter in dots |
+| `Dots(art, px, dimmed)` | pixel art, 48 or 96, and 120 to 144 for `door-open`, `door-closed`, `keys-large`, `lens-large`. Small: `books camera candle compass cube die dish ear eye folder hammer heart inner-ear jar keys lens palette papers parcel pen sieve stethoscope table thermometer two-hearts world` |
+| `Art(name, height, dim)` | `hearts`, `hearts-broken-a`, `hearts-broken-b`, `drop-shrug`, `drop-plaster`; `dim` darkens A (`Left`) or B (`Right`) |
+| `Roots(a, b, height, dim, art)` | the hearts between A and B with the lines under each; `Roots::beats(width, height)` are the places for the pulse under it |
+| `Failure(headline, words, drop)` | the drop beside the headline; `column()`, `facts()`, `buttons()`, `setNote()` |
+
+`blood/fonts` is made by `blood/make_assets.py` from the fonts of the BloodLoss sources; the OFL texts are beside
+them and installed with the apps.
+
+### Building and looking
+
+```sh
+cmake -S . -B build-blood -G Ninja -DLEVITATE_BLOODLOSS=ON && cmake --build build-blood
+```
+
+Then the picture run of the app's README with `--look blood`. Every flow check holds in all looks.
 
 ## Checks
 

@@ -11,6 +11,7 @@
 
 #include <functional>
 
+class QProgressBar;
 class QVBoxLayout;
 
 // For a tooltip or a message box, which would read markup in `words`: the same words as formatted text.
@@ -26,6 +27,10 @@ QLabel *dim(QLabel *label);
 QLabel *strong(const QString &words);
 QLabel *heading(const QString &words);
 QWidget *rule();
+// For paths, files and what a command says: the desktop's fixed-width font.
+QFont fixedFont();
+// The bar of something under way: moving until it is given a range. `widest`: 0 for all the room there is.
+QProgressBar *progressBar(int widest = 0);
 
 // A framed box on the view colour: a list, a group of facts.
 class Panel : public QFrame {

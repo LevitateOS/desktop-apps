@@ -29,6 +29,8 @@ sudo cmake --install build --prefix /usr/local
 
 One app alone: `cmake -S recipe -B build/recipe -G Ninja && cmake --build build/recipe`.
 
+On BloodLoss the apps have a look of their own: add `-DLEVITATE_BLOODLOSS=ON` (see [`kit/`](kit/README.md#the-bloodloss-look)).
+
 ## Work on the apps
 
 Each folder has a README with its settings and source files. To try a window without touching your computer, use the stand-ins in its `fixtures/` folder (the Updater also uses those in `kit/fixtures/`): small programs that answer like the real tools. With `LEVITATE_STORIES` on (the default) an app also has `--shots FOLDER`, which walks its pages and saves pictures; use it only with the settings its README gives. Shared parts are in [`kit/`](kit/).

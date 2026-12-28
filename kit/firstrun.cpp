@@ -1,5 +1,6 @@
 #include "firstrun.h"
 
+#include "blood/blood.h"
 #include "help.h"
 #include "look.h"
 #include "parts.h"
@@ -57,6 +58,10 @@ void FirstRunPage::draw()
 {
     const HelpText t = helpText(app_);
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column);
+        return;
+    }
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);

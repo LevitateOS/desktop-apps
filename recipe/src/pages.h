@@ -93,6 +93,15 @@ private:
         bool shown = true, ruled = true;
     };
     void drawRows(const QList<Line> &lines);
+    // What is next to do with one: Install, Update or Open, or the words for why there is no button.
+    QWidget *action(const Recipe &recipe, bool turned);
+    // The request for the person's own agent to write a recipe: `issue`, and what this window knows of `search`.
+    QString request(const Catalog &catalog, const QString &search, const QString &issue) const;
+    // The BloodLoss look (blood/browse.cpp): the header, and the list as cells with a picture each.
+    void dressTop();
+    void showCells(const Catalog &catalog, const QString &category, const QString &search, const QString &origin,
+                   const QList<Line> &lines);
+    void drawCells(const QList<Line> &lines);
     QWidget *top_;
     QLabel *title_, *subtitle_;
     QLineEdit *search_;
@@ -102,6 +111,8 @@ private:
     QScrollArea *list_ = nullptr;
     QList<Row> rows_;
     QWidget *message_ = nullptr;
+    QWidget *cells_ = nullptr, *notHere_ = nullptr; // of the BloodLoss look
+    QString wanted_;                                // the request its "Copy for agent" copies
     Catalog catalog_;
     QString origin_;
     QPalette palette_;

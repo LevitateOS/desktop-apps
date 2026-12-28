@@ -1,5 +1,6 @@
 #include "pages.h"
 
+#include "blood/blocks.h"
 #include "client.h"
 #include "parts.h"
 #include "words.h"
@@ -11,7 +12,6 @@
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -43,6 +43,8 @@ QPushButton *primary(const QString &words)
 {
     auto *button = new QPushButton(words);
     button->setDefault(true);
+    if (bloodLook())
+        blood::setKind(button, blood::Kind::Main);
     return button;
 }
 
@@ -520,7 +522,7 @@ OutputView::OutputView()
     setReadOnly(true);
     setUndoRedoEnabled(false);
     setLineWrapMode(QPlainTextEdit::NoWrap);
-    setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    setFont(fixedFont());
     timer_.setSingleShot(true);
     timer_.setInterval(100);
     connect(&timer_, &QTimer::timeout, this, &OutputView::flush);
@@ -627,6 +629,8 @@ BrowsePage::BrowsePage(QWidget *parent)
     // Above the list, which `fresh` puts last; the header must not grow with the window.
     top_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     static_cast<QVBoxLayout *>(layout())->insertWidget(0, top_);
+    if (bloodLook())
+        dressTop();
 }
 
 void BrowsePage::showLoading(const QString &title, const QString &words)
@@ -634,6 +638,7 @@ void BrowsePage::showLoading(const QString &title, const QString &words)
     top_->hide();
     listed_.clear();
     list_ = nullptr;
+    cells_ = notHere_ = nullptr;
     Page::showLoading(title, words);
 }
 
@@ -669,6 +674,10 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
         listed_ << shown->name;
         lines << Line{shown, shown != &each, at};
         wanted << at;
+    }
+    if (bloodLook()) {
+        showCells(catalog, category, search, origin, lines);
+        return;
     }
 
     // The rows of a list that is still true stay, and the ones not asked for are hidden: making them again at
@@ -716,6 +725,52 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
         inner->show();
     list_->verticalScrollBar()->setValue(0);
     list_->horizontalScrollBar()->setValue(0);
+}
+
+QWidget *BrowsePage::action(const Recipe &recipe, bool turned)
+{
+    const Catalog &catalog = catalog_;
+    const QString name = recipe.name;
+    const Place place = recipe.place;
+    // Software can be in several places; the button is for what is next to do.
+    QList<const InstalledItem *> held = catalog.installedEverywhere(name);
+    const UpdateItem *newer = catalog.update(name);
+    if (turned) {
+        held.removeIf([place](const InstalledItem *item) { return (item->place == Place::Me) != (place == Place::Me); });
+        newer = catalog.update(name, place);
+        if (!newer && place == Place::Computer)
+            newer = catalog.update(name, Place::Other);
+    }
+    const QList<Place> places = catalog.installPlaces(name);
+    const bool inOther = catalog.inOtherRoot(name) && !(turned && place == Place::Me);
+    bool onlyOther = !held.isEmpty();
+    for (const InstalledItem *item : held)
+        onlyOther = onlyOther && item->place == Place::Other;
+    if (newer) {
+        const Place where = newer->place;
+        auto *button = new QPushButton(tr("Update"));
+        connect(button, &QPushButton::clicked, this, [this, name, where] { emit update(name, where); });
+        return button;
+    }
+    if (held.isEmpty() && !inOther && (!catalog.unavailable(name, place).isEmpty() || !places.contains(place)))
+        return dim(text(tr("Not available")));
+    if (held.isEmpty() && !inOther) {
+        // The row is about the place it goes to: "for me" when it is offered.
+        auto *button = new QPushButton(tr("Install"));
+        connect(button, &QPushButton::clicked, this, [this, name, place] { emit install(name, place); });
+        return button;
+    }
+    if (const InstalledItem *mine = catalog.installedItem(name, Place::Me); held.contains(mine) && mine->inStore && !mine->menu.isEmpty()) {
+        // The rule of the program's page and of Installed: only software with a menu entry has
+        // something to open.
+        auto *button = new QPushButton(tr("Open"));
+        button->setAccessibleName(tr("Open %1").arg(recipe.shown()));
+        connect(button, &QPushButton::clicked, this, [this, name] { emit open(name, Place::Me); });
+        return button;
+    }
+    return dim(text(onlyOther || held.isEmpty()
+                        ? (catalog.otherRoot.isEmpty() ? tr("In the other root") : tr("In root %1").arg(catalog.otherRoot))
+                        : tr("Installed")));
 }
 
 // Every row of `lines`, all in sight.
@@ -784,46 +839,7 @@ void BrowsePage::drawRows(const QList<Line> &lines)
                         row, 2);
         grid->addWidget(dim(text(recipe.version)), row, 3);
 
-        // Software can be in several places; the button is for what is next to do.
-        QList<const InstalledItem *> held = catalog.installedEverywhere(name);
-        const UpdateItem *newer = catalog.update(name);
-        if (turned) {
-            held.removeIf([place](const InstalledItem *item) { return (item->place == Place::Me) != (place == Place::Me); });
-            newer = catalog.update(name, place);
-            if (!newer && place == Place::Computer)
-                newer = catalog.update(name, Place::Other);
-        }
-        const QList<Place> places = catalog.installPlaces(name);
-        const bool inOther = catalog.inOtherRoot(name) && !(turned && place == Place::Me);
-        bool onlyOther = !held.isEmpty();
-        for (const InstalledItem *item : held)
-            onlyOther = onlyOther && item->place == Place::Other;
-        if (newer) {
-            const Place where = newer->place;
-            auto *button = new QPushButton(tr("Update"));
-            connect(button, &QPushButton::clicked, this, [this, name, where] { emit update(name, where); });
-            grid->addWidget(button, row, 4, Qt::AlignRight);
-        } else if (held.isEmpty() && !inOther && (!unavailable.isEmpty() || !places.contains(place))) {
-            grid->addWidget(dim(text(tr("Not available"))), row, 4, Qt::AlignRight);
-        } else if (held.isEmpty() && !inOther) {
-            // The row is about the place it goes to: "for me" when it is offered.
-            auto *button = new QPushButton(tr("Install"));
-            connect(button, &QPushButton::clicked, this, [this, name, place] { emit install(name, place); });
-            grid->addWidget(button, row, 4, Qt::AlignRight);
-        } else if (const InstalledItem *mine = catalog.installedItem(name, Place::Me);
-                   held.contains(mine) && mine->inStore && !mine->menu.isEmpty()) {
-            // The rule of the program's page and of Installed: only software with a menu entry has
-            // something to open.
-            auto *button = new QPushButton(tr("Open"));
-            button->setAccessibleName(tr("Open %1").arg(recipe.shown()));
-            connect(button, &QPushButton::clicked, this, [this, name] { emit open(name, Place::Me); });
-            grid->addWidget(button, row, 4, Qt::AlignRight);
-        } else {
-            grid->addWidget(dim(text(onlyOther || held.isEmpty()
-                                         ? (catalog.otherRoot.isEmpty() ? tr("In the other root") : tr("In root %1").arg(catalog.otherRoot))
-                                         : tr("Installed"))),
-                            row, 4, Qt::AlignRight);
-        }
+        grid->addWidget(action(recipe, turned), row, 4, Qt::AlignRight);
         QList<QWidget *> widgets;
         for (QObject *child : inner->children().mid(before))
             if (child->isWidgetType() && child != above)
@@ -835,27 +851,53 @@ void BrowsePage::drawRows(const QList<Line> &lines)
     column->addWidget(list_, 1);
 }
 
+QString BrowsePage::request(const Catalog &catalog, const QString &search, const QString &issue) const
+{
+    QStringList libraries;
+    for (const Recipe &recipe : catalog.recipes)
+        if (!search.isEmpty() && !recipe.listed() && matches(recipe, search))
+            libraries << recipe.name;
+    QStringList read, notRead, facts;
+    for (const Origin &origin : catalog.origins)
+        (origin.problem.isEmpty() ? read : notRead) << origin.shown();
+    if (!search.isEmpty())
+        facts << tr("Searched for: %1").arg(search);
+    if (!read.isEmpty())
+        facts << tr("Sources read: %1.").arg(read.join(tr(", ")));
+    if (!notRead.isEmpty())
+        facts << tr("Sources with a problem: %1.").arg(notRead.join(tr(", ")));
+    if (catalog.unreadable)
+        facts << counted(catalog.unreadable, tr("%1 recipe could not be read."), tr("%1 recipes could not be read."));
+    if (!libraries.isEmpty())
+        facts << tr("Libraries that match, which Browse does not list: %1.").arg(libraries.join(tr(", ")));
+    const QStringList own = catalog.ownFolders();
+    facts << (own.size() == 1
+                  ? tr("Your own recipes are in %1. A new one goes there, one .rhai file for each.").arg(own.first())
+              : own.size() > 1
+                  ? tr("Your own recipes are in %1. A new one goes into one of these, one .rhai file for each.").arg(namesList(own))
+                  : tr("A folder of your own recipes, one .rhai file for each, is read after `recipe source add --path FOLDER`."));
+    facts << tr("A recipe pins one version and its checksum.");
+    facts << tr("`recipe info FILE` reads a recipe file without running it and says what it is missing.");
+    return tr("The issue:\n%1\n\nThe facts:\n- %2\n").arg(issue, facts.join(QStringLiteral("\n- ")));
+}
+
 QWidget *BrowsePage::noMatch(const Catalog &catalog, const QString &search, bool filtered)
 {
     bool elsewhere = false;
-    QStringList libraries;
-    for (const Recipe &recipe : catalog.recipes) {
-        if (!matches(recipe, search))
-            continue;
-        if (recipe.listed())
-            elsewhere = true;
-        else
-            libraries << recipe.name;
-    }
+    for (const Recipe &recipe : catalog.recipes)
+        elsewhere = elsewhere || (recipe.listed() && matches(recipe, search));
     auto *outer = new QWidget;
     auto *centred = new QHBoxLayout(outer);
-    centred->setContentsMargins(0, 36, 0, 16);
+    centred->setContentsMargins(0, bloodLook() ? 8 : 36, 0, 16);
     auto *block = new QWidget;
     block->setMaximumWidth(560);
     auto *column = new QVBoxLayout(block);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(10);
-    centred->addStretch(1);
+    if (bloodLook())
+        block->setMaximumWidth(860);
+    else
+        centred->addStretch(1);
     centred->addWidget(block, 100, Qt::AlignTop);
     centred->addStretch(1);
     auto *clearSearch = new QPushButton(tr("Clear the search"));
@@ -878,28 +920,7 @@ QWidget *BrowsePage::noMatch(const Catalog &catalog, const QString &search, bool
         column->addWidget(dim(text(tr("Your own agent can write one. Copy this request and paste it to your agent. The program "
                                       "shows up here once its recipe is in a folder Recipe reads and the recipes are read again."),
                                    true)));
-        QStringList read, notRead, facts;
-        for (const Origin &origin : catalog.origins)
-            (origin.problem.isEmpty() ? read : notRead) << origin.shown();
-        facts << tr("Searched for: %1").arg(search);
-        if (!read.isEmpty())
-            facts << tr("Sources read: %1.").arg(read.join(tr(", ")));
-        if (!notRead.isEmpty())
-            facts << tr("Sources with a problem: %1.").arg(notRead.join(tr(", ")));
-        if (catalog.unreadable)
-            facts << counted(catalog.unreadable, tr("%1 recipe could not be read."), tr("%1 recipes could not be read."));
-        if (!libraries.isEmpty())
-            facts << tr("Libraries that match, which Browse does not list: %1.").arg(libraries.join(tr(", ")));
-        const QStringList own = catalog.ownFolders();
-        facts << (own.size() == 1
-                      ? tr("Your own recipes are in %1. A new one goes there, one .rhai file for each.").arg(own.first())
-                  : own.size() > 1
-                      ? tr("Your own recipes are in %1. A new one goes into one of these, one .rhai file for each.").arg(namesList(own))
-                      : tr("A folder of your own recipes, one .rhai file for each, is read after `recipe source add --path FOLDER`."));
-        facts << tr("A recipe pins one version and its checksum.");
-        facts << tr("`recipe info FILE` reads a recipe file without running it and says what it is missing.");
-        const QString copied = tr("The issue:\n%1\n\nThe facts:\n- %2\n")
-                                   .arg(tr("No recipe matches “%1”. Write one.").arg(search), facts.join(QStringLiteral("\n- ")));
+        const QString copied = request(catalog, search, tr("No recipe matches “%1”. Write one.").arg(search));
         auto *panel = new Panel;
         QLabel *words = text(copied.trimmed(), true);
         words->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -919,6 +940,7 @@ void BrowsePage::showProblem(const QString &problem)
     top_->hide();
     listed_.clear();
     list_ = nullptr;
+    cells_ = notHere_ = nullptr;
     column->addWidget(heading(tr("The recipes could not be read")));
     column->addWidget(text(problem, true));
     auto *again = new QPushButton(tr("Try again"));
@@ -1396,7 +1418,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     if (!recipe.path.isEmpty()) {
         auto *file = new QLabel(QFileInfo(recipe.path).fileName());
         file->setTextFormat(Qt::PlainText);
-        file->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        file->setFont(fixedFont());
         recipeHead->addWidget(file);
     }
     if (its)
@@ -1651,7 +1673,7 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
         fact(tr("It came from"), text(from, true));
         if (!item->receiptRecipe.isEmpty()) {
             QLabel *file = text(item->receiptRecipe, true);
-            file->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+            file->setFont(fixedFont());
             form->addRow(dim(text(tr("Its recipe file"))), file);
             form->addRow(QString(), dim(text(elsewhere && QFileInfo::exists(item->receiptRecipe) ? tr("The file is still there.")
                                              : QFileInfo::exists(item->receiptRecipe)
@@ -1752,10 +1774,7 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     plan_->setVerticalSpacing(10);
     plan_->setColumnStretch(7, 1);
     planPanel->column()->addLayout(plan_);
-    bar_ = new QProgressBar;
-    bar_->setRange(0, 0);
-    bar_->setTextVisible(false);
-    bar_->setFixedHeight(8);
+    bar_ = progressBar();
     planPanel->column()->addWidget(bar_);
     state_ = dim(text(tr("Starting")));
     planPanel->column()->addWidget(state_);
@@ -1887,10 +1906,7 @@ void RunPage::startAllPhase(const QString &title, Run *run)
     plan_->setVerticalSpacing(10);
     plan_->setColumnStretch(7, 1);
     panel->column()->addLayout(plan_);
-    bar_ = new QProgressBar;
-    bar_->setRange(0, 0);
-    bar_->setTextVisible(false);
-    bar_->setFixedHeight(8);
+    bar_ = progressBar();
     panel->column()->addWidget(bar_);
     state_ = dim(text(tr("Starting")));
     panel->column()->addWidget(state_);
@@ -2667,11 +2683,7 @@ void ChangePage::begin(const Words &words, Run *run)
 
     auto *panel = new Panel;
     progress_ = panel;
-    auto *bar = new QProgressBar;
-    bar->setRange(0, 0);
-    bar->setTextVisible(false);
-    bar->setFixedHeight(8);
-    panel->column()->addWidget(bar);
+    panel->column()->addWidget(progressBar());
     panel->column()->addWidget(dim(text(words.doing, true)));
     column_->addWidget(panel);
 

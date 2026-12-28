@@ -53,6 +53,10 @@ target_compile_definitions(recab-gui PRIVATE QT_NO_VERSION_TAGGING)
 target_compile_options(recab-gui PRIVATE -Wall -Wextra)
 target_link_libraries(recab-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
+# The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
+include(../kit/blood/blood.cmake)
+levitate_blood(recab-gui)
+
 include(GNUInstallDirs)
 install(TARGETS recab-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.levitateos.recab.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

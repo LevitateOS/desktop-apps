@@ -47,6 +47,10 @@ target_include_directories(recipe-gui PRIVATE ../kit)
 target_compile_options(recipe-gui PRIVATE -Wall -Wextra)
 target_link_libraries(recipe-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
+# The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
+include(../kit/blood/blood.cmake)
+levitate_blood(recipe-gui src/blood/browse.cpp)
+
 include(GNUInstallDirs)
 install(TARGETS recipe-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.levitateos.recipe.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

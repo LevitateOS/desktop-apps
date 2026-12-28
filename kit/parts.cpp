@@ -1,14 +1,18 @@
 #include "parts.h"
 
+#include "blood/blocks.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QFormLayout>
 #include <QHash>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QStyle>
 #include <QStyleOptionFocusRect>
@@ -69,12 +73,22 @@ QLabel *text(const QString &words, bool wrap)
     auto *label = plain(new Words(words));
     label->setWordWrap(wrap);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    if (bloodLook()) {
+        QPalette palette = label->palette();
+        palette.setColor(QPalette::WindowText, blood::soft);
+        label->setPalette(palette);
+    }
     return label;
 }
 
 QLabel *dim(QLabel *label)
 {
     QPalette palette = label->palette();
+    if (bloodLook()) {
+        palette.setColor(QPalette::WindowText, blood::grey);
+        label->setPalette(palette);
+        return label;
+    }
     QColor colour = palette.color(QPalette::WindowText);
     colour.setAlphaF(0.66f);
     palette.setColor(QPalette::WindowText, colour);
@@ -84,6 +98,8 @@ QLabel *dim(QLabel *label)
 
 QLabel *strong(const QString &words)
 {
+    if (bloodLook())
+        return new blood::Name(words);
     auto *label = plain(new QLabel(words));
     QFont font = label->font();
     font.setBold(true);
@@ -93,6 +109,8 @@ QLabel *strong(const QString &words)
 
 QLabel *heading(const QString &words)
 {
+    if (bloodLook())
+        return new blood::Headline(words);
     auto *label = plain(new QLabel(words));
     QFont font = label->font();
     font.setPointSizeF(font.pointSizeF() * 1.55);
@@ -112,7 +130,7 @@ protected:
     {
         QColor colour = palette().color(QPalette::WindowText);
         colour.setAlphaF(0.13f);
-        QPainter(this).fillRect(rect(), colour);
+        QPainter(this).fillRect(rect(), bloodLook() ? blood::line : colour);
     }
 };
 } // namespace
@@ -120,6 +138,24 @@ protected:
 QWidget *rule()
 {
     return new Rule;
+}
+
+QFont fixedFont()
+{
+    return bloodLook() ? blood::mono(15) : QFontDatabase::systemFont(QFontDatabase::FixedFont);
+}
+
+QProgressBar *progressBar(int widest)
+{
+    if (bloodLook())
+        return new blood::Pulse;
+    auto *bar = new QProgressBar;
+    bar->setRange(0, 0);
+    bar->setTextVisible(false);
+    bar->setFixedHeight(8);
+    if (widest > 0)
+        bar->setMaximumWidth(widest);
+    return bar;
 }
 
 Card::Card(Tone tone, QWidget *parent)
@@ -136,6 +172,10 @@ void Card::paintEvent(QPaintEvent *event)
     if (tone_ == Plain)
         return;
     QPainter painter(this);
+    if (bloodLook()) {
+        blood::frame(&painter, rect(), tone_ == Wrong ? blood::wrong : tone_ == Open ? blood::grey : blood::bone);
+        return;
+    }
     painter.setRenderHint(QPainter::Antialiasing);
     QPen pen(palette().color(QPalette::Highlight), 1.5);
     if (tone_ == Open)
@@ -153,6 +193,10 @@ void Verdict::paintEvent(QPaintEvent *event)
 {
     Panel::paintEvent(event);
     QPainter painter(this);
+    if (bloodLook()) {
+        blood::frame(&painter, rect(), blood::wrong);
+        return;
+    }
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(wrong, 1.5));
     painter.setBrush(Qt::NoBrush);
@@ -181,6 +225,10 @@ ClickLabel::ClickLabel(const QString &words, QWidget *parent)
     setTextFormat(Qt::PlainText);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::TabFocus);
+    if (bloodLook()) {
+        setFont(blood::mono(17));
+        setAttribute(Qt::WA_Hover);
+    }
 }
 
 void ClickLabel::mouseReleaseEvent(QMouseEvent *event)
@@ -199,6 +247,10 @@ void ClickLabel::keyPressEvent(QKeyEvent *event)
 
 void ClickLabel::focusInEvent(QFocusEvent *event)
 {
+    if (bloodLook()) { // the frame around it says where the keyboard is
+        QLabel::focusInEvent(event);
+        return;
+    }
     QFont underlined = font();
     underlined.setUnderline(true);
     setFont(underlined);
@@ -207,6 +259,10 @@ void ClickLabel::focusInEvent(QFocusEvent *event)
 
 void ClickLabel::focusOutEvent(QFocusEvent *event)
 {
+    if (bloodLook()) {
+        QLabel::focusOutEvent(event);
+        return;
+    }
     // A link keeps the underline that makes it one.
     QFont plain = font();
     plain.setUnderline(link_);
@@ -217,6 +273,10 @@ void ClickLabel::focusOutEvent(QFocusEvent *event)
 void ClickLabel::setLinkLook()
 {
     link_ = true;
+    if (bloodLook()) {
+        setFont(blood::mono(16));
+        return;
+    }
     QFont font = this->font();
     font.setUnderline(true);
     setFont(font);
@@ -227,6 +287,15 @@ void ClickLabel::setLinkLook()
 
 void ClickLabel::paintEvent(QPaintEvent *event)
 {
+    if (bloodLook() && textFormat() == Qt::PlainText) {
+        blood::drawName(this);
+        QPainter painter(this);
+        if (hasFocus())
+            blood::frame(&painter, rect(), blood::bone);
+        else if (underMouse())
+            painter.fillRect(contentsRect().left(), rect().bottom(), qMin(width(), sizeHint().width()), 1, blood::grey);
+        return;
+    }
     QLabel::paintEvent(event);
     // Without a frame the underline would be all that tells where Tab is.
     if (link_ && hasFocus()) {
@@ -257,6 +326,10 @@ Tile::Tile(const QString &name, const QString &iconPath, int size, QWidget *pare
 void Tile::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
+    if (bloodLook()) {
+        blood::drawLetter(&painter, rect(), iconPath_, letter_);
+        return;
+    }
     painter.setRenderHint(QPainter::Antialiasing);
     if (!iconPath_.isEmpty()) {
         QSvgRenderer(iconPath_).render(&painter, rect());
@@ -299,6 +372,20 @@ void StepMark::setState(State state)
 void StepMark::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
+    if (bloodLook()) {
+        // A tick, a red square for the one under way, an empty one for what comes, a cross.
+        const QRect mark(8, 8, 10, 10);
+        if (state_ == Running)
+            painter.fillRect(mark, blood::red);
+        else if (state_ == Pending)
+            blood::frame(&painter, mark, blood::grey);
+        else if (state_ == Skipped)
+            painter.fillRect(8, 13, 10, 1, blood::grey);
+        else
+            painter.drawPixmap(3, 3, blood::icon(state_ == Done ? QStringLiteral("check") : QStringLiteral("x"), 20,
+                                                 state_ == Done ? blood::soft : blood::wrong, devicePixelRatioF()));
+        return;
+    }
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF circle = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
     const QColor accent = palette().color(QPalette::Highlight);
@@ -353,6 +440,8 @@ void StepMark::paintEvent(QPaintEvent *)
 
 QColor moodColour(const QPalette &palette, Mood mood)
 {
+    if (bloodLook())
+        return mood == Mood::Bad ? blood::wrong : mood == Mood::Plain ? blood::grey : blood::bone;
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
     switch (mood) {
     case Mood::Warn:
@@ -374,6 +463,11 @@ ElidedLabel::ElidedLabel(const QString &words, QWidget *parent)
 {
     setTextFormat(Qt::PlainText);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    if (bloodLook()) {
+        QPalette p = palette();
+        p.setColor(QPalette::WindowText, blood::soft);
+        setPalette(p);
+    }
     setToolTip(richPlain(words));
 }
 
@@ -389,6 +483,6 @@ void ElidedLabel::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setPen(palette().color(QPalette::WindowText));
     painter.setFont(font());
-    painter.drawText(rect(), Qt::AlignVCenter | Qt::AlignLeft,
-                     fontMetrics().elidedText(text(), Qt::ElideRight, width()));
+    painter.drawText(rect(), bloodLook() ? alignment() : Qt::AlignVCenter | Qt::AlignLeft,
+                     fontMetrics().elidedText(bloodLook() && blood::isMono(font()) ? blood::small(text()) : text(), Qt::ElideRight, width()));
 }

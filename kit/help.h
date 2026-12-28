@@ -37,6 +37,7 @@ struct HelpText {
 };
 
 HelpText helpText(Frame::App app);
+QString appTitle(Frame::App app); // "Recipe"
 
 class HelpPage : public Page {
     Q_OBJECT
@@ -67,6 +68,8 @@ signals:
     void firstPageAgain();
 
 private:
+    // The same page in the BloodLoss look (blood/pages/).
+    void drawBlood(QVBoxLayout *column, const HelpText &t);
     Frame::App app_;
     QStringList targets_;
 };

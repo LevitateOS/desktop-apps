@@ -4,7 +4,6 @@
 
 #include <QDialogButtonBox>
 #include <QFile>
-#include <QFontDatabase>
 #include <QLabel>
 #include <QPalette>
 #include <QPlainTextEdit>
@@ -152,7 +151,7 @@ SourceViewer::SourceViewer(const QString &title, const QString &from, const QStr
     column->addWidget(from_);
     path_ = new QLabel(path);
     path_->setTextFormat(Qt::PlainText);
-    path_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    path_->setFont(fixedFont());
     path_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     path_->setVisible(!path.isEmpty());
     column->addWidget(path_);
@@ -175,7 +174,7 @@ SourceViewer::SourceViewer(const QString &title, const QString &from, const QStr
     code_ = new QPlainTextEdit;
     code_->setReadOnly(true);
     code_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    code_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    code_->setFont(fixedFont());
     code_->setPlainText(content);
     code_->setVisible(why.isEmpty() || !content.isEmpty());
     new RhaiHighlighter(code_->document(), code_->palette());

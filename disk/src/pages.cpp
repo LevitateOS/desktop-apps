@@ -188,12 +188,7 @@ void MessPage::showScanning(const QStringList &roots)
     picked_ = nullptr;
     column->addWidget(heading(tr("Looking for mess")));
     column->addWidget(dim(text(tr("Reading %1. Nothing is changed.").arg(roots.join(tr(", "))), true)));
-    auto *bar = new QProgressBar;
-    bar->setRange(0, 0);
-    bar->setTextVisible(false);
-    bar->setFixedHeight(8);
-    bar->setMaximumWidth(360);
-    column->addWidget(bar);
+    column->addWidget(progressBar(360));
     progress_ = text(tr("Starting"));
     column->addWidget(progress_);
     column->addStretch();

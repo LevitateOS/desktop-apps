@@ -31,6 +31,8 @@ protected:
 
 private:
     void draw();
+    // The same page in the BloodLoss look (blood/pages/).
+    void drawBlood(QVBoxLayout *column, bool ab);
     ReleaseCheck check_;
     ReleaseCard *card_ = nullptr;
 };

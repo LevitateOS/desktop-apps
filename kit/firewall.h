@@ -71,6 +71,9 @@ private:
 
     void draw();
     void drawList(QVBoxLayout *column);
+    void drawRefused(QVBoxLayout *column);
+    // The same page in the BloodLoss look (blood/pages/).
+    void drawDoors(QVBoxLayout *column);
     void drawForm(QVBoxLayout *column);
     void drawPreview(QVBoxLayout *column);
     void drawStatus(QVBoxLayout *column);

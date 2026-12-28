@@ -52,6 +52,10 @@ target_compile_definitions(updater-gui PRIVATE QT_NO_VERSION_TAGGING)
 target_compile_options(updater-gui PRIVATE -Wall -Wextra)
 target_link_libraries(updater-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
+# The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
+include(../kit/blood/blood.cmake)
+levitate_blood(updater-gui)
+
 # For mutable installs only: the image builder ships these files on a system
 # with one root and leaves them out of an A/B system.
 include(GNUInstallDirs)

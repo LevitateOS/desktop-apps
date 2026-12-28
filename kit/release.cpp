@@ -1,5 +1,6 @@
 #include "release.h"
 
+#include "blood/blocks.h"
 #include "progpath.h"
 #include "run.h"
 #include "words.h"
@@ -378,12 +379,7 @@ void ReleaseCard::draw()
         break;
     case ReleaseState::Checking: {
         inside->addWidget(strong(tr("Checking for updates…")));
-        auto *bar = new QProgressBar;
-        bar->setRange(0, 0);
-        bar->setTextVisible(false);
-        bar->setFixedHeight(8);
-        bar->setMaximumWidth(360);
-        inside->addWidget(bar);
+        inside->addWidget(progressBar(360));
         break;
     }
     case ReleaseState::UpToDate:
@@ -501,6 +497,8 @@ void ReleaseCard::draw()
                                   : actionWords_.contains(QLatin1String("%1")) ? actionWords_.arg(s.version)
                                                                                : actionWords_);
         action_->setDefault(true);
+        if (bloodLook())
+            blood::setKind(action_, blood::Kind::Main);
         action_->setEnabled(!busy_);
         connect(action_, &QPushButton::clicked, this, &ReleaseCard::actionClicked);
         buttons->addWidget(action_);

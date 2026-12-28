@@ -1,5 +1,6 @@
 #include "install.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 #include "run.h"
 #include "words.h"
@@ -27,43 +28,33 @@ void InstallPage::follow(Run *run, const InstallWords &words)
     lines_.clear();
 
     column_ = fresh();
-    column_->addWidget(heading(words.title));
-    if (!words.subtitle.isEmpty())
-        column_->addWidget(dim(text(words.subtitle, true)));
-    // Only a run that takes `--stop-on-stdin-close` can be stopped once the
-    // helper has run it as root; any other run (a read, or the Updater's
-    // before recupdate learns the flag) has no Stop button.
-    if (run_->stopByInput()) {
-        auto *stopRow = new QHBoxLayout;
-        stopRow->addStretch();
-        stop_ = new QPushButton(tr("Stop"));
-        connect(stop_, &QPushButton::clicked, this, [this] {
-            if (!run_ || stop_->text() != tr("Stop"))
-                return;
-            stop_->setText(tr("Stopping…"));
-            stop_->setEnabled(false);
-            if (stopNote_)
-                stopNote_->setText(tr("It stops after the current step."));
-            run_->stop();
-        });
-        stopRow->addWidget(stop_);
-        column_->addLayout(stopRow);
-        stopNote_ = dim(text(tr("It stops after the current step. What is already done stays."), true));
-        column_->addWidget(stopNote_);
-        connect(run_, &Run::stoppabilityChanged, this, &InstallPage::showStoppability);
+    if (bloodLook()) {
+        followBlood();
+    } else {
+        column_->addWidget(heading(words.title));
+        if (!words.subtitle.isEmpty())
+            column_->addWidget(dim(text(words.subtitle, true)));
+        // Only a run that takes `--stop-on-stdin-close` can be stopped once the
+        // helper has run it as root; any other run (a read, or the Updater's
+        // before recupdate learns the flag) has no Stop button.
+        if (run_->stopByInput()) {
+            makeStop();
+            auto *stopRow = new QHBoxLayout;
+            stopRow->addStretch();
+            stopRow->addWidget(stop_);
+            column_->addLayout(stopRow);
+            column_->addWidget(stopNote_);
+        }
+        steps_ = new QVBoxLayout;
+        steps_->setSpacing(6);
+        column_->addLayout(steps_);
+        bar_ = progressBar();
+        column_->addWidget(bar_);
+        amount_ = dim(text(QString(), true));
+        column_->addWidget(amount_);
+        where_ = nullptr;
+        column_->addStretch();
     }
-    steps_ = new QVBoxLayout;
-    steps_->setSpacing(6);
-    column_->addLayout(steps_);
-    bar_ = new QProgressBar;
-    bar_->setRange(0, 0);
-    bar_->setTextVisible(false);
-    bar_->setFixedHeight(8);
-    column_->addWidget(bar_);
-    amount_ = dim(text(QString(), true));
-    column_->addWidget(amount_);
-    where_ = nullptr;
-    column_->addStretch();
 
     connect(run_, &Run::event, this, &InstallPage::onEvent);
     connect(run_, &Run::output, this, [this](const QString &line) { lines_ << line; });
@@ -87,6 +78,22 @@ void InstallPage::follow(Run *run, const InstallWords &words)
         finish(false, reason, QString(), false);
     });
     run_->start();
+}
+
+void InstallPage::makeStop()
+{
+    stop_ = new QPushButton(tr("Stop"));
+    connect(stop_, &QPushButton::clicked, this, [this] {
+        if (!run_ || stop_->text() != tr("Stop"))
+            return;
+        stop_->setText(tr("Stopping…"));
+        stop_->setEnabled(false);
+        if (stopNote_)
+            stopNote_->setText(tr("It stops after the current step."));
+        run_->stop();
+    });
+    stopNote_ = dim(text(tr("It stops after the current step. What is already done stays."), true));
+    connect(run_, &Run::stoppabilityChanged, this, &InstallPage::showStoppability);
 }
 
 void InstallPage::onEvent(const QJsonObject &e)
@@ -142,6 +149,8 @@ void InstallPage::addStep(int n, int of, const QString &words)
     if (!marks_.isEmpty())
         marks_.last()->setState(StepMark::Done);
     reached_ = n;
+    if (bloodLook())
+        steps_->addWidget(rule());
     auto *row = new QHBoxLayout;
     auto *mark = new StepMark(n);
     mark->setState(StepMark::Running);
@@ -149,7 +158,13 @@ void InstallPage::addStep(int n, int of, const QString &words)
     row->addWidget(mark);
     const QString line = of > 0 ? tr("Step %1 of %2: %3").arg(n).arg(of).arg(words) : words;
     stepWords_ << line;
-    row->addWidget(text(line, true), 1);
+    if (bloodLook()) {
+        QLabel *name = strong(line);
+        name->setWordWrap(true);
+        row->addWidget(name, 1);
+    } else {
+        row->addWidget(text(line, true), 1);
+    }
     steps_->addLayout(row);
     // A new step starts with no figure for how far it is.
     if (bar_) {
@@ -190,6 +205,16 @@ void InstallPage::finish(bool ok, const QString &reason, const QString &version,
         marks_.last()->setState(ok ? StepMark::Done : StepMark::Failed);
     bar_->hide();
     amount_->hide();
+    if (bloodLook()) {
+        const bool same = upToDate_ && !words_.upToDateTitle.isEmpty();
+        const QString title = !ok ? words_.failedTitle : same ? words_.upToDateTitle : words_.doneTitle;
+        const QString said = !ok ? reason_ : same ? words_.upToDateText : words_.doneText;
+        finishBlood(ok, title.contains(QLatin1String("%1")) ? title.arg(version) : title,
+                    ok && said.contains(QLatin1String("%1")) ? said.arg(version) : said,
+                    restartNeeded && !words_.restartButton.isEmpty());
+        emit ended(ok, restartNeeded, version);
+        return;
+    }
     QWidget *verdict = nullptr;
     if (ok) {
         auto *v = new Panel;

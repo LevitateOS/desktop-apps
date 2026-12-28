@@ -1,5 +1,7 @@
 #include "look.h"
 
+#include "blood/blood.h"
+
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
@@ -15,6 +17,18 @@
 #include <cstdio>
 #include <pwd.h>
 #include <unistd.h>
+
+void takeLook(const QString &look)
+{
+    if constexpr (bloodBuilt) {
+        if (blood::wanted(look)) {
+            blood::apply();
+            return;
+        }
+    }
+    if (!look.isEmpty())
+        applyLook(look);
+}
 
 void applyLook(const QString &look)
 {

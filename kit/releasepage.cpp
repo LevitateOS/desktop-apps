@@ -1,5 +1,6 @@
 #include "releasepage.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QEvent>
@@ -45,6 +46,10 @@ void ReleasePage::draw()
 {
     const bool ab = releaseInstaller() == ReleaseInstaller::Recab;
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, ab);
+        return;
+    }
     column->addWidget(heading(tr("Updates to this system")));
     column->addWidget(dim(text(tr("This asks whether a newer release of the whole system exists. It installs nothing. "
                                   "The updates of single programs are on the Installed page of Recipe."),

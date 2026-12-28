@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     parser.setApplicationDescription(QObject::tr("Find, install and update software from recipes."));
     parser.addHelpOption();
     parser.addVersionOption();
-    const QCommandLineOption look("look", "From a checkout: a stand-in look, levitate or acorn.", "name");
+    const QCommandLineOption look("look", "From a checkout: a stand-in look, levitate, acorn or blood.", "name");
 #ifndef LEVITATE_NO_STORIES
     const QCommandLineOption shots("shots", "From a checkout: save a picture of every page into this folder, then quit.",
                                    "folder");
@@ -40,8 +40,7 @@ int main(int argc, char **argv)
 #else
     const bool pictures = false;
 #endif
-    if (parser.isSet(look))
-        applyLook(parser.value(look));
+    takeLook(parser.value(look));
 #ifndef LEVITATE_NO_STORIES
     // A picture run must not reach the person's real system: it needs every stand-in named.
     if (parser.isSet(shots)) {

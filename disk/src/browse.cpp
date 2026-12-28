@@ -505,9 +505,14 @@ void BrowsePage::drawPanel()
     goIn_->setEnabled(real && shown->dir && shown != folder_);
     open_->setEnabled(real);
     copy_->setEnabled(real);
-    add_->setVisible(real && !around && pointed_);
+    // Never all three at once, not even in passing: that would make the window wider.
+    const bool addable = real && !around && pointed_;
+    if (!addable)
+        add_->hide();
     takeOff_->setVisible(around != nullptr);
     never_->setVisible(around != nullptr);
+    if (addable)
+        add_->show();
 }
 
 void BrowsePage::drawStrip()
