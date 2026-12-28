@@ -1,5 +1,6 @@
 #include "sources.h"
 
+#include "blood/blood.h"
 #include "parts.h"
 
 #include <QDesktopServices>
@@ -36,9 +37,30 @@ QString SourcesPage::ownRecipesWords(const Catalog &catalog)
         .arg(reads);
 }
 
+void SourcesPage::askAddress()
+{
+    bool ok = false;
+    const QString where = QInputDialog::getText(
+        this, tr("Add a source"),
+        tr("The address of a repository of recipes, or a folder on this computer:"), QLineEdit::Normal, QString(), &ok);
+    if (ok && !where.trimmed().isEmpty())
+        emit add(where.trimmed());
+}
+
+void SourcesPage::askFolder()
+{
+    const QString where = QFileDialog::getExistingDirectory(this, tr("The folder that holds your recipes"), QDir::homePath());
+    if (!where.isEmpty())
+        emit add(where);
+}
+
 void SourcesPage::show(const Catalog &catalog)
 {
     QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, catalog);
+        return;
+    }
     auto *header = new QHBoxLayout;
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
@@ -51,14 +73,7 @@ void SourcesPage::show(const Catalog &catalog)
     connect(all, &QPushButton::clicked, this, [this] { emit refresh(QString()); });
     header->addWidget(all, 0, Qt::AlignBottom);
     auto *more = new QPushButton(tr("Add a source…"));
-    connect(more, &QPushButton::clicked, this, [this] {
-        bool ok = false;
-        const QString where = QInputDialog::getText(
-            this, tr("Add a source"),
-            tr("The address of a repository of recipes, or a folder on this computer:"), QLineEdit::Normal, QString(), &ok);
-        if (ok && !where.trimmed().isEmpty())
-            emit add(where.trimmed());
-    });
+    connect(more, &QPushButton::clicked, this, &SourcesPage::askAddress);
     header->addWidget(more, 0, Qt::AlignBottom);
     column->addLayout(header);
 
@@ -69,11 +84,7 @@ void SourcesPage::show(const Catalog &catalog)
     auto *teachRow = new QHBoxLayout;
     teachRow->addStretch();
     auto *folder = new QPushButton(tr("Add my recipe folder…"));
-    connect(folder, &QPushButton::clicked, this, [this] {
-        const QString where = QFileDialog::getExistingDirectory(this, tr("The folder that holds your recipes"), QDir::homePath());
-        if (!where.isEmpty())
-            emit add(where);
-    });
+    connect(folder, &QPushButton::clicked, this, &SourcesPage::askFolder);
     teachRow->addWidget(folder);
     teach->column()->addLayout(teachRow);
     column->addWidget(teach);

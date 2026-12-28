@@ -233,12 +233,22 @@ private:
     void recordPhase(const QStringList &names, bool stopped, const QString &problem);
     // Programs whose run never began: named with why.
     void recordNotStarted(const QStringList &names, const QString &why);
+    // The BloodLoss look (blood/run.cpp) of a run that did not finish: stopped by the person, or
+    // broken (the drop, the facts, `buttons`).
+    void drawStopped(const QString &what, const QString &kept, const QString &name);
+    // `facts` are rows of a word and what it is; `last` are the long ones, with paths, under them.
+    void drawBroken(const QString &what, const QString &unchanged, const QList<QPair<QString, QString>> &facts,
+                    const QStringList &last, const QList<QPushButton *> &buttons);
 
     Catalog catalog_;
     QString name_, updatingFrom_, doneWords_, doingWords_, singleStep_;
     Place place_ = Place::Computer;
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr;
+    // The BloodLoss look: the page around what scrolls, for buttons that stay in sight, and what the
+    // program is, under the headline while it runs.
+    QVBoxLayout *whole_ = nullptr;
+    QWidget *head_ = nullptr;
     QGridLayout *plan_ = nullptr;
     QWidget *planBox_ = nullptr;
     QMap<QString, StepMark *> marks_;
@@ -258,6 +268,7 @@ private:
     bool all_ = false;
     bool phaseStarted_ = false;
     bool anyFailed_ = false, anyUpdated_ = false;
+    bool broke_ = false; // something went wrong, not only stopped
     int phase_ = 0;
     QStringList everyone_, mine_, results_;
     QStringList phaseNames_;
@@ -295,6 +306,7 @@ private:
     Words words_;
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr;
+    QVBoxLayout *whole_ = nullptr; // the page around what scrolls, in the BloodLoss look
     QWidget *progress_ = nullptr;
     OutputView *output_ = nullptr;
     QLabel *outputTitle_ = nullptr;
@@ -334,6 +346,10 @@ signals:
     void checkUpstream();
     // "Update all": the programs of each place that can be updated, some left out.
     void updateAll(const QStringList &forEveryone, const QStringList &forMe);
+private:
+    // The BloodLoss look (blood/installed.cpp): cards and rows with their buttons on them; pressing one
+    // opens what the panel under the list says in the other look.
+    void drawBlood(QVBoxLayout *column, const Catalog &catalog, const QString &selectedName, int selectedPlace);
 };
 
 class RemoveDialog : public QDialog {

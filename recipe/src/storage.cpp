@@ -1,5 +1,7 @@
 #include "storage.h"
 
+#include "blood/blocks.h"
+#include "blood/views.h"
 #include "parts.h"
 #include "words.h"
 
@@ -87,7 +89,7 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
 
     auto *header = new QHBoxLayout;
     auto *top = new QVBoxLayout;
-    top->setSpacing(1);
+    top->setSpacing(bloodLook() ? 8 : 1);
     if (stores.isEmpty()) {
         top->addWidget(heading(tr("Recipe could not say what it keeps")));
         top->addWidget(dim(text(tr("`recipe storage` gave no answer for any place."), true)));
@@ -107,9 +109,17 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
     auto addStore = [&](Place place) {
         const StorageInfo &info = catalog.stores[int(place)].storage;
         auto *panel = new Panel;
+        if (bloodLook()) {
+            // Lines alone, without a box around them.
+            panel->setFrameShape(QFrame::NoFrame);
+            panel->setBackgroundRole(QPalette::Window); // so that grey words are grey
+            panel->column()->setContentsMargins(0, 4, 0, 0);
+        }
         auto *head = new QHBoxLayout;
         QString title = catalog.twoPlaces ? placeTitle(place) : tr("What Recipe keeps");
-        head->addWidget(strong(title));
+        QLabel *titled = strong(title);
+        titled->setWordWrap(bloodLook()); // a narrow window: a second line, not half the words
+        head->addWidget(titled);
         head->addStretch();
         qint64 notInstalled = 0;
         for (const char *kind : {"downloaded", "built", "kept", "unfinished"})
@@ -119,7 +129,20 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
         all->setEnabled(notInstalled > 0);
         connect(all, &QPushButton::clicked, this, [this, place] { emit cleanupAll(place); });
         head->addWidget(all);
-        panel->column()->addLayout(head);
+        if (bloodLook()) {
+            // Beside each other where there is room, over a line for each kind.
+            auto *over = new QWidget;
+            head->setContentsMargins(0, 0, 0, 10);
+            head->setStretch(1, 0);
+            head->setStretch(0, 1);
+            all->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+            over->setLayout(head);
+            blood::stackWhenNarrow(over, head, 560);
+            panel->column()->addWidget(over);
+            panel->column()->setSpacing(0);
+        } else {
+            panel->column()->addLayout(head);
+        }
 
         auto *grid = new QGridLayout;
         grid->setHorizontalSpacing(14);
@@ -160,15 +183,6 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
             }
             if (!kind.path.isEmpty())
                 words += tr(" In %1.").arg(kind.path);
-            if (row)
-                grid->addWidget(rule(), row++, 0, 1, 3);
-            auto *label = new QVBoxLayout;
-            label->setSpacing(1);
-            label->addWidget(strong(name));
-            if (!words.isEmpty())
-                label->addWidget(dim(text(words, true)));
-            grid->addLayout(label, row, 0);
-            grid->addWidget(text(bytesText(kind.bytes)), row, 1, Qt::AlignRight | Qt::AlignTop);
             QPushButton *remove = nullptr;
             if (kind.kind == QLatin1String("installed")) {
                 remove = new QPushButton(tr("Show what is installed"));
@@ -184,15 +198,30 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
                 remove->setEnabled(kind.removable && kind.bytes > 0);
                 connect(remove, &QPushButton::clicked, this, [this, place] { emit cleanupLogs(place); });
             }
-            if (remove)
-                grid->addWidget(remove, row, 2, Qt::AlignRight | Qt::AlignTop);
-            ++row;
+            if (bloodLook()) {
+                panel->column()->addWidget(blood::storedRow(name, words, bytesText(kind.bytes), remove));
+            } else {
+                if (row)
+                    grid->addWidget(rule(), row++, 0, 1, 3);
+                auto *label = new QVBoxLayout;
+                label->setSpacing(1);
+                label->addWidget(strong(name));
+                if (!words.isEmpty())
+                    label->addWidget(dim(text(words, true)));
+                grid->addLayout(label, row, 0);
+                grid->addWidget(text(bytesText(kind.bytes)), row, 1, Qt::AlignRight | Qt::AlignTop);
+                if (remove)
+                    grid->addWidget(remove, row, 2, Qt::AlignRight | Qt::AlignTop);
+                ++row;
+            }
             if (programs) {
                 const Cleanup what = *programs;
                 for (const auto &program : kind.programs) {
                     const QString programName = program.first;
-                    grid->addWidget(dim(text(tr("    %1").arg(catalog.shownName(programName, place)))), row, 0);
-                    grid->addWidget(dim(text(bytesText(program.second))), row, 1, Qt::AlignRight);
+                    if (!bloodLook()) {
+                        grid->addWidget(dim(text(tr("    %1").arg(catalog.shownName(programName, place)))), row, 0);
+                        grid->addWidget(dim(text(bytesText(program.second))), row, 1, Qt::AlignRight);
+                    }
                     // Staging a crash left behind names no program; only `cleanup --build` without a name removes it.
                     const bool unnamed = programName.startsWith(QLatin1String(".pending-"));
                     auto *each = new QPushButton(unnamed ? tr("Remove with all builds") : tr("Remove"));
@@ -201,8 +230,13 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
                     each->setEnabled(kind.removable);
                     const QString target = unnamed ? QString() : programName;
                     connect(each, &QPushButton::clicked, this, [this, target, place, what] { emit cleanup(target, place, what); });
-                    grid->addWidget(each, row, 2, Qt::AlignRight);
-                    ++row;
+                    if (bloodLook()) {
+                        panel->column()->addWidget(blood::storedRow(catalog.shownName(programName, place), QString(),
+                                                                    bytesText(program.second), each, true));
+                    } else {
+                        grid->addWidget(each, row, 2, Qt::AlignRight);
+                        ++row;
+                    }
                 }
             }
         }
@@ -218,6 +252,11 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
         other += item.place == Place::Other;
     if (other || (!stores.isEmpty() && !catalog.stores[int(Place::Computer)].has && catalog.twoPlaces)) {
         auto *rooms = new Panel;
+        if (bloodLook()) {
+            rooms->setFrameShape(QFrame::NoFrame);
+            rooms->setBackgroundRole(QPalette::Window); // so that grey words are grey
+            rooms->column()->setContentsMargins(0, 8, 0, 0);
+        }
         rooms->column()->addWidget(strong(tr("Software of the system")));
         rooms->column()->addWidget(dim(text(other ? tr("%1 only in %2, active when it is started. Recipe reports no size for the system's own software.")
                                                           .arg(counted(other, tr("%1 program"), tr("%1 programs")), catalog.otherWords())
@@ -244,10 +283,18 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
     }
     std::stable_sort(done.begin(), done.end(), [](const Line &a, const Line &b) { return a.entry.at > b.entry.at; });
     auto *history = new Panel;
+    if (bloodLook()) {
+        history->setFrameShape(QFrame::NoFrame);
+        history->setBackgroundRole(QPalette::Window); // so that grey words are grey
+        history->column()->setContentsMargins(0, 8, 0, 0);
+        history->column()->setSpacing(0);
+    }
     auto *historyTitle = new QVBoxLayout;
     historyTitle->setSpacing(0);
     historyTitle->addWidget(strong(tr("What was done")));
-    historyTitle->addWidget(dim(text(tr("Newest first. Recipe keeps the newest entries of this record."))));
+    historyTitle->addWidget(dim(text(tr("Newest first. Recipe keeps the newest entries of this record."), bloodLook())));
+    if (bloodLook())
+        historyTitle->setContentsMargins(0, 0, 0, 10);
     history->column()->addLayout(historyTitle);
     if (done.isEmpty()) {
         history->column()->addWidget(dim(text(known ? tr("Nothing has been done to the installed software yet")
@@ -261,12 +308,16 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
         for (const Line &each : done) {
             const QString sentence = historySentence(catalog, each.entry, each.place);
             lines_ << sentence;
-            entries->addWidget(text(sentence, true), at, 0);
             QStringList where{whenWords(each.entry.at)};
             if (catalog.twoPlaces)
                 where << placeWords(each.place);
             if (const QString root = rootWords(each.entry.root); !root.isEmpty())
                 where << root;
+            if (bloodLook()) {
+                history->column()->addWidget(blood::doneRow(sentence, where.join(tr(" · "))));
+                continue;
+            }
+            entries->addWidget(text(sentence, true), at, 0);
             entries->addWidget(dim(text(where.join(tr(" · ")))), at, 1);
             ++at;
         }
@@ -281,6 +332,8 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    if (bloodLook())
+        body->setContentsMargins(0, 0, 14, 0);
     scroll->setWidget(inner);
     column->addWidget(scroll, 1);
 }

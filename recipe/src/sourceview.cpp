@@ -1,10 +1,12 @@
 #include "sourceview.h"
 
+#include "blood/blocks.h"
 #include "parts.h"
 
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLabel>
+#include <QPainter>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -17,6 +19,65 @@
 namespace {
 
 constexpr int kind = QTextFormat::UserProperty;
+
+// The code with the number of each line beside it, for the BloodLoss look.
+class NumberedCode : public QPlainTextEdit {
+public:
+    NumberedCode()
+        : gutter_(new Gutter(this))
+    {
+        connect(this, &QPlainTextEdit::updateRequest, gutter_, [this] { gutter_->update(); });
+    }
+    void number()
+    {
+        setViewportMargins(width(), 0, 0, 0);
+        place();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QPlainTextEdit::resizeEvent(event);
+        place();
+    }
+
+private:
+    class Gutter : public QWidget {
+    public:
+        explicit Gutter(NumberedCode *code)
+            : QWidget(code)
+            , code_(code)
+        {
+            hide();
+        }
+    protected:
+        void paintEvent(QPaintEvent *) override { code_->paintNumbers(this); }
+    private:
+        NumberedCode *code_;
+    };
+    int width() const { return fontMetrics().horizontalAdvance(QString::number(qMax(10, blockCount()))) + 24; }
+    void place()
+    {
+        if (viewportMargins().left() <= 0)
+            return;
+        gutter_->setGeometry(contentsRect().left(), contentsRect().top(), width(), viewport()->height());
+        gutter_->show();
+    }
+    void paintNumbers(QWidget *on)
+    {
+        QPainter painter(on);
+        painter.setFont(font());
+        painter.setPen(blood::grey);
+        for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+            const QRectF at = blockBoundingGeometry(block).translated(contentOffset());
+            if (at.top() > on->height())
+                break;
+            painter.drawText(QRectF(0, at.top(), on->width() - 14, fontMetrics().height()), Qt::AlignRight | Qt::AlignVCenter,
+                             QString::number(block.blockNumber() + 1));
+        }
+    }
+    Gutter *gutter_;
+};
 
 // Rhai, as recipes are written in it. The colours are the desktop palette's own: a link colour
 // for what the language means, the disabled text colour for comments.
@@ -145,7 +206,13 @@ SourceViewer::SourceViewer(const QString &title, const QString &from, const QStr
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(20, 18, 20, 14);
     column->setSpacing(8);
-    column->addWidget(heading(title));
+    if (bloodLook()) {
+        column->setContentsMargins(32, 24, 32, 22);
+        column->setSpacing(10);
+        column->addWidget(new blood::Name(title, 20));
+    } else {
+        column->addWidget(heading(title));
+    }
     from_ = dim(text(from.isEmpty() ? QString() : tr("From %1").arg(from), true));
     from_->setVisible(!from.isEmpty());
     column->addWidget(from_);
@@ -171,7 +238,8 @@ SourceViewer::SourceViewer(const QString &title, const QString &from, const QStr
     problem_->setVisible(!why.isEmpty());
     column->addWidget(problem_);
 
-    code_ = new QPlainTextEdit;
+    NumberedCode *numbered = bloodLook() ? new NumberedCode : nullptr;
+    code_ = bloodLook() ? numbered : new QPlainTextEdit;
     code_->setReadOnly(true);
     code_->setLineWrapMode(QPlainTextEdit::NoWrap);
     code_->setFont(fixedFont());
@@ -179,6 +247,8 @@ SourceViewer::SourceViewer(const QString &title, const QString &from, const QStr
     code_->setVisible(why.isEmpty() || !content.isEmpty());
     new RhaiHighlighter(code_->document(), code_->palette());
     column->addWidget(code_, 1);
+    if (numbered)
+        numbered->number();
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

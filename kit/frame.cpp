@@ -8,10 +8,12 @@
 #include "releasepage.h"
 
 #include <QAbstractButton>
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -261,6 +263,17 @@ Frame::Frame(App app, QWidget *parent)
         railColumn->setSpacing(0);
         title->hide();
         under->hide();
+        // A page that had the keyboard was drawn again or left: Qt hands the keyboard to whatever comes next,
+        // which can be any entry of the rail. Then it goes to the chosen one; where the person moves it, it stays.
+        connect(qApp, &QApplication::focusChanged, this, [this](QWidget *old, QWidget *now) {
+            if (!old || qobject_cast<RailButton *>(old) || !qobject_cast<RailButton *>(now) || now->window() != window())
+                return;
+            QTimer::singleShot(0, this, [this, was = QPointer<QWidget>(old), at = QPointer<QWidget>(now)] {
+                RailButton *chosen = entries_.value(selected_);
+                if (chosen && at && at->hasFocus() && (!was || !was->isVisible()))
+                    chosen->setFocus();
+            });
+        });
     }
 
     appEntries_ = new QWidget;
@@ -411,9 +424,22 @@ bool Frame::badgeWarns(const QString &key) const
 
 void Frame::mark(const QString &key)
 {
+    const bool moved = selected_ != key;
     selected_ = key;
     for (auto at = entries_.begin(); at != entries_.end(); ++at)
         at.value()->setChecked(at.key() == key);
+    if (!moved || !bloodLook())
+        return;
+    // The keyboard goes along when it is in the rail or nowhere; a page that takes it keeps it. Once more
+    // when the app has shown its page: hiding the one before can have sent the keyboard into the rail.
+    auto along = [this, key] {
+        RailButton *chosen = entries_.value(key);
+        const QWidget *at = window()->focusWidget();
+        if (chosen && key == selected_ && (!at || qobject_cast<const RailButton *>(at)))
+            chosen->setFocus();
+    };
+    along();
+    QTimer::singleShot(0, this, along);
 }
 
 void Frame::select(const QString &key)
@@ -578,6 +604,12 @@ QStringList Frame::entryTitles() const
 void Frame::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    // Qt would start the keyboard on the first widget made, which is Help: it starts on the chosen entry.
+    if (bloodLook() && !property("keyboardPlaced").toBool()) {
+        setProperty("keyboardPlaced", true);
+        if (RailButton *chosen = entries_.value(selected_))
+            chosen->setFocus();
+    }
     // The first time this person opens this app: the page before the app's own.
     // The app has been reading since it was made; nothing here waits for it.
     // The Recab window opens on A and B as they are: it has no such page by itself.

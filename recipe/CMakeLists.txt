@@ -49,7 +49,7 @@ target_link_libraries(recipe-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
 # The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
 include(../kit/blood/blood.cmake)
-levitate_blood(recipe-gui src/blood/browse.cpp)
+levitate_blood(recipe-gui src/blood/browse.cpp src/blood/installed.cpp src/blood/views.cpp src/blood/run.cpp src/blood/sources.cpp)
 
 include(GNUInstallDirs)
 install(TARGETS recipe-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

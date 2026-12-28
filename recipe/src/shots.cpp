@@ -1,5 +1,7 @@
 #include "shots.h"
 
+#include "blood/blood.h"
+
 #include "frame.h"
 #include "helpstory.h"
 #include "look.h"
@@ -36,6 +38,7 @@
 #include <QPushButton>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QRadioButton>
 #include <QStyleFactory>
 #include <QTextStream>
 #include <QTimer>
@@ -82,6 +85,17 @@ void clickButton(QWidget *inside, const QString &words)
             button->click();
 }
 
+// The place on Installed for one program: the page, whose panel is about the chosen row. In the BloodLoss look
+// every program has its buttons on it, so there it is the program's own card or row.
+QWidget *onInstalled(Window &window, const QString &name, int place = -1)
+{
+    if (bloodLook())
+        for (QWidget *each : window.installedPage()->findChildren<QWidget *>())
+            if (each->property("program").toString() == name && (place < 0 || each->property("place").toInt() == place) && each->isVisible())
+                return each;
+    return window.installedPage();
+}
+
 // The buttons a person can press in a window now.
 QStringList buttonTexts(QWidget &inside)
 {
@@ -96,7 +110,8 @@ QStringList buttonTexts(QWidget &inside)
 QComboBox *scopeBox(Window &window)
 {
     for (QComboBox *box : window.recipePage()->findChildren<QComboBox *>())
-        if (box->isVisible() && box->toolTip() == QLatin1String("Where Install puts it"))
+        // Behind the choice boxes of the BloodLoss look it is not shown itself.
+        if ((box->isVisible() || (box->property("behindChoices").toBool() && box->parentWidget()->isVisible())) && box->toolTip() == QLatin1String("Where Install puts it"))
             return box;
     return nullptr;
 }
@@ -227,8 +242,12 @@ QString wordsOn(QWidget &window)
         if (label->isVisible())
             words << label->text();
     for (const QAbstractButton *button : window.findChildren<QAbstractButton *>())
-        if (button->isVisible())
+        if (button->isVisible()) {
             words << button->text();
+            // What a chosen box of the BloodLoss look says under its name.
+            if (const auto *box = qobject_cast<const QRadioButton *>(button); box && box->isChecked())
+                words << box->accessibleDescription();
+        }
     for (const QTreeWidget *tree : window.findChildren<QTreeWidget *>()) {
         if (!tree->isVisible())
             continue;
@@ -650,7 +669,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         window.showInstalled("gimp", int(Place::Computer));
         settle(100);
         QStringList buttons;
-        for (QPushButton *button : window.findChildren<QPushButton *>())
+        for (QPushButton *button : (bloodLook() ? onInstalled(window, "gimp", int(Place::Computer)) : &window)->findChildren<QPushButton *>())
             if (button->isVisible())
                 buttons << button->text();
         expect(QStringLiteral("a booted-root row offers Remove (%1)").arg(buttons.join("|")),
@@ -667,7 +686,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
             window.showInstalled("base", int(Place::Computer));
             settle(100);
             const InstalledItem *base = window.catalog().installedItem("base", Place::Computer);
-            const QStringList on = buttonTexts(window);
+            const QStringList on = buttonTexts(*onInstalled(window, "base", int(Place::Computer)));
             expect(QStringLiteral("the base is one row for the system, with Check for updates and nothing that changes it (%1)").arg(on.join("|")),
                    base && base->base && base->serial == 4 && wordsOn(window).contains(", the base system")
                        && on.contains("Check for updates") && !on.contains("Remove…") && !on.filter("Update to").size()
@@ -679,12 +698,12 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
             const QString shared = wordsOn(window);
             expect(QStringLiteral("a library of a system group is a shared part: it comes with what needs it and cannot be removed (%1)").arg(buttonTexts(window).join("|")),
                    shared.contains("comes with Plasma desktop") && shared.contains("cannot be removed while Plasma desktop is installed")
-                       && !buttonTexts(window).contains("Remove…"));
+                       && !buttonTexts(*onInstalled(window, "desktop-libs", int(Place::Computer))).contains("Remove…"));
             window.showInstalled("plasma", int(Place::Computer));
             settle(100);
             expect(QStringLiteral("what needs it is said on the row of the software that is needed (%1)").arg(wordsOn(window).left(80)),
                    window.catalog().neededBy("desktop-libs", Place::Other) == QStringList({"plasma"})
-                       && buttonTexts(window).contains("Remove…"));
+                       && buttonTexts(*onInstalled(window, "plasma", int(Place::Computer))).contains("Remove…"));
             // The last desktop of the root the change goes into: said before the button, and removing stays allowed.
             window.askRemove("plasma", Place::Computer);
             settle(200);
@@ -891,7 +910,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         window.showInstalled("fd", int(Place::Computer));
         settle(100);
         expect(QStringLiteral("a program with no recipe, in the system's list, offers its receipt and Remove (%1)").arg(buttonTexts(window).join("|")),
-               !window.catalog().recipe("fd") && buttonTexts(window).contains("Its receipt") && buttonTexts(window).contains("Remove…"));
+               !window.catalog().recipe("fd") && buttonTexts(*onInstalled(window, "fd")).contains("Its receipt") && buttonTexts(*onInstalled(window, "fd")).contains("Remove…"));
         clickButton(window.installedPage(), "Its receipt");
         settle(150);
         expect(QStringLiteral("its page offers Remove"),
@@ -942,7 +961,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
             const QString there = wordsOn(window);
             expect(QStringLiteral("a shared part is listed as coming with the groups that need it, and Remove is not offered (%1)").arg(buttonTexts(window).join("|")),
                    there.contains("comes with LXQt desktop, Plasma desktop") && there.contains("cannot be removed while LXQt desktop, Plasma desktop are installed")
-                       && !buttonTexts(window).contains("Remove…"));
+                       && !buttonTexts(*onInstalled(window, "desktop-libs", int(Place::Computer))).contains("Remove…"));
             save(window, "p6b-installed-shared-part");
             window.askRemove("desktop-libs", Place::Computer);
             settle(100);
@@ -953,8 +972,8 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         window.showInstalled("base", int(Place::Computer));
         settle(100);
         expect(QStringLiteral("the base is one row, with a way to the release page and no Remove or Update (%1)").arg(buttonTexts(window).join("|")),
-               wordsOn(window).contains(", the base system") && buttonTexts(window).contains("Check for updates")
-                   && !buttonTexts(window).contains("Remove…") && !buttonTexts(window).filter("Update to").size());
+               wordsOn(window).contains(", the base system") && buttonTexts(*onInstalled(window, "base")).contains("Check for updates")
+                   && !buttonTexts(*onInstalled(window, "base")).contains("Remove…") && !buttonTexts(*onInstalled(window, "base")).filter("Update to").size());
         // Not the last desktop while another stays; the last one says so, and removing it is still allowed.
         window.askRemove("lxqt", Place::Computer);
         settle(200);
@@ -1369,6 +1388,64 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
 }
 
 
+// The same in the BloodLoss look, where each program is a row of its own that takes the keyboard.
+void longCardsShots(InstalledPage &page, int count, const Save &save, const Expect &expect, Window &window)
+{
+    QScrollArea *scroll = page.findChild<QScrollArea *>();
+    QList<QWidget *> rows;
+    for (QWidget *each : page.findChildren<QWidget *>())
+        if (each->property("program").isValid() && each->isVisible())
+            rows << each;
+    std::sort(rows.begin(), rows.end(), [&page](const QWidget *a, const QWidget *b) {
+        return a->mapTo(&page, QPoint()).y() < b->mapTo(&page, QPoint()).y();
+    });
+    if (!scroll || rows.size() != count) {
+        expect(QStringLiteral("Installed has a row for every program in a page that scrolls (%1 of %2)").arg(rows.size()).arg(count), false);
+        return;
+    }
+    expect(QStringLiteral("the page opens at its top"), scroll->verticalScrollBar()->value() == 0);
+    auto top = [&](const QWidget *row) { return row->mapTo(scroll->viewport(), QPoint()).y(); };
+    auto seen = [&](const QWidget *row) { return top(row) >= 0 && top(row) + row->height() <= scroll->viewport()->height(); };
+    auto press = [&](Qt::Key key) {
+        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+        if (QWidget *on = window.focusWidget())
+            QApplication::sendEvent(on, &down);
+        settle(40);
+    };
+    window.activateWindow(); // another window of this run may have had the keyboard
+    settle(100);
+    rows.first()->setFocus();
+    press(Qt::Key_End);
+    settle(200);
+    expect(QStringLiteral("End chooses the last of %1 rows and the page shows it").arg(count), rows.last()->hasFocus() && seen(rows.last()));
+    save(window, "f2b-installed-end");
+    press(Qt::Key_Home);
+    bool all = rows.first()->hasFocus();
+    for (int i = 0; i < rows.size(); ++i) {
+        all = all && rows[i]->hasFocus() && seen(rows[i]);
+        press(Qt::Key_Down);
+    }
+    expect(QStringLiteral("the arrow keys reach every row, each one seen"), all && rows.last()->hasFocus());
+    press(Qt::Key_Return);
+    settle(100);
+    expect(QStringLiteral("Enter opens the row, and what opens is seen"),
+           wordsOn(*rows.last()).contains("It ") && seen(rows.last()));
+    scroll->verticalScrollBar()->setValue(0);
+    // As a wheel event of the pointer over a row: up until a widget takes it.
+    for (QWidget *under = rows.first(); under; under = under->parentWidget()) {
+        const QPointF at(5, 5);
+        QWheelEvent wheel(at, under->mapToGlobal(at), QPoint(), QPoint(0, -360), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        if (QApplication::sendEvent(under, &wheel) && wheel.isAccepted())
+            break;
+    }
+    settle(200);
+    expect(QStringLiteral("the wheel over the list moves the page"), scroll->verticalScrollBar()->value() > 0);
+    scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+    settle(100);
+    expect(QStringLiteral("at the end of the page's scroll bar the last row shows"),
+           top(rows.last()) + rows.last()->height() <= scroll->viewport()->height());
+}
+
 // A list longer than the page: every row can be reached, and the chosen one is seen.
 void longInstalledShots(Window &window, const Save &save, const Expect &expect)
 {
@@ -1384,6 +1461,12 @@ void longInstalledShots(Window &window, const Save &save, const Expect &expect)
     InstalledPage *page = window.installedPage();
     page->show(many, QString(), -1);
     settle(300);
+    if (bloodLook()) {
+        longCardsShots(*page, int(many.installed.size()), save, expect, window);
+        window.showInstalled();
+        settle(150);
+        return;
+    }
     QTreeWidget *tree = page->findChild<QTreeWidget *>();
     QScrollArea *scroll = page->findChild<QScrollArea *>();
     if (!tree || !scroll) {
@@ -1537,7 +1620,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
     window.showInstalled("fd");
     settle(100);
     QString words = wordsOn(window);
-    QStringList buttons = buttonTexts(window);
+    QStringList buttons = buttonTexts(*onInstalled(window, "fd"));
     expect(QStringLiteral("Installed says its recipe is gone and where it came from, and offers what works (%1)").arg(buttons.join("|")),
            words.contains("Its recipe is gone: no recipe for it is in the collection or the sources any more.")
                && words.contains("It came from the source oldmirror, which is not among the sources any more.")
@@ -1578,7 +1661,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
     const int removed = timesAsked({"remove", "fd"});
     window.showInstalled("fd");
     settle(100);
-    clickButton(window.installedPage(), "Remove…");
+    clickButton(onInstalled(window, "fd"), "Remove…");
     settle(200);
     QPointer<RemoveDialog> question = window.removeQuestion();
     expect(QStringLiteral("Remove… asks first, in a window of its own; nothing has run"),
@@ -1596,7 +1679,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
            timesAsked({"remove", "fd"}) == removed && window.catalog().installedItem("fd") && (!question || !question->isVisible()));
 
     qputenv("RECIPE_STANDIN_STOP_AT", "fd:remove");
-    clickButton(window.installedPage(), "Remove…");
+    clickButton(onInstalled(window, "fd"), "Remove…");
     settle(200);
     clickButton(window.removeQuestion(), "Remove");
     waitFor([&] { return timesAsked({"remove", "fd"}) > removed; }, 30);
@@ -2079,9 +2162,11 @@ void stepShots(const QString &folder, const Save &save, const Expect &expect)
     words = wordsOn(window);
     expect(QStringLiteral("Installed marks programs whose recipe names another version, and the rail's badge counts them (%1)").arg(window.catalog().updates.size()),
            window.catalog().update("element") && window.catalog().update("gimp") && window.frame()->badge("installed") == window.catalog().updates.size()
-               && words.contains("Update to 1.12.4") && words.contains("Can be updated now")
+               && words.contains("Update to 1.12.4")
                && words.contains(counted(int(window.catalog().updates.size()), "%1 update", "%1 updates"))
-               && words.contains(QStringLiteral("Element 1.12.3 \u2192 1.12.4")));
+               && (bloodLook() ? wordsOn(*onInstalled(window, "element")).contains("Element\n1.12.3, Update to 1.12.4")
+                                     && buttonTexts(*onInstalled(window, "element")).contains("See what it asks\u2026")
+                               : words.contains("Can be updated now") && words.contains(QStringLiteral("Element 1.12.3 \u2192 1.12.4"))));
     expect(QStringLiteral("nothing is said about upstream until it is asked, and asking is a button"),
            !window.catalog().upstreamChecked && !words.contains("upstream has") && pressable(*window.installedPage(), "Check for updates")
                && !timesAsked({"updates", "--upstream"}));
@@ -2485,7 +2570,7 @@ void twoListsShots(const QString &folder, const Save &save, const Expect &expect
     window.showInstalled("notes-desktop", int(Place::Me));
     settle(200);
     expect(QStringLiteral("Installed: its title, Open, and its recipe is not gone"),
-           wordsOn(window).contains("Notes Desktop") && buttonTexts(window).contains("Open") && !wordsOn(window).contains("Its recipe is gone"));
+           wordsOn(window).contains("Notes Desktop") && buttonTexts(*onInstalled(window, "notes-desktop")).contains("Open") && !wordsOn(window).contains("Its recipe is gone"));
     save(window, "w7-installed-own-recipe");
 
     window.showSources();

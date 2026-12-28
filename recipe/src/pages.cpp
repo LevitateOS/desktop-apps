@@ -1,6 +1,9 @@
 #include "pages.h"
 
+#include "installed.h"
+
 #include "blood/blocks.h"
+#include "blood/views.h"
 #include "client.h"
 #include "parts.h"
 #include "words.h"
@@ -22,6 +25,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QPainter>
 #include <QScrollArea>
@@ -38,6 +42,56 @@
 #include <memory>
 
 namespace {
+
+// A named group on a program's page: a framed panel, in the BloodLoss look a name over a line.
+QVBoxLayout *group(QVBoxLayout *into, const QString &title)
+{
+    if (bloodLook()) {
+        QVBoxLayout *column = blood::section(into, title);
+        column->setSpacing(8);
+        return column;
+    }
+    auto *panel = new Panel;
+    panel->column()->addWidget(strong(title));
+    into->addWidget(panel);
+    return panel->column();
+}
+
+// A run's output, in the BloodLoss look in a box with its word; and whether it shows.
+void addOutput(QVBoxLayout *into, QLabel *title, QPlainTextEdit *view)
+{
+    if (bloodLook()) {
+        blood::Box *box = blood::outputBox(view, title);
+        box->setMinimumHeight(140);
+        into->addWidget(box, 1);
+    } else {
+        into->addWidget(title);
+        into->addWidget(view, 1);
+    }
+}
+
+void showOutputOf(QLabel *title, QPlainTextEdit *view, bool on)
+{
+    title->setVisible(on);
+    view->setVisible(on);
+    if (bloodLook())
+        view->parentWidget()->setVisible(on);
+}
+
+// Asked for, the output is under what the page scrolls: it comes into sight.
+void reveal(QPlainTextEdit *view, bool on)
+{
+    if (!bloodLook() || !on)
+        return;
+    QWidget *box = view->parentWidget();
+    QTimer::singleShot(0, box, [box] {
+        for (QWidget *at = box->parentWidget(); at; at = at->parentWidget())
+            if (auto *area = qobject_cast<QScrollArea *>(at)) {
+                area->ensureWidgetVisible(box, 0, 0);
+                return;
+            }
+    });
+}
 
 QPushButton *primary(const QString &words)
 {
@@ -291,8 +345,8 @@ public:
         : grid_(new QGridLayout(this))
     {
         grid_->setContentsMargins(0, 0, 0, 0);
-        grid_->setHorizontalSpacing(24);
-        grid_->setVerticalSpacing(10);
+        grid_->setHorizontalSpacing(bloodLook() ? 0 : 24);
+        grid_->setVerticalSpacing(bloodLook() ? 0 : 10);
     }
     void add(const QString &value, const QString &word, const QString &tip = QString())
     {
@@ -306,14 +360,38 @@ public:
         large->setFont(font);
         column->addWidget(large);
         column->addWidget(dim(::text(word)));
+        if (bloodLook()) {
+            column->setContentsMargins(12, 12, 12, 12);
+            column->setSpacing(4);
+            large->setFont(blood::mono(18));
+        }
         if (!tip.isEmpty())
             cell->setToolTip(richPlain(tip));
         cells_ << cell;
         arrange(int(cells_.size()));
     }
-    QSize minimumSizeHint() const override { return {cellWidth(), QWidget::minimumSizeHint().height()}; }
+    QSize minimumSizeHint() const override
+    {
+        return {cellWidth(), QWidget::minimumSizeHint().height()};
+    }
 
 protected:
+    // The lines of the BloodLoss look: above and below, and between the values.
+    void paintEvent(QPaintEvent *event) override
+    {
+        QWidget::paintEvent(event);
+        if (!bloodLook())
+            return;
+        QPainter painter(this);
+        painter.fillRect(0, 0, width(), 1, blood::line);
+        painter.fillRect(0, height() - 1, width(), 1, blood::line);
+        for (const QWidget *cell : cells_) {
+            if (cell->x() > 0)
+                painter.fillRect(cell->x(), cell->y(), 1, cell->height(), blood::line);
+            if (cell->y() > 0)
+                painter.fillRect(cell->x(), cell->y(), cell->width(), 1, blood::line);
+        }
+    }
     void resizeEvent(QResizeEvent *event) override
     {
         QWidget::resizeEvent(event);
@@ -941,6 +1019,18 @@ void BrowsePage::showProblem(const QString &problem)
     listed_.clear();
     list_ = nullptr;
     cells_ = notHere_ = nullptr;
+    if (bloodLook()) {
+        auto *broken = new blood::Failure(tr("The recipes could not be read"), problem);
+        QPushButton *again = blood::button(tr("Try again"), blood::Kind::Line, 48);
+        connect(again, &QPushButton::clicked, this, &BrowsePage::retry);
+        QPushButton *copy = copyForAgentButton([problem] { return tr("The recipes could not be read.\n\n%1\n").arg(problem); });
+        blood::setKind(copy, blood::Kind::Bone, 48);
+        broken->buttons()->addWidget(copy);
+        broken->buttons()->addWidget(again);
+        broken->buttons()->addStretch();
+        column->addWidget(broken, 1);
+        return;
+    }
     column->addWidget(heading(tr("The recipes could not be read")));
     column->addWidget(text(problem, true));
     auto *again = new QPushButton(tr("Try again"));
@@ -970,6 +1060,23 @@ struct Rows {
     }
     void add(const QString &title, const QString &words, QList<QPushButton *> buttons = {})
     {
+        if (bloodLook()) {
+            auto *line = new blood::Row(title, words, QString(), 72);
+            line->layout()->setContentsMargins(0, 13, 0, 13);
+            auto *side = new QBoxLayout(QBoxLayout::LeftToRight);
+            side->setSpacing(8);
+            for (QPushButton *button : buttons)
+                side->addWidget(button);
+            line->right()->addLayout(side);
+            blood::stackWhenNarrow(line, side);
+            panel->setFrameShape(QFrame::NoFrame);
+            panel->setBackgroundRole(QPalette::Window); // so that grey words are grey
+            panel->column()->setContentsMargins(0, 0, 0, 0);
+            panel->column()->setSpacing(0);
+            panel->column()->addWidget(line);
+            ++row;
+            return;
+        }
         if (row)
             grid->addWidget(rule(), row++, 0, 1, 2);
         auto *column = new QVBoxLayout;
@@ -1042,22 +1149,38 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     auto *backLink = new ClickLabel(tr("‹ All software"));
     dim(backLink);
     connect(backLink, &ClickLabel::clicked, this, &RecipePage::back);
-    column->addWidget(backLink, 0, Qt::AlignLeft);
+    if (!bloodLook())
+        column->addWidget(backLink, 0, Qt::AlignLeft);
 
     auto *inner = new QWidget;
     auto *body = new QVBoxLayout(inner);
     body->setContentsMargins(0, 0, 2, 0);
     body->setSpacing(14);
+    // In the BloodLoss look the page and "One step at a time" take turns.
+    QWidget *whole = nullptr;
+    if (bloodLook()) {
+        body->setContentsMargins(0, 0, 0, 0);
+        whole = new QWidget;
+        auto *page = new QVBoxLayout(whole);
+        page->setContentsMargins(0, 0, 0, 0);
+        page->setSpacing(18);
+        body->addWidget(whole);
+        body->addStretch();
+        body = page;
+    }
 
     // The top: what it is, and what can be done with it as a whole.
     const Origin *its = catalog.originOf(recipe);
     auto *header = new QHBoxLayout;
-    header->setSpacing(16);
-    header->addWidget(new Tile(recipe.shown(), QString(), 52), 0, Qt::AlignTop);
+    header->setSpacing(bloodLook() ? 28 : 16);
+    if (bloodLook())
+        header->addWidget(blood::snugPicture(recipe.name, recipe.category, 144), 0, Qt::AlignTop);
+    else
+        header->addWidget(new Tile(recipe.shown(), QString(), 52), 0, Qt::AlignTop);
     auto *words = new QVBoxLayout;
-    words->setSpacing(1);
-    words->addWidget(heading(recipe.shown()));
-    words->addWidget(text(recipe.description, true));
+    words->setSpacing(bloodLook() ? 8 : 1);
+    words->addWidget(bloodLook() ? new blood::Headline(recipe.shown(), 84) : heading(recipe.shown()));
+    words->addWidget(bloodLook() ? blood::sentence(recipe.description, 19) : text(recipe.description, true));
     QString line = tr("Version %1 in the recipe").arg(recipe.version);
     if (!recipe.category.isEmpty())
         line += tr(" · %1").arg(categoryTitle(recipe.category));
@@ -1077,10 +1200,14 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                                  "It can be installed once a source for everyone has it."),
                               true));
     header->addLayout(words, 1);
+    // On its own line: beside the headline it would take the width a narrow window needs.
+    if (bloodLook())
+        body->addWidget(backLink, 0, Qt::AlignRight);
 
     auto *actions = new QVBoxLayout;
     actions->setSpacing(6);
-    auto *buttons = new QHBoxLayout;
+    QLayout *buttons = bloodLook() ? static_cast<QLayout *>(new blood::Flow) : new QHBoxLayout;
+    QWidget *choices = nullptr; // the places as boxes, in the BloodLoss look
     // What it does for each place that holds it; with two, the button says which.
     auto named = [&](const QString &text, Place place) {
         return several || (catalog.twoPlaces && place == Place::Other) ? tr("%1 %2").arg(text, where(place)) : text;
@@ -1142,7 +1269,8 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
             for (Place each : free)
                 scope->addItem(placeTitle(each), int(each));
             scope->setToolTip(tr("Where Install puts it"));
-            buttons->addWidget(scope);
+            if (!bloodLook())
+                buttons->addWidget(scope);
             // The page is drawn again when the window is returned to: the choice stays.
             scope->setCurrentIndex(qMax(0, scope->findData(same ? scopeChoice_.value(name, int(first)) : int(first))));
             installWords->setText(said.value(scope->currentData().toInt()));
@@ -1154,10 +1282,38 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                 if (!same)
                     QTimer::singleShot(0, scope, [this, name, picked, scope] {
                         scopeFocus_ = scope->hasFocus();
+                        if (bloodLook())
+                            for (const QRadioButton *box : scope->parentWidget()->findChildren<QRadioButton *>())
+                                scopeFocus_ = scopeFocus_ || box->hasFocus();
                         emit placePicked(name, Place(picked));
                     });
             });
-            if (asked >= 0 && !same && scopeFocus_)
+            if (bloodLook()) {
+                // A box for each place, with what it means; they set the picker, which is not shown.
+                choices = new QWidget;
+                auto *row = new QHBoxLayout(choices);
+                row->setContentsMargins(0, 0, 0, 0);
+                row->setSpacing(14);
+                for (int i = 0; i < free.size(); ++i) {
+                    auto *box = new blood::ChoiceBox(placeTitle(free[i]), said.value(int(free[i])));
+                    row->addWidget(box);
+                    box->setChecked(scope->currentIndex() == i);
+                    connect(box, &QRadioButton::toggled, scope, [scope, i](bool on) {
+                        if (on)
+                            scope->setCurrentIndex(i);
+                    });
+                    connect(scope, &QComboBox::currentIndexChanged, box, [box, i](int now) {
+                        if (now == i)
+                            box->setChecked(true);
+                    });
+                    if (asked >= 0 && !same && scopeFocus_ && box->isChecked())
+                        QTimer::singleShot(0, box, [box] { box->setFocus(); });
+                }
+                scope->setParent(choices);
+                scope->hide();
+                scope->setProperty("behindChoices", true);
+            }
+            if (!bloodLook() && asked >= 0 && !same && scopeFocus_)
                 QTimer::singleShot(0, scope, [scope] { scope->setFocus(); });
             scopeFocus_ = false;
         }
@@ -1202,8 +1358,23 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         note = tr("Not available on this system");
     else if (!held.isEmpty() && !anyUpdate)
         note = tr("Installed");
+    ClickLabel *stepsLink = nullptr;
     // Several buttons, each saying where, do not fit beside the name: they take a row of their own.
-    if (buttons->count() > 2 || held.size() > 1) {
+    if (bloodLook()) {
+        body->addLayout(header);
+        if (choices)
+            body->addWidget(choices);
+        // A recipe this system cannot run can still be read.
+        if (!recipe.path.isEmpty() || !recipe.runsHere) {
+            auto *read = new QPushButton(tr("Read it"));
+            connect(read, &QPushButton::clicked, this, [this, name, shownPlace] { emit readRecipe(name, shownPlace); });
+            buttons->addWidget(read);
+        }
+        stepsLink = linkLabel(tr("One step at a time ›"));
+        buttons->addWidget(stepsLink);
+        body->addLayout(buttons);
+        body->addWidget(blood::note(note));
+    } else if (buttons->count() > 2 || held.size() > 1) {
         body->addLayout(header);
         auto *row = new QHBoxLayout;
         row->addWidget(dim(text(note, true)), 1);
@@ -1216,8 +1387,12 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         body->addLayout(header);
     }
     // Said under the buttons: where the install goes and what that means, before the person presses.
-    if (installWords)
+    if (installWords) {
         body->addWidget(installWords);
+        // The boxes say it.
+        if (choices)
+            installWords->hide();
+    }
     // Update starts at once, so what the newer recipe may use is said here, under its button.
     for (const InstalledItem *item : held) {
         const UpdateItem *update = catalog.update(name, item->place);
@@ -1232,12 +1407,20 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         body->addWidget(changed.isEmpty() ? dim(words) : tinted(words, Mood::Warn));
     }
     // What it may use, first: a row of values.
-    auto *uses = new Panel;
-    auto *usesTitle = new QVBoxLayout;
-    usesTitle->setSpacing(0);
-    usesTitle->addWidget(strong(tr("What it may use")));
-    usesTitle->addWidget(dim(text(tr("What the recipe declares it needs while it runs."), true)));
-    uses->column()->addLayout(usesTitle);
+    QVBoxLayout *uses = nullptr;
+    if (bloodLook()) {
+        uses = group(body, tr("What it may use"));
+        uses->addWidget(blood::note(tr("What the recipe declares it needs while it runs."), 15));
+    } else {
+        auto *panel = new Panel;
+        auto *usesTitle = new QVBoxLayout;
+        usesTitle->setSpacing(0);
+        usesTitle->addWidget(strong(tr("What it may use")));
+        usesTitle->addWidget(dim(text(tr("What the recipe declares it needs while it runs."), true)));
+        panel->column()->addLayout(usesTitle);
+        uses = panel->column();
+        body->addWidget(panel);
+    }
     auto *values = new ValueRow;
     if (recipe.needs.networkMaxBytes)
         values->add(tr("up to %1").arg(bytesText(recipe.needs.networkMaxBytes)), tr("download"));
@@ -1260,13 +1443,13 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         // Several host names would widen every column to the longest: the count here, the names below.
         values->add(counted(network.size(), tr("%1 site"), tr("%1 sites")), tr("network"), endpointsText(network));
     }
-    uses->column()->addWidget(values);
-    uses->column()->addWidget(rule());
+    uses->addWidget(values);
+    if (!bloodLook())
+        uses->addWidget(rule());
     // The row has no room for every host and its port: all of them are named here.
     if (!network.isEmpty())
-        uses->column()->addWidget(dim(text(tr("Network: %1.").arg(endpointsText(network)), true)));
-    uses->column()->addWidget(dim(text(tr("Your files: none while it is built."), true)));
-    body->addWidget(uses);
+        uses->addWidget(dim(text(tr("Network: %1.").arg(endpointsText(network)), true)));
+    uses->addWidget(dim(text(tr("Your files: none while it is built."), true)));
 
     if (!recipe.details.isEmpty())
         body->addWidget(text(recipe.details, true));
@@ -1276,12 +1459,17 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     pair->setSpacing(14);
     auto *left = new QVBoxLayout;
     left->setSpacing(14);
+    blood::Columns *columns = nullptr;
+    if (bloodLook()) {
+        columns = new blood::Columns;
+        delete left;
+        left = columns->right();
+    }
 
     // The state of the program here and the two marks, never mixed up.
     const OnDisk disk = onDiskOf(catalog, name, stepPlace);
     {
-        auto *statePanel = new Panel;
-        statePanel->column()->addWidget(strong(tr("State")));
+        QVBoxLayout *statePanel = group(left, tr("State"));
         QString now;
         switch (ofStep.state) {
         case State::None:
@@ -1313,7 +1501,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
             if (!heldWords.isEmpty())
                 now = heldWords.join(QLatin1Char(' '));
         }
-        statePanel->column()->addWidget(text(now, true));
+        statePanel->addWidget(text(now, true));
         if (disk.total() > 0) {
             QStringList parts;
             if (disk.downloads)
@@ -1322,25 +1510,25 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                 parts << tr("build %1").arg(bytesText(disk.build));
             if (disk.unfinished)
                 parts << tr("unfinished run %1").arg(bytesText(disk.unfinished));
-            statePanel->column()->addWidget(dim(text(tr("On disk beside the installed files: %1.").arg(parts.join(tr(", "))), true)));
+            statePanel->addWidget(dim(text(tr("On disk beside the installed files: %1.").arg(parts.join(tr(", "))), true)));
         }
         for (const InstalledItem *item : held) {
             const UpdateItem *update = catalog.update(name, item->place);
             if (update)
-                statePanel->column()->addWidget(strong(item->partOfSystem ? tr("Update: the recipe installs %1.").arg(update->to)
+                statePanel->addWidget(strong(item->partOfSystem ? tr("Update: the recipe installs %1.").arg(update->to)
                                                        : update->sameVersion
                                                            ? tr("Update: the recipe has changed for the installed version %1.").arg(item->version)
                                                            : tr("Update: the recipe installs %1, the installed version is %2.").arg(update->to, item->version)));
             if (!item->hidden.isEmpty())
-                statePanel->column()->addWidget(tinted(text(tr("Its commands come before %1 on your PATH. Run the full path for the system one.")
+                statePanel->addWidget(tinted(text(tr("Its commands come before %1 on your PATH. Run the full path for the system one.")
                                                                 .arg(item->hidden.join(tr(", "))), true),
                                                        Mood::Warn));
             const QStringList needed = !item->inStore && !item->base ? catalog.neededBy(name, catalog.systemTarget()) : QStringList();
             if (!needed.isEmpty())
-                statePanel->column()->addWidget(dim(text(tr("Needed by %1, so it cannot be removed while they are installed. Remove those first.")
+                statePanel->addWidget(dim(text(tr("Needed by %1, so it cannot be removed while they are installed. Remove those first.")
                                                               .arg(catalog.shownNames(needed).join(tr(", "))), true)));
         }
-        addUpstreamMark(statePanel->column(), catalog, name, shownPlace);
+        addUpstreamMark(statePanel, catalog, name, shownPlace);
         const UpstreamItem *up = catalog.upstreamOf(name, shownPlace);
         if (recipe.upstream.declared()) {
             auto *row = new QHBoxLayout;
@@ -1351,22 +1539,38 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
             if (up && up->error.isEmpty() && !up->newer)
                 row->addWidget(dim(text(tr("Upstream has nothing newer than %1.").arg(up->recipeVersion.isEmpty() ? recipe.version : up->recipeVersion))));
             row->addStretch();
-            statePanel->column()->addLayout(row);
+            statePanel->addLayout(row);
         } else {
-            statePanel->column()->addWidget(dim(text(tr("This recipe does not say where its newest version is, so Recipe cannot look for one."), true)));
+            statePanel->addWidget(dim(text(tr("This recipe does not say where its newest version is, so Recipe cannot look for one."), true)));
         }
-        left->addWidget(statePanel);
     }
 
     whereItIs(left, catalog, name);
     left->addStretch();
-    pair->addLayout(left, 1);
+    if (!bloodLook())
+        pair->addLayout(left, 1);
 
-    auto fact = [](QFormLayout *into, const QString &label, const QString &value) {
-        into->addRow(dim(text(label)), text(value, true));
+    blood::Facts *facts = nullptr;
+    auto fact = [&facts](QFormLayout *into, const QString &label, const QString &value) {
+        if (bloodLook())
+            facts->add(label, value);
+        else
+            into->addRow(dim(text(label)), text(value, true));
     };
-    auto *comes = new Panel;
-    comes->column()->addWidget(strong(tr("What comes with it")));
+    QWidget *comes = nullptr;
+    QVBoxLayout *comesColumn = nullptr;
+    if (bloodLook()) {
+        comesColumn = group(columns->left(), tr("What comes with it"));
+        facts = new blood::Facts(120);
+        comesColumn->addWidget(facts);
+        columns->left()->addStretch();
+        facts->add(tr("Version"), recipe.version);
+    } else {
+        auto *panel = new Panel;
+        panel->column()->addWidget(strong(tr("What comes with it")));
+        comes = panel;
+        comesColumn = panel->column();
+    }
     auto *with = new QFormLayout;
     with->setHorizontalSpacing(16);
     with->setVerticalSpacing(7);
@@ -1399,16 +1603,31 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         auto *home = new QLabel(QStringLiteral("<a href=\"%1\">%2</a>")
                                     .arg(recipe.homepage.toHtmlEscaped(), QUrl(recipe.homepage).host().toHtmlEscaped()));
         home->setOpenExternalLinks(true);
-        with->addRow(dim(text(tr("Home page"))), home);
+        if (bloodLook()) {
+            home->setFont(blood::mono(16));
+            facts->add(tr("Home page"), home);
+        } else {
+            with->addRow(dim(text(tr("Home page"))), home);
+        }
     } else if (!recipe.homepage.isEmpty()) {
-        with->addRow(dim(text(tr("Home page"))), text(recipe.homepage, true));
+        fact(with, tr("Home page"), recipe.homepage);
     }
-    if (recipe.details.isEmpty() && recipe.homepage.isEmpty() && recipe.license.isEmpty())
-        with->addRow(dim(text(tr("About"))), dim(text(tr("This recipe says nothing about itself yet."), true)));
-    comes->column()->addLayout(with);
-    comes->column()->addStretch();
-    pair->addWidget(comes, 1);
-    body->addLayout(pair);
+    if (recipe.details.isEmpty() && recipe.homepage.isEmpty() && recipe.license.isEmpty()) {
+        if (bloodLook())
+            facts->add(tr("About"), tr("This recipe says nothing about itself yet."));
+        else
+            with->addRow(dim(text(tr("About"))), dim(text(tr("This recipe says nothing about itself yet."), true)));
+    }
+    if (bloodLook()) {
+        delete with;
+        delete pair;
+        body->addWidget(columns);
+    } else {
+        comesColumn->addLayout(with);
+        comesColumn->addStretch();
+        pair->addWidget(comes, 1);
+        body->addLayout(pair);
+    }
 
     // The recipe: where it is from, and what each step does.
     auto *recipePanel = new Panel;
@@ -1425,15 +1644,21 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         recipeHead->addWidget(dim(text(tr("from %1").arg(its->shown()))));
     recipeHead->addStretch();
     // A recipe this system cannot run can still be read.
-    if (!recipe.path.isEmpty() || !recipe.runsHere) {
+    if (!bloodLook() && (!recipe.path.isEmpty() || !recipe.runsHere)) {
         auto *read = new QPushButton(tr("Read it"));
         connect(read, &QPushButton::clicked, this, [this, name, shownPlace] { emit readRecipe(name, shownPlace); });
         recipeHead->addWidget(read);
     }
     recipePanel->column()->addLayout(recipeHead);
     // The single steps are hidden behind a link.
-    auto *stepsLink = linkLabel(tr("One step at a time ›"));
-    recipePanel->column()->addWidget(stepsLink, 0, Qt::AlignLeft);
+    if (!bloodLook()) {
+        stepsLink = linkLabel(tr("One step at a time ›"));
+        recipePanel->column()->addWidget(stepsLink, 0, Qt::AlignLeft);
+    } else {
+        recipePanel->setFrameShape(QFrame::NoFrame);
+        recipePanel->setBackgroundRole(QPalette::Window); // so that grey words are grey
+        recipePanel->column()->setContentsMargins(0, 8, 0, 0);
+    }
     body->addWidget(recipePanel);
 
     Rows steps;
@@ -1480,14 +1705,44 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     keepBox->setToolTip(keepTip);
     connect(keepBox, &QCheckBox::toggled, this, [this, name](bool on) { emit keepChanged(name, on); });
     steps.panel->column()->addWidget(keepBox);
-    steps.panel->setVisible(false);
-    body->addWidget(steps.panel);
-    connect(stepsLink, &ClickLabel::clicked, this, [stepsLink, panel = steps.panel] {
-        panel->setVisible(!panel->isVisibleTo(panel->parentWidget()));
-        stepsLink->setText(panel->isVisibleTo(panel->parentWidget()) ? tr("One step at a time ‹") : tr("One step at a time ›"));
-    });
-
-    body->addStretch();
+    if (bloodLook()) {
+        // A page of its own in the place of the program's: back, the name, the steps.
+        auto *view = new QWidget;
+        auto *page = new QVBoxLayout(view);
+        page->setContentsMargins(0, 0, 0, 0);
+        page->setSpacing(16);
+        auto *top = new QHBoxLayout;
+        top->setSpacing(20);
+        auto *leave = linkLabel(tr("One step at a time ‹"));
+        top->addWidget(leave);
+        top->addWidget(new blood::Name(recipe.shown(), 18), 1);
+        page->addLayout(top);
+        page->addWidget(new blood::Headline(tr("One step at a time")));
+        page->addWidget(steps.panel);
+        view->hide();
+        static_cast<QVBoxLayout *>(inner->layout())->insertWidget(1, view);
+        // One red button on each of the two: the step's Install here.
+        for (QPushButton *each : steps.panel->findChildren<QPushButton *>())
+            if (each->text() == tr("Install"))
+                blood::setKind(each, blood::Kind::Main);
+        blood::oneMain(whole);
+        connect(stepsLink, &ClickLabel::clicked, this, [whole, view] {
+            whole->hide();
+            view->show();
+        });
+        connect(leave, &ClickLabel::clicked, this, [whole, view] {
+            view->hide();
+            whole->show();
+        });
+    } else {
+        steps.panel->setVisible(false);
+        body->addWidget(steps.panel);
+        connect(stepsLink, &ClickLabel::clicked, this, [stepsLink, panel = steps.panel] {
+            panel->setVisible(!panel->isVisibleTo(panel->parentWidget()));
+            stepsLink->setText(panel->isVisibleTo(panel->parentWidget()) ? tr("One step at a time ‹") : tr("One step at a time ›"));
+        });
+        body->addStretch();
+    }
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
@@ -1498,8 +1753,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
 
 void RecipePage::whereItIs(QVBoxLayout *body, const Catalog &catalog, const QString &name)
 {
-    auto *rooms = new Panel;
-    rooms->column()->addWidget(strong(tr("Where it is")));
+    QVBoxLayout *rooms = group(body, tr("Where it is"));
     auto *grid = new QGridLayout;
     grid->setHorizontalSpacing(16);
     grid->setVerticalSpacing(6);
@@ -1555,8 +1809,7 @@ void RecipePage::whereItIs(QVBoxLayout *body, const Catalog &catalog, const QStr
         grid->addWidget(value, row, 1);
         ++row;
     }
-    rooms->column()->addLayout(grid);
-    body->addWidget(rooms);
+    rooms->addLayout(grid);
 }
 
 void RecipePage::actionRows(QVBoxLayout *body, const Catalog &catalog, const QString &name,
@@ -1615,8 +1868,11 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
 
     // The top: what the receipt calls it. There is no recipe to say more.
     auto *header = new QHBoxLayout;
-    header->setSpacing(16);
-    header->addWidget(new Tile(name, QString(), 52), 0, Qt::AlignTop);
+    header->setSpacing(bloodLook() ? 28 : 16);
+    if (bloodLook())
+        header->addWidget(blood::snugPicture(name, QString(), 144), 0, Qt::AlignTop);
+    else
+        header->addWidget(new Tile(name, QString(), 52), 0, Qt::AlignTop);
     auto *words = new QVBoxLayout;
     words->setSpacing(1);
     words->addWidget(heading(name));
@@ -1646,11 +1902,10 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
 
     // What the receipt holds, for each place that has one.
     for (const InstalledItem *item : held) {
-        auto *panel = new Panel;
         QString title = tr("What its receipt says");
         if (several)
             title = tr("What its receipt says (%1)").arg(placeTitle(item->place, catalog.otherRoot).toLower());
-        panel->column()->addWidget(strong(title));
+        QVBoxLayout *panel = group(body, title);
         auto *form = new QFormLayout;
         form->setHorizontalSpacing(16);
         form->setVerticalSpacing(7);
@@ -1681,8 +1936,7 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
                                                  : tr("The file is not there any more."),
                                              true)));
         }
-        panel->column()->addLayout(form);
-        body->addWidget(panel);
+        panel->addLayout(form);
     }
 
     // Remove works from the receipt.
@@ -1731,13 +1985,29 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     updatingFrom_ = updating && doing.isEmpty() ? installed->version : QString();
     place_ = place;
 
-    column_ = fresh();
-    QHBoxLayout *header = recipeHeader(
-        recipe,
-        !doing.isEmpty()              ? doing
-        : updatingFrom_.isEmpty() ? tr("Installing %1").arg(recipe.shown())
-                                  : tr("Updating %1").arg(recipe.shown()),
-        &title_);
+    QVBoxLayout *whole = whole_ = fresh();
+    column_ = bloodLook() ? blood::scrolled(whole, 16) : whole;
+    const QString heading_ = !doing.isEmpty()              ? doing
+                             : updatingFrom_.isEmpty() ? tr("Installing %1").arg(recipe.shown())
+                                                       : tr("Updating %1").arg(recipe.shown());
+    QHBoxLayout *header = nullptr;
+    if (bloodLook()) {
+        // The headline alone, and under it what it is.
+        header = new QHBoxLayout;
+        head_ = new QWidget;
+        auto *words = new QVBoxLayout(head_);
+        words->setContentsMargins(0, 0, 0, 0);
+        words->setSpacing(6);
+        title_ = new blood::Headline(heading_);
+        words->addWidget(title_);
+        if (!recipe.description.isEmpty())
+            words->addWidget(blood::sentence(recipe.description, 18));
+        words->addWidget(blood::note(recipe.category.isEmpty() ? QObject::tr("Version %1").arg(recipe.version)
+                                                               : QObject::tr("Version %1 · %2").arg(recipe.version, categoryTitle(recipe.category)), 15));
+        header->addWidget(head_, 1);
+    } else {
+        header = recipeHeader(recipe, heading_, &title_);
+    }
     auto *actions = new QVBoxLayout;
     actions->setSpacing(6);
     stop_ = new QPushButton(tr("Stop"));
@@ -1761,11 +2031,17 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
                                    .arg(run->stopSeconds()));
         }
     });
-    actions->addWidget(stop_, 0, Qt::AlignRight);
-    stopNote_ = dim(text(tr("Stopping keeps what is already fetched and built")));
-    actions->addWidget(stopNote_);
-    header->addLayout(actions);
-    column_->addLayout(header);
+    stopNote_ = dim(text(tr("Stopping keeps what is already fetched and built"), bloodLook()));
+    if (bloodLook()) {
+        // Stop is under the output, with its note beside it.
+        delete actions;
+        column_->addLayout(header);
+    } else {
+        actions->addWidget(stop_, 0, Qt::AlignRight);
+        actions->addWidget(stopNote_);
+        header->addLayout(actions);
+        column_->addLayout(header);
+    }
 
     auto *planPanel = new Panel;
     planBox_ = planPanel;
@@ -1775,15 +2051,34 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     plan_->setColumnStretch(7, 1);
     planPanel->column()->addLayout(plan_);
     bar_ = progressBar();
-    planPanel->column()->addWidget(bar_);
-    state_ = dim(text(tr("Starting")));
-    planPanel->column()->addWidget(state_);
+    state_ = dim(text(tr("Starting"), bloodLook()));
+    if (bloodLook()) {
+        // The pulse, what is being done, then the steps under thin lines.
+        planPanel->setFrameShape(QFrame::NoFrame);
+        planPanel->setBackgroundRole(QPalette::Window); // so that grey words are grey
+        planPanel->column()->setContentsMargins(0, 0, 0, 0);
+        planPanel->column()->setSpacing(8);
+        planPanel->column()->insertWidget(0, bar_);
+        planPanel->column()->insertWidget(1, state_);
+        plan_->setColumnStretch(7, 0);
+        plan_->setColumnStretch(2, 1);
+    } else {
+        planPanel->column()->addWidget(bar_);
+        planPanel->column()->addWidget(state_);
+    }
     column_->addWidget(planPanel);
 
     outputTitle_ = strong(tr("Output"));
-    column_->addWidget(outputTitle_);
     output_ = new OutputView;
-    column_->addWidget(output_, 1);
+    addOutput(column_, outputTitle_, output_);
+    if (bloodLook()) {
+        stop_->setMinimumHeight(48);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(12);
+        row->addWidget(stop_);
+        row->addWidget(stopNote_, 1);
+        whole->addLayout(row);
+    }
 
     connect(run, &Run::event, this, [this, run](const QJsonObject &event) {
         if (run == run_)
@@ -1833,7 +2128,7 @@ void RunPage::beginAll(const Catalog &catalog, const QStringList &forEveryone, c
     phaseNames_.clear();
     stepsTotal_ = stepsStarted_ = 0;
     concluded_ = false;
-    anyFailed_ = anyUpdated_ = false;
+    anyFailed_ = anyUpdated_ = broke_ = false;
     answer_ = QJsonObject();
     catalog_ = catalog;
     run_ = nullptr;
@@ -1850,7 +2145,9 @@ void RunPage::beginAll(const Catalog &catalog, const QStringList &forEveryone, c
     stop_ = nullptr;
     stopNote_ = nullptr;
 
-    column_ = fresh();
+    column_ = whole_ = fresh();
+    if (bloodLook())
+        column_ = blood::scrolled(whole_, 16);
     QStringList parts;
     if (!forEveryone.isEmpty())
         parts << tr("%1 for everyone").arg(counted(forEveryone.size(), tr("%1 program"), tr("%1 programs")));
@@ -1873,9 +2170,8 @@ void RunPage::beginAll(const Catalog &catalog, const QStringList &forEveryone, c
     column_->addWidget(phases);
 
     outputTitle_ = strong(tr("Output"));
-    column_->addWidget(outputTitle_);
     output_ = new OutputView;
-    column_->addWidget(output_, 1);
+    addOutput(column_, outputTitle_, output_);
 
     emit status(tr("Updating %1")
                     .arg(counted(forEveryone.size() + forMe.size(), tr("%1 program"), tr("%1 programs"))));
@@ -1900,7 +2196,11 @@ void RunPage::followPhase(Run *run, Place place, bool system)
 void RunPage::startAllPhase(const QString &title, Run *run)
 {
     auto *panel = new Panel;
-    panel->column()->addWidget(strong(title));
+    if (bloodLook())
+        panel->setBackgroundRole(QPalette::Window);
+    QLabel *head = strong(title);
+    head->setWordWrap(bloodLook());
+    panel->column()->addWidget(head);
     plan_ = new QGridLayout;
     plan_->setHorizontalSpacing(10);
     plan_->setVerticalSpacing(10);
@@ -2003,6 +2303,7 @@ void RunPage::endAllPhase(Run *run, bool ok)
         }
         recordNotStarted(names, QString());
         anyFailed_ = true;
+        broke_ = broke_ || (!refused && !stopping);
     }
     if (state_) {
         if (!started)
@@ -2060,7 +2361,7 @@ void RunPage::recordPhase(const QStringList &names, bool stopped, const QString 
         }
         auto failed = [&](const QString &why) {
             results_ << (why.isEmpty() ? tr("%1 did not update.").arg(shown) : tr("%1 did not update: %2.").arg(shown, why));
-            anyFailed_ = true;
+            anyFailed_ = broke_ = true;
         };
         if (outcomes.contains(name)) {
             const QJsonObject outcome = outcomes.value(name);
@@ -2132,22 +2433,47 @@ void RunPage::finishAll()
     stop_->hide();
     stopNote_->hide();
 
-    auto *verdict = anyFailed_ ? static_cast<Panel *>(new Verdict) : new Panel;
-    verdict->setFrameShape(QFrame::NoFrame);
-    verdict->column()->addWidget(strong(!anyFailed_ ? tr("Everything that could be updated is updated")
-                                        : anyUpdated_ ? tr("Updated what it could; the programs below did not update")
-                                                      : tr("Nothing was updated")));
+    const QString headline = !anyFailed_ ? tr("Everything that could be updated is updated")
+                             : anyUpdated_ ? tr("Updated what it could; the programs below did not update")
+                                           : tr("Nothing was updated");
+    QVBoxLayout *said = nullptr;
+    QWidget *about = nullptr;
+    if (bloodLook()) {
+        // The drop only where something went wrong, not where the person stopped it.
+        if (broke_) {
+            auto *broken = new blood::Broken(headline, QString());
+            said = broken->column();
+            column_->insertWidget(1, broken);
+        } else {
+            auto *plain = new QWidget;
+            said = new QVBoxLayout(plain);
+            said->setContentsMargins(0, 0, 0, 0);
+            said->addWidget(new blood::Headline(headline));
+            column_->insertWidget(1, plain);
+        }
+        // The headline says what the page is now; what was to be updated goes under the results.
+        QLayout *top = column_->itemAt(0)->layout();
+        top->itemAt(0)->widget()->hide();
+        about = top->takeAt(1)->widget();
+    } else {
+        auto *verdict = anyFailed_ ? static_cast<Panel *>(new Verdict) : new Panel;
+        verdict->setFrameShape(QFrame::NoFrame);
+        verdict->column()->addWidget(strong(headline));
+        said = verdict->column();
+        column_->insertWidget(1, verdict);
+    }
     if (results_.isEmpty())
-        verdict->column()->addWidget(text(tr("Nothing was updated."), true));
+        said->addWidget(text(tr("Nothing was updated."), true));
     for (const QString &line : results_)
-        verdict->column()->addWidget(text(line, true));
-    column_->insertWidget(1, verdict);
+        said->addWidget(text(line, true));
+    if (about)
+        said->addWidget(about);
 
     auto *showOutput = new QPushButton(tr("Show the output"));
     showOutput->setCheckable(true);
     connect(showOutput, &QPushButton::toggled, this, [this](bool on) {
-        outputTitle_->setVisible(on);
-        output_->setVisible(on);
+        showOutputOf(outputTitle_, output_, on);
+        reveal(output_, on);
     });
     auto *leave = new QPushButton(tr("Back"));
     connect(leave, &QPushButton::clicked, this, &RunPage::back);
@@ -2155,9 +2481,15 @@ void RunPage::finishAll()
     buttons->addWidget(showOutput);
     buttons->addWidget(leave);
     buttons->addStretch();
-    verdict->column()->addLayout(buttons);
-    outputTitle_->hide();
-    output_->hide();
+    if (bloodLook()) {
+        delete buttons;
+        blood::setKind(showOutput, blood::Kind::Line, 48);
+        blood::setKind(leave, blood::Kind::Quiet, 48);
+        blood::foot(whole_, {showOutput, leave});
+    } else {
+        said->addLayout(buttons);
+    }
+    showOutputOf(outputTitle_, output_, false);
     column_->addStretch();
     emit allEnded(anyFailed_);
 }
@@ -2170,6 +2502,24 @@ void RunPage::addPlanRow(const QString &recipe, const QStringList &steps)
     const QString effects = recipe == QLatin1String("effects") && !found ? tr("System caches") : recipe;
     QLabel *name = recipe == name_ ? strong(found ? found->shown() : recipe) : dim(text(effects));
     name->setMinimumWidth(110);
+    if (bloodLook() && recipe == name_ && !steps.isEmpty()) {
+        // The program's own steps under one another; its name is the headline.
+        delete name;
+        int at = plan_->rowCount();
+        for (int index = 0; index < steps.size(); ++index) {
+            auto *stepMark = new StepMark(index + 1);
+            marks_.insert(recipe + ':' + steps[index], stepMark);
+            plan_->addWidget(blood::thinLine(), at++, 0, 1, -1);
+            // A row of its own, so another recipe's name column does not part the mark from its words.
+            auto *line = new QHBoxLayout;
+            line->setSpacing(16);
+            line->addWidget(stepMark);
+            line->addWidget(blood::value(stepTitle(steps[index]), 17), 1);
+            plan_->addLayout(line, at++, 0, 1, -1);
+        }
+        stepsTotal_ += steps.size();
+        return;
+    }
     plan_->addWidget(name, row, 0);
     planned_.insert(recipe);
     if (steps.isEmpty())
@@ -2456,12 +2806,22 @@ void RunPage::onFinished(bool ok)
             ? tr("Nothing was installed. What was already downloaded or built stays; Clean up on the program's page deletes it.")
         : updatingFrom_.isEmpty() ? tr("Nothing on this computer was changed.")
                                   : tr("%1 %2 is still installed and works as before.").arg(shown, updatingFrom_);
-    auto *verdict = new Verdict;
-    verdict->setFrameShape(QFrame::NoFrame);
-    verdict->column()->addWidget(strong(what));
-    verdict->column()->addWidget(
-        text(stoppedByUser ? tr("What was already fetched and built is kept.") : unchanged, true));
-    column_->insertWidget(1, verdict);
+    QVBoxLayout *said = nullptr;
+    if (bloodLook()) {
+        if (stoppedByUser) {
+            drawStopped(what, tr("What was already fetched and built is kept."), name);
+            emit failed(name_);
+            return;
+        }
+    } else {
+        auto *verdict = new Verdict;
+        verdict->setFrameShape(QFrame::NoFrame);
+        verdict->column()->addWidget(strong(what));
+        verdict->column()->addWidget(
+            text(stoppedByUser ? tr("What was already fetched and built is kept.") : unchanged, true));
+        column_->insertWidget(1, verdict);
+        said = verdict->column();
+    }
 
     auto *buttons = new QHBoxLayout;
     auto *again = new QPushButton(tr("Try again"));
@@ -2472,7 +2832,7 @@ void RunPage::onFinished(bool ok)
         buttons->addWidget(again);
         buttons->addWidget(leave);
         buttons->addStretch();
-        verdict->column()->addLayout(buttons);
+        said->addLayout(buttons);
         emit failed(name_);
         return;
     }
@@ -2520,23 +2880,46 @@ void RunPage::onFinished(bool ok)
     auto *showOutput = new QPushButton(tr("Show the output"));
     showOutput->setCheckable(true);
     connect(showOutput, &QPushButton::toggled, this, [this](bool on) {
-        outputTitle_->setVisible(on);
-        output_->setVisible(on);
+        showOutputOf(outputTitle_, output_, on);
+        reveal(output_, on);
     });
+    if (bloodLook()) {
+        // The drop, the facts, and the buttons with "Copy for agent" first.
+        QList<QPair<QString, QString>> rows;
+        rows << qMakePair(tr("What it did"), doing);
+        if (!step.isEmpty())
+            rows << qMakePair(tr("Stopped at"), stepTitle(step));
+        if (!reason.isEmpty())
+            rows << qMakePair(tr("It said"), reason);
+        // Where the recipe and the log are: long paths, under the rows.
+        QStringList told;
+        for (const QString &fact : facts.mid(reason.isEmpty() ? 0 : 1))
+            if (fact != outputFact && fact != unchanged)
+                told << fact;
+        QPushButton *copy = copyForAgentButton(copyText);
+        blood::setKind(copy, blood::Kind::Bone, 48);
+        blood::setKind(again, blood::Kind::Line, 48);
+        blood::setKind(showOutput, blood::Kind::Quiet, 48);
+        blood::setKind(leave, blood::Kind::Quiet, 48);
+        drawBroken(what, unchanged, rows, told, {copy, again, showOutput, leave});
+        delete buttons;
+        showOutputOf(outputTitle_, output_, false);
+        emit failed(name_);
+        return;
+    }
     if (!updatingFrom_.isEmpty()) {
         // What stopped, and what Recipe recorded, are said.
-        verdict->column()->addWidget(text(issue, true));
+        said->addWidget(text(issue, true));
         for (const QString &fact : facts.mid(0, facts.size() - 1)) // the last is `unchanged`, said above
             if (fact != outputFact) // the output is one click away, under "Show the output"
-                verdict->column()->addWidget(dim(text(fact, true)));
+                said->addWidget(dim(text(fact, true)));
         buttons->addWidget(showOutput);
         buttons->addWidget(again);
         buttons->addWidget(leave);
         buttons->addStretch();
         buttons->addWidget(copyForAgentButton(copyText));
-        verdict->column()->addLayout(buttons);
-        outputTitle_->hide();
-        output_->hide();
+        said->addLayout(buttons);
+        showOutputOf(outputTitle_, output_, false);
         column_->addStretch();
         emit failed(name_);
         return;
@@ -2565,8 +2948,7 @@ void RunPage::onFinished(bool ok)
     column_->insertWidget(3, buttonRow);
 
     // The output stays one click away.
-    outputTitle_->hide();
-    output_->hide();
+    showOutputOf(outputTitle_, output_, false);
     column_->addStretch();
     emit failed(name_);
 }
@@ -2591,15 +2973,35 @@ void RunPage::cachesFailed(const QJsonObject &answer)
 
     const QString error = answer["effects"]["error"].toString();
     const QStringList lines = systemResultLines(answer, catalog_);
-    auto *verdict = new Verdict;
-    verdict->setFrameShape(QFrame::NoFrame);
-    verdict->column()->addWidget(strong(tr("%1 is installed, but one step after it did not finish").arg(shown)));
-    verdict->column()->addWidget(text(cachesFailedWords(), true));
+    const QString half = tr("%1 is installed, but one step after it did not finish").arg(shown);
+    QVBoxLayout *said = nullptr;
+    if (bloodLook()) {
+        // The headline says it is installed; beside the plaster, what did not finish.
+        auto *broken = new QWidget;
+        auto *row = new QHBoxLayout(broken);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(28);
+        auto *drop = new blood::Art(QStringLiteral("drop-plaster"), 190);
+        drop->setFixedSize(drop->maximumSize());
+        row->addWidget(drop, 0, Qt::AlignTop);
+        said = new QVBoxLayout;
+        said->setSpacing(10);
+        said->addWidget(blood::value(half, 18));
+        said->addWidget(blood::sentence(cachesFailedWords()));
+        row->addLayout(said, 1);
+        column_->insertWidget(1, broken);
+    } else {
+        auto *verdict = new Verdict;
+        verdict->setFrameShape(QFrame::NoFrame);
+        verdict->column()->addWidget(strong(half));
+        verdict->column()->addWidget(text(cachesFailedWords(), true));
+        said = verdict->column();
+        column_->insertWidget(1, verdict);
+    }
     if (!error.isEmpty())
-        verdict->column()->addWidget(dim(text(tr("Recipe's own message: %1").arg(error), true)));
+        said->addWidget(dim(text(tr("Recipe's own message: %1").arg(error), true)));
     for (const QString &line : lines)
-        verdict->column()->addWidget(text(line, true));
-    column_->insertWidget(1, verdict);
+        said->addWidget(text(line, true));
 
     const QString issue = tr("%1 was written into the system, but rebuilding the system's caches failed.").arg(shown);
     QStringList facts{tr("The software is installed; this is not a failed install."),
@@ -2614,19 +3016,27 @@ void RunPage::cachesFailed(const QJsonObject &answer)
     auto *showOutput = new QPushButton(tr("Show the output"));
     showOutput->setCheckable(true);
     connect(showOutput, &QPushButton::toggled, this, [this](bool on) {
-        outputTitle_->setVisible(on);
-        output_->setVisible(on);
+        showOutputOf(outputTitle_, output_, on);
+        reveal(output_, on);
     });
     auto *leave = new QPushButton(tr("Back"));
     connect(leave, &QPushButton::clicked, this, &RunPage::back);
     auto *buttons = new QHBoxLayout;
-    buttons->addWidget(showOutput);
-    buttons->addWidget(leave);
-    buttons->addStretch();
-    buttons->addWidget(copyForAgentButton(copyText));
-    verdict->column()->addLayout(buttons);
-    outputTitle_->hide();
-    output_->hide();
+    if (bloodLook()) {
+        delete buttons;
+        QPushButton *copy = copyForAgentButton(copyText);
+        blood::setKind(copy, blood::Kind::Bone, 48);
+        blood::setKind(showOutput, blood::Kind::Line, 48);
+        blood::setKind(leave, blood::Kind::Quiet, 48);
+        blood::foot(whole_, {copy, showOutput, leave});
+    } else {
+        buttons->addWidget(showOutput);
+        buttons->addWidget(leave);
+        buttons->addStretch();
+        buttons->addWidget(copyForAgentButton(copyText));
+        said->addLayout(buttons);
+    }
+    showOutputOf(outputTitle_, output_, false);
     column_->addStretch();
     emit succeededWithoutCaches(name_);
 }
@@ -2637,12 +3047,13 @@ void ChangePage::begin(const Words &words, Run *run)
 {
     words_ = words;
     run_ = run;
-    column_ = fresh();
+    QVBoxLayout *whole = whole_ = fresh();
+    column_ = bloodLook() ? blood::scrolled(whole, 16) : whole;
 
     auto *header = new QHBoxLayout;
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
-    top->addWidget(heading(words.title));
+    top->addWidget(bloodLook() ? new blood::Headline(words.title) : heading(words.title));
     if (!words.subtitle.isEmpty())
         top->addWidget(dim(text(words.subtitle, true)));
     header->addLayout(top, 1);
@@ -2669,12 +3080,17 @@ void ChangePage::begin(const Words &words, Run *run)
                                    .arg(run->stopSeconds()));
         }
     });
-    side->addWidget(stop_, 0, Qt::AlignRight);
     stopNote_ = dim(text(words.stopNote, true));
-    stopNote_->setMaximumWidth(340);
-    side->addWidget(stopNote_);
-    header->addLayout(side);
-    column_->addLayout(header);
+    if (bloodLook()) {
+        delete side; // Stop is under the output, with its note beside it
+        column_->addLayout(header);
+    } else {
+        side->addWidget(stop_, 0, Qt::AlignRight);
+        stopNote_->setMaximumWidth(340);
+        side->addWidget(stopNote_);
+        header->addLayout(side);
+        column_->addLayout(header);
+    }
     // A run that cannot be stopped from here has no Stop.
     if (!run->stoppable()) {
         stop_->hide();
@@ -2685,12 +3101,24 @@ void ChangePage::begin(const Words &words, Run *run)
     progress_ = panel;
     panel->column()->addWidget(progressBar());
     panel->column()->addWidget(dim(text(words.doing, true)));
+    if (bloodLook()) {
+        panel->setFrameShape(QFrame::NoFrame);
+        panel->setBackgroundRole(QPalette::Window); // so that grey words are grey
+        panel->column()->setContentsMargins(0, 0, 0, 0);
+    }
     column_->addWidget(panel);
 
     outputTitle_ = strong(tr("Output"));
-    column_->addWidget(outputTitle_);
     output_ = new OutputView;
-    column_->addWidget(output_, 1);
+    addOutput(column_, outputTitle_, output_);
+    if (bloodLook()) {
+        stop_->setMinimumHeight(48);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(12);
+        row->addWidget(stop_);
+        row->addWidget(stopNote_, 1);
+        whole->addLayout(row);
+    }
 
     connect(run, &Run::output, this, [this, run](const QString &line) {
         if (run == run_)
@@ -2729,12 +3157,24 @@ void ChangePage::onFinished(bool ok)
     const QJsonObject answer = QJsonDocument::fromJson(run_->answer()).object();
     if (!stoppedByUser && answer["effects"]["status"].toString() == QLatin1String("failed")) {
         const QString error = answer["effects"]["error"].toString();
-        auto *done = new Verdict;
-        done->setFrameShape(QFrame::NoFrame);
-        done->column()->addWidget(strong(tr("The change was made, but one step after it did not finish")));
-        done->column()->addWidget(text(cachesFailedWords(), true));
+        const QString half = tr("The change was made, but one step after it did not finish");
+        QWidget *done = nullptr;
+        QVBoxLayout *said = nullptr;
+        if (bloodLook()) {
+            auto *broken = new blood::Broken(half, QString(), QStringLiteral("drop-plaster"));
+            done = broken;
+            said = broken->column();
+            column_->itemAt(0)->layout()->itemAt(0)->layout()->itemAt(0)->widget()->hide();
+        } else {
+            auto *verdict = new Verdict;
+            verdict->setFrameShape(QFrame::NoFrame);
+            verdict->column()->addWidget(strong(half));
+            done = verdict;
+            said = verdict->column();
+        }
+        said->addWidget(text(cachesFailedWords(), true));
         if (!error.isEmpty())
-            done->column()->addWidget(dim(text(tr("Recipe's own message: %1").arg(error), true)));
+            said->addWidget(dim(text(tr("Recipe's own message: %1").arg(error), true)));
         const QString issue = tr("%1, but rebuilding the system's caches failed.").arg(words_.title);
         const QStringList facts{tr("The change itself was made; this is not a failed change."),
                                 tr("The next system change rebuilds the caches again."),
@@ -2746,14 +3186,21 @@ void ChangePage::onFinished(bool ok)
         auto *row = new QHBoxLayout;
         auto *leave = new QPushButton(tr("Back"));
         connect(leave, &QPushButton::clicked, this, &ChangePage::back);
-        row->addWidget(leave);
-        row->addStretch();
-        row->addWidget(copyForAgentButton(copyText));
-        done->column()->addLayout(row);
+        QPushButton *copy = copyForAgentButton(copyText);
+        if (bloodLook()) {
+            delete row;
+            blood::setKind(copy, blood::Kind::Bone, 48);
+            blood::setKind(leave, blood::Kind::Quiet, 48);
+            blood::foot(whole_, {copy, leave});
+        } else {
+            row->addWidget(leave);
+            row->addStretch();
+            row->addWidget(copy);
+            said->addLayout(row);
+        }
         column_->insertWidget(1, done);
         const bool printed = !output_->text().isEmpty();
-        outputTitle_->setVisible(printed);
-        output_->setVisible(printed);
+        showOutputOf(outputTitle_, output_, printed);
         if (!printed)
             column_->addStretch();
         return;
@@ -2762,15 +3209,42 @@ void ChangePage::onFinished(bool ok)
     // The command's own words first (`recipe`'s reason, `recab`'s message); when it gave none, the
     // output below ends with them.
     const QString reason = failure.contains("reason") ? failure["reason"].toString() : failure["message"].toString();
-    auto *verdict = new Verdict;
-    verdict->setFrameShape(QFrame::NoFrame);
-    verdict->column()->addWidget(strong(stoppedByUser ? tr("You stopped it") : words_.failed));
-    if (!stoppedByUser)
-        verdict->column()->addWidget(text(!reason.isEmpty() ? reason
-                                          : output_->text().isEmpty() ? tr("It gave no reason and printed nothing.")
-                                                                             : tr("The output below ends with the reason."),
-                                          true));
-    verdict->column()->addWidget(text(words_.left, true));
+    const QString headline = stoppedByUser ? tr("You stopped it") : words_.failed;
+    QVBoxLayout *said = nullptr;
+    QWidget *shown = nullptr; // what goes under the header
+    if (bloodLook()) {
+        if (stoppedByUser) {
+            shown = new QWidget;
+            said = new QVBoxLayout(shown);
+            said->setContentsMargins(0, 0, 0, 0);
+            said->addWidget(new blood::Headline(headline));
+        } else {
+            auto *broken = new blood::Broken(headline, words_.left, QStringLiteral("drop-plaster"));
+            broken->addFact(tr("It said"), !reason.isEmpty()            ? reason
+                                           : output_->text().isEmpty() ? tr("It gave no reason and printed nothing.")
+                                                                       : tr("The output below ends with the reason."));
+            shown = broken;
+            said = broken->column();
+        }
+        // The headline says it: the one of the running change goes, and what it does is said under it.
+        QLayout *top = column_->itemAt(0)->layout()->itemAt(0)->layout();
+        top->itemAt(0)->widget()->hide();
+        if (top->count() > 1)
+            said->addWidget(top->takeAt(1)->widget());
+    } else {
+        auto *verdict = new Verdict;
+        verdict->setFrameShape(QFrame::NoFrame);
+        verdict->column()->addWidget(strong(headline));
+        said = verdict->column();
+        shown = verdict;
+    }
+    if (!stoppedByUser && !bloodLook())
+        said->addWidget(text(!reason.isEmpty() ? reason
+                             : output_->text().isEmpty() ? tr("It gave no reason and printed nothing.")
+                                                         : tr("The output below ends with the reason."),
+                             true));
+    if (stoppedByUser || !bloodLook())
+        said->addWidget(text(words_.left, true));
     auto *buttons = new QHBoxLayout;
     auto *again = primary(tr("Try again"));
     auto *leave = new QPushButton(tr("Back"));
@@ -2779,21 +3253,34 @@ void ChangePage::onFinished(bool ok)
     buttons->addWidget(again);
     buttons->addWidget(leave);
     buttons->addStretch();
+    QPushButton *copy = nullptr;
     if (!stoppedByUser) {
         const QString issue = words_.failed + QLatin1Char('.');
         const QStringList facts{reason.isEmpty() ? tr("It gave no reason.") : tr("Its own message: %1").arg(reason), words_.left};
-        buttons->addWidget(copyForAgentButton([this, issue, facts] {
+        copy = copyForAgentButton([this, issue, facts] {
             return tr("The issue:\n%1\n\nThe facts:\n- %2\n\nThe output:\n%3\n")
                 .arg(issue, facts.join(QStringLiteral("\n- ")), output_->text());
-        }));
+        });
+        buttons->addWidget(copy);
     }
-    verdict->column()->addLayout(buttons);
-    column_->insertWidget(1, verdict);
+    if (bloodLook()) {
+        delete buttons;
+        blood::setKind(again, blood::Kind::Line, 48);
+        blood::setKind(leave, blood::Kind::Quiet, 48);
+        QList<QPushButton *> row{again, leave};
+        if (copy) {
+            blood::setKind(copy, blood::Kind::Bone, 48);
+            row.prepend(copy);
+        }
+        blood::foot(whole_, row);
+    } else {
+        said->addLayout(buttons);
+    }
+    column_->insertWidget(1, shown);
 
     // What the command printed is shown as it is; nothing to show when it printed nothing.
     const bool printed = !output_->text().isEmpty();
-    outputTitle_->setVisible(printed);
-    output_->setVisible(printed);
+    showOutputOf(outputTitle_, output_, printed);
     if (!printed)
         column_->addStretch();
 }
@@ -2842,15 +3329,192 @@ QString upstreamCell(const Catalog &catalog, const InstalledItem &item)
 
 } // namespace
 
-void InstalledPage::show(const Catalog &catalog, const QString &selectedName, int selectedPlace)
+namespace installed {
+
+QStringList summary(const Catalog &catalog)
 {
-    QVBoxLayout *column = fresh();
-    // What Recipe says the stores take; summed from the list for a store it
-    // could not measure.
+    // What Recipe says the stores take; summed from the list for a store it could not measure.
     qint64 size = catalog.installedBytes();
     if (!size)
         for (const InstalledItem &item : catalog.installed)
             size += item.sizeBytes;
+    QString summary;
+    if (catalog.softwareCount() == 0 && !catalog.installed.isEmpty()) {
+        summary = QObject::tr("Only the base system is installed. Software comes from recipes.");
+    } else if (catalog.installed.isEmpty()) {
+        summary = QObject::tr("Nothing is installed from recipes yet.");
+    } else if (!catalog.twoPlaces) {
+        summary = QObject::tr("%1, %2.").arg(counted(catalog.softwareCount(), QObject::tr("%1 program"), QObject::tr("%1 programs")), bytesText(size));
+    } else {
+        // Sizes only where a store measured them: the system's list has none. The base is the system, not a program.
+        int me = 0, computer = 0, other = 0;
+        for (const InstalledItem &item : catalog.installed) {
+            if (item.base || item.partOfSystem)
+                continue;
+            (item.place == Place::Me ? me : item.place == Place::Computer ? computer : other)++;
+        }
+        summary = QObject::tr("%1: %2 for me, %3 for everyone.")
+                      .arg(counted(me + computer, QObject::tr("%1 program"), QObject::tr("%1 programs")),
+                           QString::number(me), QString::number(computer));
+        if (other)
+            summary += QObject::tr(" %1 more only in %2.").arg(other).arg(catalog.otherWords());
+    }
+    QStringList lines{summary};
+    if (!catalog.computerProblem.isEmpty())
+        lines << QObject::tr("This computer's own software could not be read: %1").arg(catalog.computerProblem);
+    if (!catalog.systemUpdatesProblem.isEmpty())
+        lines << QObject::tr("What can be updated for everyone could not be read: %1. No mark for the system's software is shown, and Update all leaves it out.")
+                                    .arg(catalog.systemUpdatesProblem);
+    if (catalog.upstreamChecked) {
+        int newer = 0;
+        for (const UpstreamItem &each : catalog.upstream)
+            newer += each.newer;
+        // A program's own page asks about any program, so not every answer has to be about one for me.
+        const bool forMe = catalog.twoPlaces
+                           && std::all_of(catalog.upstream.begin(), catalog.upstream.end(), [&catalog](const UpstreamItem &each) {
+                                  return catalog.installedItem(each.name, Place::Me);
+                              });
+        QString words = upstreamWords(catalog.upstream, forMe);
+        if (newer)
+            words += QLatin1Char(' ') + QObject::tr("Nothing to press for those: the recipe has to be updated first.");
+        lines << words;
+    }
+    return lines;
+}
+
+UpdateAll updateAllOf(const Catalog &catalog)
+{
+    UpdateAll all;
+    for (const UpdateItem &update : catalog.updates) {
+        const QString shown = catalog.shownName(update.name, update.place);
+        // This system cannot run the newer recipe: it is not updated, and not left out silently.
+        if (!catalog.unavailable(update.name, update.place).isEmpty()) {
+            all.cannotRun << shown;
+            continue;
+        }
+        if (update.changesKnown && update.asksMore()) {
+            all.leftOut << shown;
+            continue;
+        }
+        if (!update.changesKnown)
+            all.unknown << shown;
+        (update.place == Place::Me ? all.forMe : all.forEveryone) << update.name;
+    }
+    return all;
+}
+
+QStringList UpdateAll::notes() const
+{
+    QStringList said;
+    if (!leftOut.isEmpty())
+        said << QObject::tr("Left out of Update all: %1. The newer recipe asks for more than the installed one; open each and press Update there.")
+                 .arg(namesList(leftOut));
+    if (!cannotRun.isEmpty())
+        said << QObject::tr("Left out of Update all: %1. This system cannot run the newer recipe; each program's page says why.")
+                 .arg(namesList(cannotRun));
+    if (!unknown.isEmpty())
+        said << QObject::tr("Recipe does not know what changed for %1; Update all includes it.").arg(namesList(unknown));
+    return said;
+}
+
+QString groupTitle(const Catalog &catalog, Place place, const QList<const InstalledItem *> &here)
+{
+    const bool inStore = here.first()->inStore;
+    const QString start = catalog.otherRoot.isEmpty() ? QObject::tr("that root") : QObject::tr("root %1").arg(catalog.otherRoot);
+    QString title = place == Place::Me ? QObject::tr("For me · works at once, for you only")
+                    : place == Place::Computer ? (inStore ? QObject::tr("For everyone · works at once")
+                                                          : catalog.ab ? QObject::tr("For everyone · in %1, active now").arg(catalog.bootedWords())
+                                                                       : QObject::tr("For everyone · part of the system, active now"))
+                                               : QObject::tr("%1 · active when %2 is started").arg(placeTitle(Place::Other, catalog.otherRoot), start);
+    int programs = 0;
+    for (const InstalledItem *each : here)
+        programs += !each->base && !each->partOfSystem;
+    title += QObject::tr(" · %1").arg(counted(programs, QObject::tr("%1 program"), QObject::tr("%1 programs")));
+    if (catalog.stores[int(place)].has && place != Place::Other)
+        title += QObject::tr(", %1").arg(bytesText(catalog.stores[int(place)].installedBytes()));
+    return title;
+}
+
+QStringList blockers(const Catalog &catalog, const InstalledItem &item)
+{
+    return item.inStore ? QStringList() : catalog.neededBy(item.name, catalog.systemTarget());
+}
+
+QStringList comesWith(const Catalog &catalog, const InstalledItem &item)
+{
+    const Recipe *recipe = catalog.recipe(item.name, item.place);
+    if (item.inStore || !recipe || !recipe->isLibrary())
+        return {};
+    return catalog.neededBy(item.name, item.place == Place::Other ? Place::Other : Place::Computer);
+}
+
+QString about(const Catalog &catalog, const InstalledItem &item)
+{
+    const Recipe *recipe = catalog.recipe(item.name, item.place);
+    QString about = recipe ? recipe->description + QObject::tr(".") : QString();
+    if (!recipe) {
+        // The recipe is gone from the collection and the sources of its place: only the receipt speaks.
+        about = goneWords(catalog, item);
+        if (!item.source.isEmpty())
+            about += QObject::tr(" It came from the source %1%2.")
+                         .arg(item.source, catalog.origin(item.source, item.place) ? QString() : QObject::tr(", which is not among the sources any more"));
+    }
+    if (item.partOfSystem)
+        about = QObject::tr("It is part of the system (%1). A signed update changes it on its own; it is not removed.").arg(item.version);
+    else if (catalog.twoPlaces)
+        about += (about.isEmpty() ? QString() : QObject::tr(" ")) + whereSentence(item, catalog);
+    // System software: what else installed in its root needs it, and so keeps it.
+    QStringList needed;
+    if (!item.inStore) {
+        needed = catalog.neededBy(item.name, item.place == Place::Other ? Place::Other : Place::Computer);
+        if (recipe && recipe->isLibrary() && !needed.isEmpty())
+            about += QObject::tr(" It is a shared part: it comes with %1, and is not software of its own.")
+                         .arg(catalog.shownNames(needed).join(QObject::tr(", ")));
+        else if (!needed.isEmpty())
+            about += QObject::tr(" Needed by: %1.").arg(catalog.shownNames(needed).join(QObject::tr(", ")));
+    }
+    // Removing is held back while something needs it, in the root the change would go into.
+    const QStringList blockers = installed::blockers(catalog, item);
+    if (!blockers.isEmpty())
+        about += QObject::tr(" It cannot be removed while %1 %2 installed: remove %3 first.")
+                     .arg(catalog.shownNames(blockers).join(QObject::tr(", ")), blockers.size() == 1 ? QObject::tr("is") : QObject::tr("are"),
+                          blockers.size() == 1 ? QObject::tr("it") : QObject::tr("them"));
+    if (item.menu.isEmpty() && !item.programs.isEmpty())
+        about += QObject::tr(" Run it in a terminal as %1.").arg(item.programs.join(QObject::tr(", ")));
+    return about;
+}
+
+QString baseAbout()
+{
+    return QObject::tr("The files of the system release this computer runs. A newer release replaces it as a "
+              "whole; it is not updated or removed like a program. \"Check for "
+              "updates\" says whether there is one.");
+}
+
+QString updateMark(const UpdateItem *update)
+{
+    return updateCell(update);
+}
+
+QString upstreamMark(const Catalog &catalog, const InstalledItem &item)
+{
+    return item.base ? QString() : upstreamCell(catalog, item);
+}
+
+void addUpstream(QVBoxLayout *into, const Catalog &catalog, const QString &name, Place place)
+{
+    addUpstreamMark(into, catalog, name, place);
+}
+
+} // namespace installed
+
+void InstalledPage::show(const Catalog &catalog, const QString &selectedName, int selectedPlace)
+{
+    QVBoxLayout *column = fresh();
+    if (bloodLook()) {
+        drawBlood(column, catalog, selectedName, selectedPlace);
+        return;
+    }
     // Everything above the panel of the chosen row is one page that scrolls once.
     auto *scrolled = new QWidget;
     auto *page = new QVBoxLayout(scrolled);
@@ -2868,67 +3532,11 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     top->addWidget(heading(catalog.updates.isEmpty()
                                ? tr("Installed")
                                : counted(int(catalog.updates.size()), tr("%1 update"), tr("%1 updates"))));
-    QString summary;
-    if (catalog.softwareCount() == 0 && !catalog.installed.isEmpty()) {
-        summary = tr("Only the base system is installed. Software comes from recipes.");
-    } else if (catalog.installed.isEmpty()) {
-        summary = tr("Nothing is installed from recipes yet.");
-    } else if (!catalog.twoPlaces) {
-        summary = tr("%1, %2.").arg(counted(catalog.softwareCount(), tr("%1 program"), tr("%1 programs")), bytesText(size));
-    } else {
-        // Sizes only where a store measured them: the system's list has none. The base is the system, not a program.
-        int me = 0, computer = 0, other = 0;
-        for (const InstalledItem &item : catalog.installed) {
-            if (item.base || item.partOfSystem)
-                continue;
-            (item.place == Place::Me ? me : item.place == Place::Computer ? computer : other)++;
-        }
-        summary = tr("%1: %2 for me, %3 for everyone.")
-                      .arg(counted(me + computer, tr("%1 program"), tr("%1 programs")),
-                           QString::number(me), QString::number(computer));
-        if (other)
-            summary += tr(" %1 more only in %2.").arg(other).arg(catalog.otherWords());
-    }
-    top->addWidget(dim(text(summary, true)));
-    if (!catalog.computerProblem.isEmpty())
-        top->addWidget(dim(text(tr("This computer's own software could not be read: %1").arg(catalog.computerProblem), true)));
-    if (!catalog.systemUpdatesProblem.isEmpty())
-        top->addWidget(dim(text(tr("What can be updated for everyone could not be read: %1. No mark for the system's software is shown, and Update all leaves it out.")
-                                    .arg(catalog.systemUpdatesProblem), true)));
-    if (catalog.upstreamChecked) {
-        int newer = 0;
-        for (const UpstreamItem &each : catalog.upstream)
-            newer += each.newer;
-        // A program's own page asks about any program, so not every answer has to be about one for me.
-        const bool forMe = catalog.twoPlaces
-                           && std::all_of(catalog.upstream.begin(), catalog.upstream.end(), [&catalog](const UpstreamItem &each) {
-                                  return catalog.installedItem(each.name, Place::Me);
-                              });
-        QString words = upstreamWords(catalog.upstream, forMe);
-        if (newer)
-            words += QLatin1Char(' ') + tr("Nothing to press for those: the recipe has to be updated first.");
-        top->addWidget(dim(text(words, true)));
-    }
+    for (const QString &line : installed::summary(catalog))
+        top->addWidget(dim(text(line, true)));
     headerRow->addLayout(top, 1);
-    // "Update all" and what it leaves out. One run for everyone, then one for the person; a program
-    // whose newer recipe asks for more than the installed one is left out by name, and one whose
-    // changes Recipe does not know is included and named as such.
-    QStringList forEveryone, forMe, leftOut, unknown, cannotRun;
-    for (const UpdateItem &update : catalog.updates) {
-        const QString shown = catalog.shownName(update.name, update.place);
-        // This system cannot run the newer recipe: it is not updated, and not left out silently.
-        if (!catalog.unavailable(update.name, update.place).isEmpty()) {
-            cannotRun << shown;
-            continue;
-        }
-        if (update.changesKnown && update.asksMore()) {
-            leftOut << shown;
-            continue;
-        }
-        if (!update.changesKnown)
-            unknown << shown;
-        (update.place == Place::Me ? forMe : forEveryone) << update.name;
-    }
+    const installed::UpdateAll all_ = installed::updateAllOf(catalog);
+    const QStringList forEveryone = all_.forEveryone, forMe = all_.forMe;
     auto *side = new QVBoxLayout;
     side->setSpacing(4);
     auto *check = new QPushButton(tr("Check for updates"));
@@ -2956,15 +3564,8 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             cardHead->addWidget(all);
         }
         card->column()->addLayout(cardHead);
-        auto note = [card](const QString &words) { card->column()->addWidget(dim(text(words, true))); };
-        if (!leftOut.isEmpty())
-            note(tr("Left out of Update all: %1. The newer recipe asks for more than the installed one; open each and press Update there.")
-                     .arg(namesList(leftOut)));
-        if (!cannotRun.isEmpty())
-            note(tr("Left out of Update all: %1. This system cannot run the newer recipe; each program's page says why.")
-                     .arg(namesList(cannotRun)));
-        if (!unknown.isEmpty())
-            note(tr("Recipe does not know what changed for %1; Update all includes it.").arg(namesList(unknown)));
+        for (const QString &words : all_.notes())
+            card->column()->addWidget(dim(text(words, true)));
         for (const UpdateItem &update : catalog.updates) {
             const QString shown = catalog.shownName(update.name, update.place);
             const QString name = update.name;
@@ -3039,19 +3640,7 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         if (here.isEmpty())
             continue;
         if (catalog.twoPlaces) {
-            const bool inStore = here.first()->inStore;
-            const QString start = catalog.otherRoot.isEmpty() ? tr("that root") : tr("root %1").arg(catalog.otherRoot);
-            QString title = place == Place::Me ? tr("For me · works at once, for you only")
-                            : place == Place::Computer ? (inStore ? tr("For everyone · works at once")
-                                                                  : catalog.ab ? tr("For everyone · in %1, active now").arg(catalog.bootedWords())
-                                                                               : tr("For everyone · part of the system, active now"))
-                                                       : tr("%1 · active when %2 is started").arg(placeTitle(Place::Other, catalog.otherRoot), start);
-            int programs = 0;
-            for (const InstalledItem *each : here)
-                programs += !each->base && !each->partOfSystem;
-            title += tr(" · %1").arg(counted(programs, tr("%1 program"), tr("%1 programs")));
-            if (catalog.stores[int(place)].has && place != Place::Other)
-                title += tr(", %1").arg(bytesText(catalog.stores[int(place)].installedBytes()));
+            const QString title = installed::groupTitle(catalog, place, here);
             auto *group = new QTreeWidgetItem(tree, {title});
             group->setFlags(Qt::NoItemFlags);
             group->setFirstColumnSpanned(true);
@@ -3065,7 +3654,6 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             group->setSizeHint(0, QSize(0, 32));
         }
         for (const InstalledItem *item : here) {
-            const Recipe *recipe = catalog.recipe(item->name, item->place);
             const UpdateItem *update = catalog.update(item->name, item->place);
             // The base is one row for the system itself; a library of a system group is a part that
             // comes with the software that needs it, not software of its own.
@@ -3074,10 +3662,8 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
                 shownName = catalog.baseWords(*item);
             } else if (item->partOfSystem) {
                 shownName = tr("%1 · part of the system").arg(shownName);
-            } else if (recipe && recipe->isLibrary() && !item->inStore) {
-                const QStringList with = catalog.neededBy(item->name, item->place == Place::Other ? Place::Other : Place::Computer);
-                if (!with.isEmpty())
-                    shownName = tr("%1 · comes with %2").arg(shownName, catalog.shownNames(with).join(tr(", ")));
+            } else if (const QStringList with = installed::comesWith(catalog, *item); !with.isEmpty()) {
+                shownName = tr("%1 · comes with %2").arg(shownName, catalog.shownNames(with).join(tr(", ")));
             }
             QString sizeCell = item->sizeBytes ? bytesText(item->sizeBytes) : QString();
             if (item->onDisk.total() > 0)
@@ -3133,10 +3719,7 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         if (item->base) {
             // The system itself: replaced as a whole by a newer release, so no Update or Remove. The frame's release page says whether a newer release exists.
             words->addWidget(strong(shared->baseWords(*item)));
-            words->addWidget(dim(text(tr("The files of the system release this computer runs. A newer release replaces it as a "
-                                         "whole; it is not updated or removed like a program. \"Check for "
-                                         "updates\" says whether there is one."),
-                                      true)));
+            words->addWidget(dim(text(installed::baseAbout(), true)));
             row->addLayout(words, 1);
             auto *release = primary(tr("Check for updates"));
             connect(release, &QPushButton::clicked, this, &InstalledPage::openRelease);
@@ -3146,36 +3729,9 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
         }
         const QString title = shared->shownName(name, place);
         words->addWidget(strong(item->partOfSystem ? title : tr("%1 %2").arg(title, item->version)));
-        QString about = recipe ? recipe->description + tr(".") : QString();
-        if (!recipe) {
-            // The recipe is gone from the collection and the sources of its place: only the receipt speaks.
-            about = goneWords(*shared, *item);
-            if (!item->source.isEmpty())
-                about += tr(" It came from the source %1%2.")
-                             .arg(item->source, shared->origin(item->source, place) ? QString() : tr(", which is not among the sources any more"));
-        }
-        if (item->partOfSystem)
-            about = tr("It is part of the system (%1). A signed update changes it on its own; it is not removed.").arg(item->version);
-        else if (shared->twoPlaces)
-            about += (about.isEmpty() ? QString() : tr(" ")) + whereSentence(*item, *shared);
-        // System software: what else installed in its root needs it, and so keeps it.
-        QStringList needed;
-        if (!item->inStore) {
-            needed = shared->neededBy(name, place == Place::Other ? Place::Other : Place::Computer);
-            if (recipe && recipe->isLibrary() && !needed.isEmpty())
-                about += tr(" It is a shared part: it comes with %1, and is not software of its own.")
-                             .arg(shared->shownNames(needed).join(tr(", ")));
-            else if (!needed.isEmpty())
-                about += tr(" Needed by: %1.").arg(shared->shownNames(needed).join(tr(", ")));
-        }
+        QString about = installed::about(*shared, *item);
         // Removing is held back while something needs it, in the root the change would go into.
-        const QStringList blockers = item->inStore ? QStringList() : shared->neededBy(name, shared->systemTarget());
-        if (!blockers.isEmpty())
-            about += tr(" It cannot be removed while %1 %2 installed: remove %3 first.")
-                         .arg(shared->shownNames(blockers).join(tr(", ")), blockers.size() == 1 ? tr("is") : tr("are"),
-                              blockers.size() == 1 ? tr("it") : tr("them"));
-        if (item->menu.isEmpty() && !item->programs.isEmpty())
-            about += tr(" Run it in a terminal as %1.").arg(item->programs.join(tr(", ")));
+        const QStringList blockers = installed::blockers(*shared, *item);
         if (item->onDisk.total() > 0)
             about += tr(" It also holds %1 of downloads and build material (the size column adds it after a plus).")
                          .arg(bytesText(item->onDisk.total()));
@@ -3270,6 +3826,41 @@ RemoveDialog::RemoveDialog(const Recipe &recipe, const InstalledItem &item, cons
     QLabel *explained = text(words, true);
     explained->setMinimumWidth(420);
     column->addWidget(explained);
+    if (bloodLook()) {
+        // The same question and words, under the program's picture and the one headline.
+        column->removeWidget(question);
+        column->removeWidget(explained);
+        delete question;
+        delete explained;
+        column->setContentsMargins(32, 26, 32, 26);
+        column->setSpacing(18);
+        auto *top = new QHBoxLayout;
+        top->setSpacing(24);
+        top->addWidget(blood::snugPicture(recipe.name, recipe.category, 96));
+        top->addWidget(new blood::Headline(tr("Remove %1 %2?").arg(recipe.shown(), item.version)), 1);
+        column->addLayout(top);
+        QLabel *said = blood::sentence(words, 18);
+        said->setMinimumWidth(560);
+        column->addWidget(said);
+        if (!lastDesktop.isEmpty()) {
+            auto *box = new blood::Box;
+            box->column()->addWidget(blood::sentence(lastDesktop, 18));
+            column->addWidget(box);
+        }
+        column->addStretch();
+        QPushButton *remove = blood::button(tr("Remove"), blood::Kind::Main, 48);
+        QPushButton *cancel = blood::button(tr("Cancel"), blood::Kind::Line, 48);
+        remove->setAutoDefault(false);
+        cancel->setDefault(true);
+        connect(remove, &QPushButton::clicked, this, &QDialog::accept);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        column->addLayout(blood::buttonRow({remove, cancel}));
+        cancel->setFocus();
+        // One width, and as high as the wrapped words need at it.
+        setFixedWidth(624);
+        setMinimumHeight(column->totalHeightForWidth(624));
+        return;
+    }
     // Said before the button: removing is still allowed.
     if (!lastDesktop.isEmpty()) {
         column->addWidget(tinted(text(lastDesktop, true), Mood::Warn));

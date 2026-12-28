@@ -5,11 +5,20 @@
 #include "page.h"
 
 // The sources: what each is, when its list was fetched, and what can be done.
+class QVBoxLayout;
+
 class SourcesPage : public Page {
     Q_OBJECT
 public:
     using Page::Page;
     void show(const Catalog &catalog);
+private:
+    // "Add a source…" and "Add my recipe folder…": asks which, then `add`.
+    void askAddress();
+    void askFolder();
+    // The BloodLoss look (blood/sources.cpp).
+    void drawBlood(QVBoxLayout *column, const Catalog &catalog);
+public:
     // The words of the teaching panel, for a check.
     static QString ownRecipesWords(const Catalog &catalog);
 signals:
