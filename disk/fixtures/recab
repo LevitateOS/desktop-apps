@@ -266,6 +266,8 @@ def main():
         "differences": found,
         "more": 0,
         "hidden_settings": [],
+        # What a compare after a copy takes from that copy's record.
+        "not_read": {"files": 2 * same_files, "bytes": 2 * same_bytes, "note": "not read again"},
     }
     emit(event="step", step="compare", status="done")
     emit(event="done")

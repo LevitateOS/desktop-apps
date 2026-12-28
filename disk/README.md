@@ -122,7 +122,10 @@ The fourth entry, only on a computer with two roots:
 3. **How alike they are.** A headline ("The two roots are identical", or
    "99.9% the same", by room taken), how many files differ, and which root is
    booted and which is the other. When recab cut its list of differences, the
-   percentage and size come from its totals for the two roots.
+   percentage and size come from its totals for the two roots. When recab took files from its record of
+   the last copy, the page says how many it did not read, that damage on the disk does not show in them, and
+   that `recab compare --read-all` reads every file. Without a difference the headline is then "No difference
+   between the two roots was found".
 4. **The two roots as blocks, side by side.** Two maps, the booted root left
    and the other right, drawn from one layout: every folder is a block in the
    same place on both sides, so two roots that are the same look the same.
@@ -342,6 +345,7 @@ When done it writes one JSON object on its standard output:
 | `own` | paths that differ by design, because each system names its own partition; not counted as differences |
 | `differences` | one per path: `path`, `change`, `running_bytes`, `other_bytes`, and `detail` for `metadata`. A folder that only one system has stands for all it holds |
 | `more` | how many differences were left out of the list, if it was cut |
+| `not_read` | `files` and `bytes` recab took from its record of the last copy and did not read, in both roots together; absent when it read every file |
 | `hidden_settings` | settings in this computer's `/etc` that hide what the booted root ships; the window does not read it |
 
 `change` is `only-running`, `only-other`, `content` (the content differs) or

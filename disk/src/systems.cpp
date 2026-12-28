@@ -328,6 +328,8 @@ Comparison Comparison::fromJson(const QJsonObject &object, QString *error)
     c.sameFiles = object["same"].toObject()["files"].toInteger();
     c.sameBytes = object["same"].toObject()["bytes"].toInteger();
     c.more = object["more"].toInteger();
+    c.notReadFiles = object["not_read"].toObject()["files"].toInteger();
+    c.notReadBytes = object["not_read"].toObject()["bytes"].toInteger();
     for (const QJsonValue &value : object["own"].toArray())
         c.own << value.toString();
     for (const QJsonValue &value : object["folders"].toArray()) {
@@ -379,6 +381,15 @@ QString Comparison::rootsWords() const
     return QObject::tr("Root %1 is booted and locked; root %2 is the other root and unlocked.").arg(running.slot, other.slot);
 }
 
+QString Comparison::notReadWords() const
+{
+    if (notReadFiles == 0)
+        return QString();
+    return QObject::tr("%1 (%2) were not read again, because by their times they are as the last copy left them. "
+                       "Damage on the disk does not show in them. The command sudo recab compare --read-all reads every file.")
+        .arg(counted(notReadFiles, QObject::tr("%1 file"), QObject::tr("%1 files")), bytesText(notReadBytes));
+}
+
 QString Comparison::issue() const
 {
     return QObject::tr("The booted root (%1) and the other root (%2) differ in %3, %4 in all.")
@@ -391,6 +402,8 @@ QStringList Comparison::facts() const
     QStringList facts{rootsWords(),
                       QObject::tr("%1 in %2 are the same in both.")
                           .arg(bytesText(sameBytes), counted(sameFiles, QObject::tr("%1 file"), QObject::tr("%1 files")))};
+    if (notReadFiles > 0)
+        facts << notReadWords();
     QStringList ownNames;
     for (const QString &path : own)
         ownNames << quoted(path);
@@ -644,7 +657,7 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
     top->setSpacing(1);
     QString title;
     if (c.identical())
-        title = tr("The two roots are identical");
+        title = c.notReadFiles > 0 ? tr("No difference between the two roots was found") : tr("The two roots are identical");
     else {
         // Never "100%" when something differs.
         const double percent = std::min(99.9, std::floor(c.alike() * 1000) / 10);
@@ -652,9 +665,9 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
     }
     top->addWidget(heading(title));
     QString under = c.rootsWords();
-    if (c.identical())
+    if (c.identical() && c.notReadFiles == 0)
         under = tr("Every file is the same in both. %1").arg(under);
-    else
+    else if (!c.identical())
         under = tr("%1, %2 in all. ").arg(counted(c.count(), tr("%1 file differs"), tr("%1 files differ")),
                                           bytesText(c.differingBytes()))
                 + under;
@@ -666,6 +679,8 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
                         : tr("Compared on %1 at %2.").arg(QLocale().toString(when.date(), QLocale::ShortFormat), time));
     }
     top->addWidget(dim(text(under, true)));
+    if (c.notReadFiles > 0)
+        top->addWidget(dim(text(c.notReadWords(), true)));
     header->addLayout(top, 1);
     auto *system = new QPushButton(tr("Open Recab…"));
     system->setToolTip(tr("Copying and starting the other root are done there"));
