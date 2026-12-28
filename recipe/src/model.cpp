@@ -162,6 +162,7 @@ Recipe Recipe::fromJson(const QJsonObject &object)
     r.libcCarried = about["libc_carried"].toBool();
     r.runsHere = object["runs_here"].toBool(true);
     r.notRunnableReason = object["not_runnable_reason"].toString();
+    r.digest = object["sha256"].toString();
     return r;
 }
 
@@ -252,6 +253,67 @@ QString UpdateItem::asksMoreWords() const
     return fields.join(QObject::tr(", "));
 }
 
+bool Origin::same(const Origin &other) const
+{
+    return name == other.name && kind == other.kind
+           && (remote() ? (files.isEmpty() ? address == other.address : files == other.files) : path == other.path);
+}
+
+void Catalog::addList(QList<Origin> sources, const QList<Recipe> &found, Place place)
+{
+    for (Origin &source : sources) {
+        source.key = source.name;
+        (place == Place::Me ? source.forMe : source.forEveryone) = true;
+        bool held = false;
+        for (Origin &known : origins) {
+            if (known.same(source)) {
+                held = known.forMe = known.forEveryone = true;
+                if (known.problem.isEmpty())
+                    known.problem = source.problem;
+                if (source.checked > known.checked) { // the person's own copy, or the one everyone reads
+                    known.checked = source.checked;
+                    known.commit = source.commit;
+                }
+                break;
+            }
+            if (known.name == source.name)
+                source.key = source.name + (place == Place::Me ? QStringLiteral(" me") : QStringLiteral(" everyone"));
+        }
+        if (!held)
+            origins << source;
+    }
+    QList<Recipe> &list = lists[int(place)];
+    for (Recipe each : found) {
+        each.place = place;
+        if (!recipe(each.name, place))
+            list << each;
+    }
+}
+
+void Catalog::makeRows()
+{
+    recipes.clear();
+    for (const QList<Recipe> &list : lists)
+        for (const Recipe &each : list)
+            if (!recipe(each.name))
+                recipes << *recipe(each.name, rowPlace(each.name));
+}
+
+Place Catalog::rowPlace(const QString &name) const
+{
+    QList<Place> places;
+    if (const UpdateItem *newer = update(name))
+        places << newer->place;
+    for (const InstalledItem *item : installedEverywhere(name))
+        places << item->place;
+    if (places.isEmpty())
+        places = installPlaces(name);
+    for (Place place : places)
+        if (recipe(name, place))
+            return place == Place::Me ? Place::Me : Place::Computer;
+    return recipe(name, Place::Me) ? Place::Me : Place::Computer;
+}
+
 const Recipe *Catalog::recipe(const QString &name) const
 {
     for (const Recipe &r : recipes)
@@ -260,33 +322,81 @@ const Recipe *Catalog::recipe(const QString &name) const
     return nullptr;
 }
 
-const Origin *Catalog::origin(const QString &name) const
+const Recipe *Catalog::recipe(const QString &name, Place place) const
+{
+    for (const Recipe &r : lists[place == Place::Me ? 0 : 1])
+        if (r.name == name)
+            return &r;
+    return nullptr;
+}
+
+bool Catalog::sameRecipe(const QString &name) const
+{
+    const Recipe *mine = recipe(name, Place::Me), *everyones = recipe(name, Place::Computer);
+    return mine && everyones && originOf(*mine) == originOf(*everyones) && mine->version == everyones->version
+           && mine->digest == everyones->digest;
+}
+
+QString Catalog::shownName(const QString &name, Place place) const
+{
+    const Recipe *found = recipe(name, place);
+    if (!found)
+        found = recipe(name);
+    return found ? found->shown() : name;
+}
+
+const Origin *Catalog::origin(const QString &key) const
 {
     for (const Origin &o : origins)
-        if (o.name == name)
+        if (o.key == key)
             return &o;
     return nullptr;
 }
 
-QString Catalog::qualified(const QString &name) const
+const Origin *Catalog::origin(const QString &name, Place place) const
 {
-    const Recipe *found = recipe(name);
+    for (const Origin &o : origins)
+        if (o.name == name && o.heldFor(place))
+            return &o;
+    return nullptr;
+}
+
+QString Catalog::qualified(const QString &name, Place place) const
+{
+    const Recipe *found = recipe(name, place);
     return found && !found->origin.isEmpty() ? found->origin + QLatin1Char(':') + name : name;
 }
 
-int Catalog::countFrom(const QString &origin) const
+QStringList Catalog::ownFolders() const
 {
-    int count = 0;
-    for (const Recipe &r : recipes)
-        count += r.listed() && r.origin == origin;
-    return count;
+    QStringList added, always;
+    for (const Origin &o : origins) {
+        if (o.name == QLatin1String("local") && !o.path.isEmpty())
+            always << o.path;
+        else if (o.forMe && o.kind == QLatin1String("folder") && o.problem.isEmpty())
+            added << o.path;
+    }
+    const Origin *first = origin(QStringLiteral("local"), Place::Me);
+    if (added.isEmpty() || (first && countFrom(*first) > 0))
+        return always + added;
+    return added;
+}
+
+int Catalog::countFrom(const Origin &origin) const
+{
+    QStringList names;
+    for (const QList<Recipe> &list : lists)
+        for (const Recipe &r : list)
+            if (r.listed() && originOf(r) == &origin && !names.contains(r.name))
+                names << r.name;
+    return int(names.size());
 }
 
 QString Catalog::originsWords() const
 {
     QStringList named;
     for (const Origin &o : origins)
-        if (countFrom(o.name) > 0)
+        if (countFrom(o) > 0)
             named << o.shown();
     if (named.isEmpty())
         return QObject::tr("No source has recipes");
@@ -382,17 +492,18 @@ QString upstreamWords(const QList<UpstreamItem> &asked, bool forMe)
     return words;
 }
 
-const UpstreamItem *Catalog::upstreamOf(const QString &name) const
+const UpstreamItem *Catalog::upstreamOf(const QString &name, Place place) const
 {
+    const bool same = sameRecipe(name); // then what was asked for one place holds for the other
     for (const UpstreamItem &u : upstream)
-        if (u.name == name)
+        if (u.name == name && (same || (u.place == Place::Me) == (place == Place::Me)))
             return &u;
     return nullptr;
 }
 
-const UpstreamItem *Catalog::newerUpstream(const QString &name) const
+const UpstreamItem *Catalog::newerUpstream(const QString &name, Place place) const
 {
-    const UpstreamItem *found = upstreamOf(name);
+    const UpstreamItem *found = upstreamOf(name, place);
     return found && found->newer ? found : nullptr;
 }
 
@@ -439,9 +550,9 @@ QString Catalog::takenOutWords(const InstalledItem &item) const
              otherRoot.isEmpty() ? QObject::tr("the other root") : otherRoot);
 }
 
-QString Catalog::unavailable(const QString &name) const
+QString Catalog::unavailable(const QString &name, Place place) const
 {
-    const Recipe *found = recipe(name);
+    const Recipe *found = recipe(name, place);
     return found && !found->runsHere ? found->notRunnableReason : QString();
 }
 
@@ -451,11 +562,11 @@ QString Catalog::cannotOpenWords() const
               : QObject::tr("This window cannot open it: the list of the system's software names it and its version, not its programs.");
 }
 
-QString Catalog::unavailableLine(const QString &name) const
+QString Catalog::unavailableLine(const QString &name, Place place) const
 {
     // Recipe ends the reason (whether the cause is the C library or ABOUT.systems) with the command
     // that installs it anyway; a window that does not offer that leaves it out.
-    QString why = unavailable(name);
+    QString why = unavailable(name, place);
     const qsizetype anyway = why.indexOf(QLatin1String(" To install it anyway:"));
     if (anyway >= 0)
         why.truncate(anyway);
@@ -464,9 +575,9 @@ QString Catalog::unavailableLine(const QString &name) const
 
 // A system group's libraries are part of the system too: reached through `deps`, from a recipe of
 // kind system.
-bool Catalog::intoSystemOnly(const QString &name) const
+bool Catalog::intoSystemOnly(const QString &name, Place place) const
 {
-    const Recipe *found = recipe(name);
+    const Recipe *found = recipe(name, place);
     if (!found)
         return false;
     if (found->isSystem())
@@ -481,13 +592,13 @@ bool Catalog::intoSystemOnly(const QString &name) const
         for (const QString &dep : group.deps) {
             if (dep == name)
                 return true;
-            const Recipe *next = recipe(dep);
+            const Recipe *next = recipe(dep, place);
             if (next && (next->isSystem() || next->isLibrary()) && needed(*next))
                 return true;
         }
         return false;
     };
-    for (const Recipe &each : recipes)
+    for (const Recipe &each : lists[place == Place::Me ? 0 : 1])
         if (each.isSystem() && needed(each))
             return true;
     return false;
@@ -543,7 +654,7 @@ QStringList Catalog::shownNames(const QStringList &names) const
 {
     QStringList shown;
     for (const QString &name : names)
-        shown << (recipe(name) ? recipe(name)->shown() : name);
+        shown << shownName(name, Place::Computer); // what is asked for is of a root of the system
     return shown;
 }
 
@@ -567,11 +678,13 @@ QList<Place> Catalog::installPlaces(const QString &name) const
     // "For me" comes first: it is the default. The other root counts as held: installing
     // again would repeat what is already written there.
     // Software of the system itself (a desktop, the printing stack, a library one needs) is never "for me".
-    if (twoPlaces && !installedItem(name, Place::Me) && !intoSystemOnly(name))
+    // Only a place whose list has the recipe: the run looks nowhere else.
+    if (twoPlaces && recipe(name, Place::Me) && !installedItem(name, Place::Me) && !intoSystemOnly(name, Place::Me))
         free << Place::Me;
     const InstalledItem *computer = installedItem(name, Place::Computer);
     // What the other root does not hold can be installed there, unless it is offered as an update.
-    if ((!computer || (computer->leavesOther && !update(name, Place::Computer))) && !installedItem(name, Place::Other))
+    if (recipe(name, Place::Computer) && (!computer || (computer->leavesOther && !update(name, Place::Computer)))
+        && !installedItem(name, Place::Other))
         free << Place::Computer;
     return free;
 }

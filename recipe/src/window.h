@@ -31,7 +31,8 @@ public:
     explicit Window(QWidget *parent = nullptr);
 
     void showBrowse(const QString &category = QString());
-    void showRecipe(const QString &name);
+    // `place`: the page is about that place's recipe, where the two lists hold different ones; -1: the page chooses.
+    void showRecipe(const QString &name, int place = -1);
     void showInstalled(const QString &selected = QString(), int place = -1);
     // Install and Update start at once and show the run page: the program's page says what
     // will happen before its button. Also "Try again".
@@ -49,20 +50,21 @@ public:
     void removeBuildImageNow(Place place);
     // Removes only the installed program; its downloads and build material stay.
     void removeOnlyProgram(const QString &name, Place place);
-    // "Check for updates": asks upstream for the newest version of these programs (none named: every
-    // installed one). Only when the person presses it; it never runs by itself.
-    void checkUpstream(const QStringList &names);
+    // "Check for updates": asks upstream for the newest version of these programs' recipes of that place (none
+    // named: every one installed for me). Only when the person presses it; it never runs by itself.
+    void checkUpstream(const QStringList &names, Place place);
     void stopRun();
     void showSources();
     void showStorage();
     // Reads the catalog again, as F5 does.
     void refresh();
-    // Fetches the sources' lists again (one, or all), then reads the catalog.
-    void fetchSources(const QString &name = QString());
+    // Fetches the sources' lists again (one, by its `key`, or all), then reads the catalog.
+    void fetchSources(const QString &key = QString());
     void addSource(const QString &addressOrFolder);
-    void removeSource(const QString &name, bool askFirst = true);
+    // From every list that holds it: the computer's first, which can ask for the password.
+    void removeSource(const QString &key, bool askFirst = true);
     // Only the recipes of one source; empty for all.
-    void chooseSource(const QString &name);
+    void chooseSource(const QString &key);
 
     const Catalog &catalog() const { return catalog_; }
     Frame *frame() const { return frame_; }
@@ -85,7 +87,7 @@ public:
     // The read-only viewer of a recipe's file: open until closed, else null. For a check.
     SourceViewer *sourceViewer() const { return viewer_; }
     // Shows the file Recipe will really run for this recipe (`recipe info` names it), read-only.
-    void viewSource(const QString &name);
+    void viewSource(const QString &name, Place place);
     // Shows a recipe file at a path Recipe named (a recipe it could not read).
     void viewFile(const QString &path, const QString &from);
 
@@ -106,7 +108,8 @@ private:
     void clearFlash();
     // A short change has a page of its own: what is being done, Stop, the command's output, and
     // when it did not finish, why. `make` starts the same command again for "Try again".
-    void change(const ChangePage::Words &words, std::function<Run *()> make);
+    // `next`: a second command of the same change, started when the first ended well.
+    void change(const ChangePage::Words &words, std::function<Run *()> make, std::function<Run *()> next = nullptr);
     void leaveChange();
     // `run`: the change that ended.
     void changeEnded(bool ok, const Run *run);
@@ -122,7 +125,7 @@ private:
     QString closeWords() const;
     ChangePage::Words removeWords(const QString &name, Place place) const;
     QString lastDesktopWords(const QString &name, const InstalledItem &item) const;
-    QString shownName(const QString &name) const;
+    QString shownName(const QString &name, Place place) const { return catalog_.shownName(name, place); }
     // The keep option as set on the program's page: left as remembered until the person changes it.
     Keep keepFor(const QString &name) const;
 
@@ -131,7 +134,7 @@ private:
     Run *run_ = nullptr;
     // The short change that is running (remove, a source), if any.
     Run *changeRun_ = nullptr;
-    std::function<Run *()> remake_;
+    std::function<Run *()> remake_, changeNext_;
     ChangePage::Words changeWords_;
     // What the install or update that runs is, for the question when the window closes.
     QString runName_;
@@ -159,7 +162,7 @@ private:
     std::function<void()> again_;
     QString installedChoice_;
     int installedPlace_ = -1;
-    QString origin_;    // the source chosen on the Browse page; empty: all
+    QString origin_;    // the key of the source chosen on the Browse page; empty: all
     QString category_;  // the category last browsed
     bool read_ = false; // the catalog was read at least once
     Refresher *refresher_;

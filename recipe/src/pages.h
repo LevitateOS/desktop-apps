@@ -33,7 +33,7 @@ class BrowsePage : public Page {
     Q_OBJECT
 public:
     explicit BrowsePage(QWidget *parent = nullptr);
-    // `origin`: only the recipes of this source; empty for all.
+    // `origin`: only the recipes of this source (its `key`); empty for all.
     void show(const Catalog &catalog, const QString &category, const QString &search, const QString &origin);
     void showProblem(const QString &problem);
     // Reading or failing: the header and the boxes are not shown, the words are.
@@ -44,7 +44,7 @@ public:
     // The recipes the list shows now, in order, for a check.
     QStringList listed() const { return listed_; }
 signals:
-    void openRecipe(const QString &name);
+    void openRecipe(const QString &name, Place place);
     // Both start at once. Install goes where `catalog.installPlaces` puts it first ("for me" by default);
     // update acts where the software is.
     void install(const QString &name, Place place);
@@ -70,7 +70,9 @@ public:
     using Page::Page;
     // `keep`: the state of the keep option on this page (the window remembers it for the page).
     // `places`: what the window knows of where software can go, for the sentence under Install.
-    void show(const Catalog &catalog, const Places &places, const QString &name, bool keep);
+    // `asked`: the place whose recipe the page is about, when it was opened for one; -1: the place picked beside
+    // Install, else where the software is, else where it would go first.
+    void show(const Catalog &catalog, const Places &places, const QString &name, bool keep, int asked = -1);
 signals:
     void back();
     // From the page of software whose recipe is gone: back to what is installed.
@@ -80,8 +82,10 @@ signals:
     void update(const QString &name, Place place);
     void remove(const QString &name, Place place);
     void open(const QString &name, Place place);
-    // Open the recipe's file.
-    void readRecipe(const QString &name);
+    // Open the file of that place's recipe.
+    void readRecipe(const QString &name, Place place);
+    // Another place was picked beside Install, and its recipe is another one: the page is to be drawn for it.
+    void placePicked(const QString &name, Place place);
     // "One step at a time": one step alone (download, build or install), where it is made.
     void runStep(const QString &name, Place place, const QString &step);
     // Deletes a program's downloads and build material, or one of them; the installed program stays.
@@ -90,11 +94,13 @@ signals:
     void removeProgramOnly(const QString &name, Place place);
     // The keep option ("Keep downloads and build after installing") was changed on this page.
     void keepChanged(const QString &name, bool keep);
-    // "Check for updates": asks upstream for these programs' newest version (only when pressed).
-    void checkUpstream(const QStringList &names);
+    // "Check for updates": asks upstream for the newest version of that place's recipe (only when pressed).
+    void checkUpstream(const QString &name, Place place);
 private:
     // The place picked beside Install, per program.
     QMap<QString, int> scopeChoice_;
+    // The box had the keyboard when the page was asked to be drawn again for its pick.
+    bool scopeFocus_ = false;
     // Where the software is, in each place that holds it.
     void whereItIs(QVBoxLayout *body, const Catalog &catalog, const QString &name);
     // What can be done to what is installed: remove (the receipt page). Nothing here needs a recipe.
@@ -265,8 +271,8 @@ signals:
     void remove(const QString &name, Place place);
     void update(const QString &name, Place place);
     void selected(const QString &name, Place place);
-    // The page of software whose recipe is gone: what its receipt says.
-    void openPage(const QString &name);
+    // The program's page for the row's place; for software whose recipe is gone, what its receipt says.
+    void openPage(const QString &name, Place place);
     // The row of the base system: the frame's page that says whether a newer release exists.
     void openRelease();
     // "Check for updates": asks upstream for every installed program's newest version.

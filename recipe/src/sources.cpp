@@ -84,7 +84,7 @@ void SourcesPage::show(const Catalog &catalog)
     list->setContentsMargins(0, 0, 0, 0);
     list->setSpacing(10);
     for (const Origin &origin : catalog.origins) {
-        const QString name = origin.name;
+        const QString name = origin.name, key = origin.key;
         auto *panel = new Panel;
         auto *row = new QHBoxLayout;
         auto *words = new QVBoxLayout;
@@ -98,7 +98,10 @@ void SourcesPage::show(const Catalog &catalog)
             where->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         dim(where);
         words->addWidget(where);
-        const int recipes = catalog.countFrom(origin.name);
+        // Said only of a source that one of the two lists does not hold: its recipes are offered for one place.
+        if (catalog.twoPlaces && origin.forMe != origin.forEveryone)
+            words->addWidget(text(origin.forMe ? tr("Only for software \u201cFor me\u201d.") : tr("Only for software for everyone."), true));
+        const int recipes = catalog.countFrom(origin);
         QLabel *state = text(tr("%1. %2.").arg(counted(recipes, tr("%1 recipe"), tr("%1 recipes")), origin.state()), true);
         if (origin.problem.isEmpty())
             dim(state);
@@ -106,7 +109,7 @@ void SourcesPage::show(const Catalog &catalog)
         row->addLayout(words, 1);
         if (recipes) {
             auto *look = new QPushButton(tr("Show its recipes"));
-            connect(look, &QPushButton::clicked, this, [this, name] { emit browse(name); });
+            connect(look, &QPushButton::clicked, this, [this, key] { emit browse(key); });
             row->addWidget(look, 0, Qt::AlignTop);
         }
         if (!origin.remote() && !origin.path.isEmpty()) {
@@ -117,14 +120,14 @@ void SourcesPage::show(const Catalog &catalog)
         }
         if (origin.remote()) {
             auto *again = new QPushButton(tr("Fetch again"));
-            connect(again, &QPushButton::clicked, this, [this, name] { emit refresh(name); });
+            connect(again, &QPushButton::clicked, this, [this, key] { emit refresh(key); });
             row->addWidget(again, 0, Qt::AlignTop);
         }
         // The two folders Recipe always reads, and the system release's own recipes, are not
         // sources that can be removed.
         if (name != QLatin1String("local") && name != QLatin1String("image") && origin.kind != QLatin1String("release")) {
             auto *drop = new QPushButton(tr("Remove…"));
-            connect(drop, &QPushButton::clicked, this, [this, name] { emit remove(name); });
+            connect(drop, &QPushButton::clicked, this, [this, key] { emit remove(key); });
             row->addWidget(drop, 0, Qt::AlignTop);
         }
         panel->column()->addLayout(row);

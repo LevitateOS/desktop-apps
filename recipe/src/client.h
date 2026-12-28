@@ -67,20 +67,20 @@ public:
     Run *removeBuildImage(Place place);
 
     // "Check for updates": `recipe updates --upstream --json`, for these programs (none named: every
-    // one installed for me), looked up in the store of `place`: mine, else the computer's. Only when
+    // one installed for me), looked up in the list of `place`: mine, else the computer's. Only when
     // the person asks.
     using UpstreamLoaded = std::function<void(bool ok, const QList<UpstreamItem> &found, const QString &problem)>;
     void checkUpstream(const QStringList &names, Place place, UpstreamLoaded then);
 
-    // The file `recipe info` names as this recipe's: the one Recipe runs for that entry (for a
-    // remote source, the copy it fetches to read). `then` gets the path, or why there is none.
-    void recipeFile(const QString &qualifiedName, std::function<void(const QString &path, const QString &problem)> then);
+    // The file `recipe info` names as this recipe's in the list of that place: the one Recipe runs for that entry
+    // (for a remote source, the copy it fetches to read). `then` gets the path, or why there is none.
+    void recipeFile(const QString &qualifiedName, Place place, std::function<void(const QString &path, const QString &problem)> then);
 
-    // Sources. Fetching a source's list again is a person's own business;
-    // adding and removing one changes the system's list and needs root.
-    Run *refresh(const QString &source = QString());
+    // Sources, of the person's list or the computer's. Fetching a source's list again is a person's own
+    // business; adding one, and removing one from the computer's list, changes the system's and needs root.
+    Run *refresh(const QString &source, Place place);
     Run *addSource(const QString &addressOrFolder);
-    Run *removeSource(const QString &name);
+    Run *removeSource(const QString &name, Place place);
 
 private:
     using Answered = std::function<void(const QJsonObject &answer, const QString &problem)>;
@@ -99,8 +99,12 @@ private:
     QStringList lead(Place place) const;
     QStringList at(Place place) const;
     QStringList collection() const;
-    // The store whose sources are listed and fetched: the computer's.
+    // The computer's store, or the explicit one.
     QStringList store() const;
+    // The store whose list of sources a read or a source command is about: the person's own is named by nothing.
+    QStringList listOf(Place place) const;
+    // One place's list, as `list --json` (or `snapshot`) answers it.
+    void readList(const QJsonObject &list, Catalog &fresh, Place place) const;
     bool ab() const;
     QString program_, rootHelper_, recipesPath_, packageRoot_, systemRoot_;
     bool explicit_ = false;

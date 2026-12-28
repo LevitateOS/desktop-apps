@@ -14,10 +14,10 @@ public:
     static QString ownRecipesWords(const Catalog &catalog);
 signals:
     // Fetch one source's list again, or all when the name is empty.
-    void refresh(const QString &name);
+    void refresh(const QString &key);
     void add(const QString &addressOrFolder);
-    void remove(const QString &name);
-    void browse(const QString &name);
+    void remove(const QString &key);
+    void browse(const QString &key);
     // Read a recipe file Recipe could not read, in the viewer.
     void viewFile(const QString &path);
 };

@@ -298,9 +298,12 @@ def history():
 
 # ---------------------------------------------------------------- sources
 # Two to begin with: the catalog the image ships as a remote source, and the
-# person's own folder.
+# person's own folder. The person's store and the computer's each have a list
+# (`sources-me.json`, `sources.json`); a check may write either, and give a
+# source `recipes`: [{name, like, version, title}] of its own.
 
-SOURCES = os.path.join(STATE_DIR, "sources.json")
+SOURCES = os.path.join(STATE_DIR, "sources.json")  # main() picks the list of the store the arguments name
+SOURCES_ME = os.path.join(STATE_DIR, "sources-me.json")
 OWN = os.path.expanduser("~/.local/share/recipe/recipes")
 
 
@@ -324,7 +327,7 @@ def sources():
 
 def listed_sources():
     own = {"name": "local", "title": None, "kind": "folder", "path": OWN, "checked": None, "problem": None}
-    return [own] + sources()
+    return [own] + [{key: each[key] for key in each if key != "recipes"} for each in sources()]
 
 
 def sample(name, title, description, category, like):
@@ -383,6 +386,14 @@ def recipes():
     for source in sources():
         if source["name"] == "levitate" or source.get("problem"):
             continue
+        if "recipes" in source:
+            # As in the real list, sources are in the order of their names: `home` comes before `levitate`.
+            made = [dict(sample(each["name"], each["title"], "%s, from %s" % (each["title"], source["name"]), "utilities",
+                                each["like"]), version=each["version"], source=source["name"],
+                         path=recipe_file(each["name"], source["name"]), runs_here=True, not_runnable_reason=None)
+                    for each in source["recipes"]]
+            found = made + found if source["name"] < "levitate" else found + made
+            continue
         found.append(dict(sample("fastfetch", "Fastfetch", "Shows what this computer is, at a glance", "utilities",
                                  "tree"), source=source["name"]))
         found.append(dict(sample("zellij", "Zellij", "Several terminals in one window", "utilities", "htop"),
@@ -418,9 +429,9 @@ fn install(src, out) {
 """
 
 
-def recipe_file(name):
+def recipe_file(name, source=""):
     """The recipe's file, as the real `list --json` names it: made here so there is one to open."""
-    path = os.path.join(STATE_DIR, "recipes", name + ".rhai")
+    path = os.path.join(STATE_DIR, "recipes", source, name + ".rhai")
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
@@ -465,10 +476,12 @@ def refresh(name):
     stop_here("refresh", "refresh")
     breaks("refresh")
     pause(0.8)
-    for each in known:
-        if each["kind"] == "remote" and name in ("", each["name"]):
-            each["checked"] = int(time.time())
-    write(SOURCES, known)
+    fetched = [each["name"] for each in known if each["kind"] == "remote" and name in ("", each["name"])]
+    # What a person fetches is kept in their own cache, which both lists are read with.
+    for path in (SOURCES, SOURCES_ME, os.path.join(STATE_DIR, "sources.json")):
+        if path == SOURCES or os.path.exists(path):
+            write(path, [dict(each, checked=int(time.time())) if each["name"] in fetched else each
+                         for each in read(path, known)])
 
 
 def recipes_source(name):
@@ -476,7 +489,7 @@ def recipes_source(name):
 
 
 def recipe(name):
-    name = name.split(":", 1)[-1]  # SOURCE:NAME; the stand-in's names are unique
+    name = name.split(":", 1)[-1]  # SOURCE:NAME; the first of a name is the one the window asks for
     for item in recipes():
         if item["name"] == name:
             return item
@@ -1663,7 +1676,7 @@ def info(name, as_json):
     if as_json:
         answer = {"schema_version": 1, "name": item["name"], "version": item["version"]}
         if not nofile:
-            answer["path"] = recipe_file(item["name"])
+            answer["path"] = item.get("path") or recipe_file(item["name"])
         print(json.dumps(answer))
         return
     print("Name:        %s" % item["name"])
@@ -1690,7 +1703,7 @@ def log(args, route):
 def main(args):
     # The real recipe tells the places apart by `--system`, and by whether a store is
     # named: without one it is the person's own.
-    global STATE, PROFILE, MACHINE_EVENTS, JSON_OUTPUT
+    global STATE, SOURCES, PROFILE, MACHINE_EVENTS, JSON_OUTPUT
     system = "--system" in args
     root = args[args.index("--package-root") + 1] if "--package-root" in args else None
     if system and not AB:
@@ -1702,6 +1715,7 @@ def main(args):
     log(args, "system" if system else "me" if root is None else "store")
     if root is None and not system:
         STATE = ME
+        SOURCES = SOURCES_ME
         PROFILE = os.path.join(STATE_DIR, "me", "profile")
     elif root is not None:
         PROFILE = os.path.join(root, "profile")

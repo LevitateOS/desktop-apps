@@ -89,7 +89,7 @@ Window::Window(QWidget *parent)
     connect(browse_->fromBox(), &QComboBox::activated, this,
             [this](int index) { chooseSource(browse_->fromBox()->itemData(index).toString()); });
 
-    connect(browse_, &BrowsePage::openRecipe, this, &Window::showRecipe);
+    connect(browse_, &BrowsePage::openRecipe, this, [this](const QString &name, Place place) { showRecipe(name, int(place)); });
     connect(browse_, &BrowsePage::install, this, [this](const QString &name, Place place) { startInstall(name, place); });
     connect(browse_, &BrowsePage::update, this, &Window::updateFromRow);
     connect(browse_, &BrowsePage::open, this, &Window::open);
@@ -109,7 +109,7 @@ Window::Window(QWidget *parent)
     connect(change_, &ChangePage::back, this, [this] { leaveChange(); });
     connect(change_, &ChangePage::retry, this, [this] {
         if (remake_)
-            change(changeWords_, remake_);
+            change(changeWords_, remake_, changeNext_);
     });
     // F5, and coming back to the window after a while: a terminal
     // may have installed something in the meantime.
@@ -135,8 +135,10 @@ Window::Window(QWidget *parent)
     connect(recipe_, &RecipePage::cleanup, this, &Window::cleanupNow);
     connect(recipe_, &RecipePage::removeProgramOnly, this, [this](const QString &name, Place place) { removeOnlyProgram(name, place); });
     connect(recipe_, &RecipePage::keepChanged, this, [this](const QString &name, bool keep) { keepChoice_.insert(name, keep); });
-    connect(recipe_, &RecipePage::checkUpstream, this, &Window::checkUpstream);
-    connect(installed_, &InstalledPage::checkUpstream, this, [this] { checkUpstream({}); });
+    connect(recipe_, &RecipePage::placePicked, this, [this](const QString &name, Place place) { showRecipe(name, int(place)); });
+    connect(recipe_, &RecipePage::checkUpstream, this, [this](const QString &name, Place place) { checkUpstream({name}, place); });
+    connect(installed_, &InstalledPage::checkUpstream, this,
+            [this] { checkUpstream({}, client_.places().one ? Place::Computer : Place::Me); });
     connect(storage_, &StoragePage::cleanup, this, &Window::cleanupNow);
     connect(storage_, &StoragePage::cleanupAll, this, [this](Place place) { cleanupNow(QString(), place, Cleanup::Everything); });
     connect(storage_, &StoragePage::cleanupLogs, this, &Window::cleanupLogsNow);
@@ -167,7 +169,7 @@ Window::Window(QWidget *parent)
         updateStatus();
     });
     connect(installed_, &InstalledPage::open, this, &Window::open);
-    connect(installed_, &InstalledPage::openPage, this, &Window::showRecipe);
+    connect(installed_, &InstalledPage::openPage, this, [this](const QString &name, Place place) { showRecipe(name, int(place)); });
     connect(recipe_, &RecipePage::backToInstalled, this, [this] { showInstalled(installedChoice_, installedPlace_); });
     // The base system's row: the frame's own "Check for updates" page.
     connect(installed_, &InstalledPage::openRelease, this, [this] { frame_->showRelease(); });
@@ -282,16 +284,18 @@ void Window::fillSources()
     from->clear();
     from->addItem(tr("From all sources"), QString());
     for (const Origin &origin : catalog_.origins)
-        if (catalog_.countFrom(origin.name) > 0)
-            from->addItem(tr("From %1").arg(origin.shown()), origin.name);
+        if (catalog_.countFrom(origin) > 0)
+            from->addItem(origin.key == origin.name ? tr("From %1").arg(origin.shown())
+                                                    : tr("From %1 (%2)").arg(origin.shown(), placeTitle(origin.forMe ? Place::Me : Place::Computer).toLower()),
+                          origin.key);
     from->setCurrentIndex(qMax(0, from->findData(origin_)));
     // One source: nothing to choose between.
     from->setVisible(from->count() > 2);
 }
 
-void Window::chooseSource(const QString &name)
+void Window::chooseSource(const QString &key)
 {
-    origin_ = name;
+    origin_ = key;
     QComboBox *from = browse_->fromBox();
     const QSignalBlocker quiet(from);
     from->setCurrentIndex(qMax(0, from->findData(origin_)));
@@ -330,11 +334,13 @@ void Window::showBrowse(const QString &category)
     stack_->setCurrentWidget(browse_);
 }
 
-void Window::showRecipe(const QString &name)
+void Window::showRecipe(const QString &name, int place)
 {
-    again_ = [this, name] { showRecipe(name); };
-    const Recipe *recipe = catalog_.recipe(name);
-    recipe_->show(catalog_, client_.places(), name, keepChoice_.value(name, recipe && recipe->keep));
+    again_ = [this, name, place] { showRecipe(name, place); };
+    // The keep option is the person's (or the one store's): a change for everyone keeps nothing.
+    const Recipe *recipe = catalog_.recipe(name, client_.places().one ? Place::Computer : Place::Me);
+    recipe_->show(catalog_, client_.places(), name, keepChoice_.value(name, recipe && recipe->keep),
+                  catalog_.sameRecipe(name) ? -1 : place);
     stack_->setCurrentWidget(recipe_);
 }
 
@@ -359,8 +365,8 @@ void Window::updateFromRow(const QString &name, Place place)
         startInstall(name, place);
         return;
     }
-    frame_->flash(tr("%1 may use more than before. Read what changes, then press Update.").arg(shownName(name)));
-    showRecipe(name);
+    frame_->flash(tr("%1 may use more than before. Read what changes, then press Update.").arg(shownName(name, place)));
+    showRecipe(name, int(place));
 }
 
 // Install and Update start at once: the program's page says what will happen before the button.
@@ -376,13 +382,13 @@ void Window::startInstall(const QString &name, Place place)
     // an update for it there: a system tool that root still has as files of the base.
     const bool installed = item && (!item->leavesOther || catalog_.update(name, place));
     // A recipe this system cannot run is neither installed nor updated: nothing starts, and one line says why.
-    if (!catalog_.unavailable(name).isEmpty()) {
-        frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name), catalog_.unavailableLine(name)));
+    if (!catalog_.unavailable(name, place).isEmpty()) {
+        frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name, place), catalog_.unavailableLine(name, place)));
         return;
     }
     // An install is given SOURCE:NAME, so two sources with one name cannot be confused. An update is
     // given the name alone: Recipe then takes the source the program was installed from.
-    const QString named = installed ? name : catalog_.qualified(name);
+    const QString named = installed ? name : catalog_.qualified(name, place);
     runPlace_ = place;
     runName_ = name;
     runUpdate_ = installed;
@@ -479,12 +485,12 @@ void Window::runStep(const QString &name, Place place, const QString &step)
         stack_->setCurrentWidget(run_ ? static_cast<QWidget *>(runPage_) : change_);
         return;
     }
-    if (const QString why = catalog_.unavailable(name); !why.isEmpty()) {
-        frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name), catalog_.unavailableLine(name)));
+    if (const QString why = catalog_.unavailable(name, place); !why.isEmpty()) {
+        frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name, place), catalog_.unavailableLine(name, place)));
         return;
     }
-    const QString named = catalog_.qualified(name);
-    const QString shown = shownName(name);
+    const QString named = catalog_.qualified(name, place);
+    const QString shown = shownName(name, place);
     runPlace_ = place;
     runName_ = name;
     runUpdate_ = false;
@@ -530,7 +536,7 @@ void Window::runEnded(const QString &name, bool ok, bool stay)
     }
     if (ok) {
         // Said at once, before the lists are read again: what happened and where it is now.
-        const QString shown = shownName(name);
+        const QString shown = shownName(name, runPlace_);
         const QJsonObject answer = runPage_->answer();
         const QString other = answer["other_root"].toString();
         const bool system = !client_.places().one && runPlace_ != Place::Me;
@@ -555,7 +561,7 @@ void Window::runEnded(const QString &name, bool ok, bool stay)
         // Someone who went elsewhere, or started another run, stays there.
         QWidget *shown = stack_->currentWidget();
         if (ok && !stay && !run_ && shown == runPage_ && runPage_->unchangedWords().isEmpty())
-            showRecipe(name);
+            showRecipe(name, int(runPlace_));
         else if (const auto draw = again_; draw && shown != runPage_ && shown != change_)
             draw();
     });
@@ -566,20 +572,20 @@ void Window::runEnded(const QString &name, bool ok, bool stay)
 // The file Recipe will really run for this entry is the one `recipe info` names (it looks the
 // recipe up as `recipe install` does, and for a remote source fetches the copy to read), so
 // that is what the viewer shows; the list's own `path` is not used for it.
-void Window::viewSource(const QString &name)
+void Window::viewSource(const QString &name, Place place)
 {
-    const Recipe *recipe = catalog_.recipe(name);
+    const Recipe *recipe = catalog_.recipe(name, place);
     if (!recipe)
         return;
     const QString title = recipe->shown();
-    const Origin *origin = catalog_.origin(recipe->origin);
+    const Origin *origin = catalog_.originOf(*recipe);
     QString from;
     if (origin) {
         from = origin->name == origin->shown() ? origin->name : tr("%1 (%2)").arg(origin->shown(), origin->name);
         if (!origin->where().isEmpty())
             from += tr(", %1").arg(origin->where());
     }
-    client_.recipeFile(catalog_.qualified(name), [this, title, from](const QString &path, const QString &problem) {
+    client_.recipeFile(catalog_.qualified(name, place), place, [this, title, from](const QString &path, const QString &problem) {
         if (viewer_)
             viewer_->close();
         viewer_ = new SourceViewer(title, from, path, problem, this);
@@ -609,8 +615,19 @@ void Window::showSources()
     stack_->setCurrentWidget(sources_);
 }
 
-void Window::fetchSources(const QString &name)
+void Window::fetchSources(const QString &key)
 {
+    const Origin *one = key.isEmpty() ? nullptr : catalog_.origin(key);
+    if (!key.isEmpty() && !one)
+        return;
+    const QString name = one ? one->name : QString();
+    // What the person fetches is kept in their own cache, for both lists: fetched for their list, it is new in
+    // the computer's too. Only a source their list does not hold is fetched for the computer's.
+    const bool explicitStore = client_.places().one;
+    bool mine = !explicitStore && (one ? one->forMe : true), others = one ? !one->forMe : explicitStore;
+    if (!one && !explicitStore)
+        for (const Origin &origin : catalog_.origins)
+            others = others || (origin.remote() && !origin.forMe);
     ChangePage::Words words;
     words.title = name.isEmpty() ? tr("Fetching every source's list") : tr("Fetching the list of %1").arg(name);
     words.subtitle = tr("Recipe asks %1 for its list of recipes again, over the network. Nothing is installed.")
@@ -620,7 +637,9 @@ void Window::fetchSources(const QString &name)
     words.failed = name.isEmpty() ? tr("Fetching the lists did not finish") : tr("Fetching the list of %1 did not finish").arg(name);
     words.left = tr("The recipes are as they were when they were last read. Sources shows when each list was fetched.");
     words.done = name.isEmpty() ? tr("Fetched every source's list") : tr("Fetched the list of %1").arg(name);
-    change(words, [this, name] { return client_.refresh(name); });
+    const std::function<Run *()> forMe = [this, name] { return client_.refresh(name, Place::Me); };
+    const std::function<Run *()> forEveryone = [this, name] { return client_.refresh(name, Place::Computer); };
+    change(words, mine ? forMe : forEveryone, mine && others ? forEveryone : nullptr);
 }
 
 void Window::addSource(const QString &addressOrFolder)
@@ -641,11 +660,12 @@ void Window::addSource(const QString &addressOrFolder)
     change(words, [this, addressOrFolder] { return client_.addSource(addressOrFolder); });
 }
 
-void Window::removeSource(const QString &name, bool askFirst)
+void Window::removeSource(const QString &key, bool askFirst)
 {
-    const Origin *origin = catalog_.origin(name);
-    if (!origin)
+    const Origin *found = catalog_.origin(key);
+    if (!found)
         return;
+    const Origin source = *found, *origin = &source; // the catalog can be read again while the question is open
     if (askFirst
         && QMessageBox::question(this, tr("Remove a source"),
                                  richPlain(tr("Remove the source %1?\n\nIts recipes are no longer offered. What was installed "
@@ -662,7 +682,9 @@ void Window::removeSource(const QString &name, bool askFirst)
     words.failed = tr("Removing the source %1 did not finish").arg(origin->shown());
     words.left = tr("Sources shows which sources are listed now.");
     words.done = tr("Removed the source %1").arg(origin->shown());
-    change(words, [this, name] { return client_.removeSource(name); });
+    const std::function<Run *()> fromMine = [this, name = source.name] { return client_.removeSource(name, Place::Me); };
+    const std::function<Run *()> fromComputer = [this, name = source.name] { return client_.removeSource(name, Place::Computer); };
+    change(words, source.forEveryone ? fromComputer : fromMine, source.forEveryone && source.forMe ? fromMine : nullptr);
 }
 
 void Window::showStorage()
@@ -671,12 +693,6 @@ void Window::showStorage()
     frame_->follow(QStringLiteral("storage"));
     storage_->show(catalog_, client_.places());
     stack_->setCurrentWidget(storage_);
-}
-
-QString Window::shownName(const QString &name) const
-{
-    const Recipe *recipe = catalog_.recipe(name);
-    return recipe ? recipe->shown() : name;
 }
 
 void Window::askRemove(const QString &name, Place place)
@@ -695,18 +711,18 @@ void Window::askRemove(const QString &name, Place place)
         return;
     }
     if (item->partOfSystem) {
-        frame_->flash(tr("%1 is part of the system. It is not removed.").arg(shownName(name)));
+        frame_->flash(tr("%1 is part of the system. It is not removed.").arg(shownName(name, place)));
         return;
     }
     if (item->leavesOther) {
-        frame_->flash(tr("%1 is already taken out of %2.").arg(shownName(name), catalog_.otherWords()));
+        frame_->flash(tr("%1 is already taken out of %2.").arg(shownName(name, place), catalog_.otherWords()));
         return;
     }
     if (!item->inStore) {
         const QStringList needed = catalog_.neededBy(name, catalog_.systemTarget());
         if (!needed.isEmpty()) {
             frame_->flash(tr("%1 is needed by %2, so it cannot be removed while they are installed.")
-                              .arg(shownName(name), catalog_.shownNames(needed).join(tr(", "))));
+                              .arg(shownName(name, place), catalog_.shownNames(needed).join(tr(", "))));
             return;
         }
     }
@@ -714,7 +730,7 @@ void Window::askRemove(const QString &name, Place place)
     // gone (its source removed, the recipe deleted) can still be removed.
     Recipe gone;
     gone.name = name;
-    const Recipe *recipe = catalog_.recipe(name);
+    const Recipe *recipe = catalog_.recipe(name, place);
     // Asked without waiting: the window stays alive under it, and a check can answer it.
     auto *dialog = new RemoveDialog(recipe ? *recipe : gone, *item, catalog_.takenOutWords(*item), lastDesktopWords(name, *item), this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -737,7 +753,7 @@ QString Window::lastDesktopWords(const QString &name, const InstalledItem &item)
 ChangePage::Words Window::removeWords(const QString &name, Place place) const
 {
     const InstalledItem *item = catalog_.installedItem(name, place);
-    const QString shown = shownName(name);
+    const QString shown = shownName(name, place);
     const bool store = !item || item->inStore;
     ChangePage::Words words;
     words.title = tr("Removing %1").arg(shown);
@@ -769,7 +785,7 @@ void Window::removeOnlyProgram(const QString &name, Place place)
 
 void Window::cleanupNow(const QString &name, Place place, Cleanup what)
 {
-    const QString shown = name.isEmpty() ? QString() : shownName(name);
+    const QString shown = name.isEmpty() ? QString() : shownName(name, place);
     const QString part = what == Cleanup::Downloads ? tr("downloads") : what == Cleanup::Build ? tr("build material")
                                                                                               : tr("downloads and build material");
     ChangePage::Words words;
@@ -790,7 +806,7 @@ void Window::cleanupNow(const QString &name, Place place, Cleanup what)
     words.stopNote = tr("Stopping it leaves what is not deleted yet. Storage shows what is still there.");
     words.failed = tr("Deleting did not finish");
     words.left = tr("Storage shows what Recipe still holds.");
-    change(words, [this, name, place, what] { return client_.cleanup(name.isEmpty() ? QString() : catalog_.qualified(name), place, what); });
+    change(words, [this, name, place, what] { return client_.cleanup(name.isEmpty() ? QString() : catalog_.qualified(name, place), place, what); });
 }
 
 void Window::cleanupLogsNow(Place place)
@@ -819,9 +835,9 @@ void Window::removeBuildImageNow(Place place)
     change(words, [this, place] { return client_.removeBuildImage(place); });
 }
 
-// "Check for updates": only when asked. With no name, Recipe asks about the software for me. A named
-// program that is not installed for me is looked up where the computer's sources are.
-void Window::checkUpstream(const QStringList &names)
+// "Check for updates": only when asked. With no name, Recipe asks about the software for me; a named program is
+// looked up in the list of the place whose recipe the page shows.
+void Window::checkUpstream(const QStringList &names, Place place)
 {
     if (checking_ || client_.loading() || run_ || changeRun_) {
         frame_->flash(tr("One thing at a time: wait for the running one, or stop it."));
@@ -831,8 +847,7 @@ void Window::checkUpstream(const QStringList &names)
     frame_->flash(tr("Asking upstream for the newest versions…"));
     QStringList qualified;
     for (const QString &name : names)
-        qualified << catalog_.qualified(name);
-    const Place place = names.isEmpty() || catalog_.installedItem(names.first(), Place::Me) ? Place::Me : Place::Computer;
+        qualified << catalog_.qualified(name, place);
     client_.checkUpstream(qualified, place, [this, names](bool ok, const QList<UpstreamItem> &found, const QString &problem) {
         checking_ = false;
         if (!ok) {
@@ -841,7 +856,7 @@ void Window::checkUpstream(const QStringList &names)
         }
         QList<UpstreamItem> merged = names.isEmpty() ? QList<UpstreamItem>() : catalog_.upstream;
         for (const UpstreamItem &item : found) {
-            merged.removeIf([&item](const UpstreamItem &old) { return old.name == item.name; });
+            merged.removeIf([&item](const UpstreamItem &old) { return old.name == item.name && old.place == item.place; });
             merged << item;
         }
         catalog_.upstream = merged;
@@ -860,7 +875,7 @@ void Window::removeNow(const QString &name, Place place)
 
 // A short change has its own page: what it does, Stop, what the command printed, and when it did
 // not finish, why. The person may go elsewhere meanwhile; the status line says what runs.
-void Window::change(const ChangePage::Words &words, std::function<Run *()> make)
+void Window::change(const ChangePage::Words &words, std::function<Run *()> make, std::function<Run *()> next)
 {
     if (run_ || changeRun_) {
         frame_->flash(tr("One thing at a time: wait for the running one, or stop it."));
@@ -868,6 +883,7 @@ void Window::change(const ChangePage::Words &words, std::function<Run *()> make)
         return;
     }
     remake_ = make;
+    changeNext_ = next;
     changeWords_ = words;
     changeRun_ = make();
     Run *run = changeRun_;
@@ -880,7 +896,17 @@ void Window::change(const ChangePage::Words &words, std::function<Run *()> make)
     connect(run, &Run::finished, this, [this, run](bool ok) {
         if (run != changeRun_)
             return;
-        changeEnded(ok, run);
+        if (const auto next = changeNext_; ok && next && !closeAfterStop_) {
+            // The same change in the other list: "Try again" is then about that one only.
+            const bool there = stack_->currentWidget() == change_;
+            QWidget *shown = stack_->currentWidget();
+            changeRun_ = nullptr;
+            change(changeWords_, next);
+            if (!there)
+                stack_->setCurrentWidget(shown);
+        } else {
+            changeEnded(ok, run);
+        }
         run->deleteLater();
     });
     run->start();
@@ -911,7 +937,7 @@ void Window::changeEnded(bool ok, const Run *run)
                     if (QDir::cleanPath(origin.where()) == QDir::cleanPath(where)) {
                         showSources();
                         frame_->flash(tr("Recipe now reads recipes from %1 (%2).")
-                                          .arg(origin.shown(), counted(catalog_.countFrom(origin.name), tr("%1 recipe"), tr("%1 recipes"))));
+                                          .arg(origin.shown(), counted(catalog_.countFrom(origin), tr("%1 recipe"), tr("%1 recipes"))));
                         return;
                     }
             }
@@ -1011,7 +1037,7 @@ void Window::open(const QString &name, Place place)
     const InstalledItem *item = catalog_.installedItem(name, place);
     if (!item)
         return;
-    const QString shown = shownName(name);
+    const QString shown = shownName(name, place);
     if (place == Place::Other) {
         frame_->flash(tr("%1 is only in %2, so it cannot be opened until %3 is started.")
                           .arg(shown, catalog_.otherWords(), catalog_.otherRoot.isEmpty() ? tr("that root") : tr("root %1").arg(catalog_.otherRoot)));
@@ -1113,7 +1139,7 @@ QString Window::closeWords() const
     if (allUpdate_)
         return tr("Updating the programs is still running.\n\nIf you stop it, it ends after the current step. What is "
                   "already fetched and built is kept. The programs it already updated stay updated.");
-    const QString shown = shownName(runName_);
+    const QString shown = shownName(runName_, runPlace_);
     const InstalledItem *item = catalog_.installedItem(runName_, runPlace_);
     const bool single = runStepName_ == QLatin1String("download") || runStepName_ == QLatin1String("build");
     // A download or a build installs nothing, but leaves what it fetched or made.

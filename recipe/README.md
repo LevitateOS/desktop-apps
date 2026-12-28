@@ -22,7 +22,8 @@ updates are marks on Installed. The window opens at 1100 x 700 the
 first time, then at the size it had.
 
 - **Browse**: the search and the boxes for the source and the kind of software,
-  then the recipes. A row's button is Update, Install, or Open (installed for me
+  then the recipes of both lists ("For me" and "For everyone", see "Sources and your
+  own recipes"), one row for each name. A row's button is Update, Install, or Open (installed for me
   and has a menu entry); otherwise words say where it is. A search that matches
   nothing shows a request for one's own agent to write the recipe, with "Copy for
   agent"; if it matches only outside the chosen source or kind, it offers to
@@ -135,7 +136,9 @@ one change that asks first (see "Remove" below). What the person needs to know i
 on the program's page, before the button:
 
 - **Where it goes**: next to Install, a "For me / For everyone" choice when both
-  places are free ("For me" is the default, as everywhere), and under the buttons one
+  places are free and both places' lists have the recipe ("For me" is the default, as
+  everywhere). When the two lists hold different recipes of the name, the page is about the
+  one of the place picked. Under the buttons is one
   paragraph for the place picked: where it is written, whether the administrator
   password is asked, when it is active, and on A/B "The running root is not
   touched". A recipe that can only go into the system has no choice, and the
@@ -261,8 +264,8 @@ for the first read and for Browse.
   recipe installs X, the installed version is Y") and the "Newer upstream" mark
   ("upstream has X, this recipe installs Y"), each on its own line, and a "Check for updates"
   button when the recipe says where its newest version is (`UPSTREAM`); a recipe that
-  does not say so is told in a sentence instead. For a program that is not installed
-  "For me" the question goes to the computer's sources. State, sizes and marks come from
+  does not say so is told in a sentence instead. The question
+  is about the recipe the page shows, in the list of its place. State, sizes and marks come from
   `recipe list` and `installed`; the window decides none of them.
 - **Install** (or **Update**) and **Remove** are the two main buttons. Remove asks
   first, and says that what is left of the program's downloads and build is removed
@@ -292,7 +295,7 @@ for the first read and for Browse.
   of the recipe's file (`src/sourceview.*`), with Rhai highlighting and the
   source it is from. The file is the one `recipe info NAME` names; for a remote
   source `recipe info` fetches the copy to read. It cannot be changed here.
-- **A program with no recipe** (the source is gone) is not a dead end: Installed
+- **A program with no recipe** in its own place's list (the source is gone) is not a dead end: Installed
   says where it came from, and "Its receipt" opens a page of what the receipt
   holds and what can be done from it (remove).
 
@@ -324,11 +327,19 @@ The Sources page shows each source (`recipe list --json`: `name`, `title`, `kind
 `address` or `path`, `commit`, `checked`, `problem`) and its recipes, and says on
 every recipe where it is from.
 
+There are two lists of sources, and a run looks only in its own: the person's
+(software "For me"; `recipe source add` without a store) and the computer's (software
+for everyone). `src/model.h` keeps both (`Catalog::lists`), so a program is offered only
+for the places whose list has it, and what is shown or run for a place uses that place's
+recipe. A source in both lists (same name, same address or folder) is shown once; one that
+only one list holds says which software it is for. The person's own folder
+(`~/.local/share/recipe/recipes`) is only theirs.
+
 | Action | Command |
 |---|---|
-| Fetch again, Fetch all again | `recipe refresh [NAME]`, as the person |
-| Add a source (an address, or a folder) | `recipe source add ADDRESS` or `recipe source add --path FOLDER`, as root |
-| Remove | `recipe source remove NAME`, as root |
+| Fetch again, Fetch all again | `recipe refresh [NAME]`, as the person; what it fetches is read with both lists. For a source only the computer's list holds, with that store named |
+| Add a source (an address, or a folder) | `recipe source add ADDRESS` or `recipe source add --path FOLDER`, as root, to the computer's list |
+| Remove | `recipe source remove NAME` from each list that holds it: the computer's as root, the person's as the person |
 
 A recipe of a source is named `SOURCE:NAME`. The page also teaches, in plain
 words, how to use recipes of one's own with one's own agent: point the agent at
@@ -344,7 +355,7 @@ The catalog is read without holding the window up. The first time the page says
 F5 or Ctrl+R, and when the person comes back to the window after 20 seconds or
 more. That fetches nothing from the network.
 
-A read is `list`, then for each place that has a store `installed`, `updates`,
+A read is the person's `snapshot` (its `list` is the person's list) and `list` of the computer's store, then for each place that has a store `installed`, `updates`,
 `storage` and `history`, `--system installed --json`, and `--system updates --json` and `--system history --json`
 for the root system changes go to. A program's page draws its state from these reads. Upstream is never asked
 by a read: only the "Check for updates" buttons do (`recipe updates --upstream`). When `updates` fails the catalog is not shown and the page says why; when
@@ -361,7 +372,7 @@ Reads (JSON on stdout, `"schema_version": 1`):
 
 | Command | The window reads |
 |---|---|
-| `recipe list --json` | `host_libc`; per recipe `name`, `version`, `description`, `about`, `needs`, `deps`, `build_deps`, `steps`, `functions`, `upstream`, `state`, `installed_version`, `keep`, `source`, `runs_here`, `not_runnable_reason`; `sources`; `problems` for recipes that cannot be read |
+| `recipe list --json` | `host_libc`; per recipe `name`, `version`, `description`, `about`, `needs`, `deps`, `build_deps`, `steps`, `functions`, `upstream`, `state`, `installed_version`, `keep`, `source`, `sha256`, `runs_here`, `not_runnable_reason`; `sources`; `problems` for recipes that cannot be read |
 | `recipe installed --json` | per package `name`, `version`, `recipe`, `installed_on`, `size_bytes`, `source`, `commit`, `keep`, `on_disk` (`downloads`, `build`, `unfinished`) and `update` (`to`, `reason`, `source`; the "Update" mark); and `profile` |
 | `recipe updates --json` | `updates` (`name`, `source`, `from`, `to`, `reason`, `changes`, `changes_known`) and `problems`; `changes_known` says whether `changes` (null when not) was recorded |
 | `recipe updates --upstream [NAME...] --json` | only when asked: `upstream` (`name`, `installed`, `recipe_version`, `latest`, `newer`, `how`, `error`; the "Newer upstream" mark) beside `updates` |
@@ -423,7 +434,7 @@ Needs the Qt 6 base and SVG development files (`qt6-qtbase-devel`,
 | `RECIPE_GUI_ROOT_HELPER` | what changes are run through; empty runs them directly | `/usr/bin/pkexec` |
 | `RECIPE_GUI_RECIPES_PATH` | the collection to list and install from | Recipe's own choice |
 | `RECIPE_GUI_PACKAGE_ROOT` | when set, even to nothing: one explicit store and nothing else, so no choice of place | unset: the two places |
-| `RECIPE_GUI_SYSTEM_ROOT` | the store whose sources `list`, `refresh` and `source add` use (software for everyone is not read from it) | `/var/lib/recipe` |
+| `RECIPE_GUI_SYSTEM_ROOT` | the store with the computer's list of sources (software for everyone is not read from it) | `/var/lib/recipe` |
 | `RECIPE_GUI_OS_RELEASE` | the file whose `NAME` the base row shows | `/etc/os-release` |
 | `RECIPE_GUI_CMDLINE` | the file read for `recab.immutable` | `/proc/cmdline` |
 | `LEVITATE_APP_RECIPE`, `LEVITATE_APP_SYSTEM`, `LEVITATE_APP_DISK` | the programs Help and its buttons start | the installed ones |
@@ -440,7 +451,8 @@ downloads and installs nothing. It speaks section 8 of the recipe format and the
 the single steps with `--keep` and `--no-keep`, `update NAME…` for several programs at once (each in
 turn, one failure not stopping the others, `outcomes` in the result), `remove` (`--keep`),
 `cleanup`, `cleanup --logs`, `runtime remove`, the finished-run JSON and the machine events; what each program
-holds (downloads, build, an unfinished run, the keep option) is a file beside the store. Its settings are listed at the top of the file:
+holds (downloads, build, an unfinished run, the keep option) is a file beside the store. The two lists of
+sources are `sources-me.json` and `sources.json` there, which a check can write. Its settings are listed at the top of the file:
 `RECIPE_STANDIN_AB=0|1` (an A/B computer, or one with one root whose `--system`
 answers are `{root, packages}` and `root_route`'s result), `RECIPE_STANDIN_EFFECTS=failed`
 (the effects recipe fails after a system change: the change is written, the answer says

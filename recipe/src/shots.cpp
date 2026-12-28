@@ -705,8 +705,8 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
                        && wordsOn(window).contains("It becomes part of the system, so it is written into the other root (B) and is active when root B is started.")
                        && !wordsOn(window).contains("For me") && !window.catalog().installPlaces("lxqt").contains(Place::Me));
             expect(QStringLiteral("a library a system group needs is system software too"),
-                   window.catalog().intoSystemOnly("desktop-libs") && window.catalog().intoSystemOnly("plasma")
-                       && !window.catalog().intoSystemOnly("htop"));
+                   window.catalog().intoSystemOnly("desktop-libs", Place::Computer) && window.catalog().intoSystemOnly("plasma", Place::Computer)
+                       && !window.catalog().intoSystemOnly("htop", Place::Computer));
             save(window, "p1b-before-install-system-group");
         }
         window.showInstalled();
@@ -1343,11 +1343,11 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         window.resize(1100, 700);
         window.show();
         waitUntilIdle(window, 30);
-        const QString line = window.catalog().unavailableLine("steam");
+        const QString line = window.catalog().unavailableLine("steam", Place::Computer);
         expect(QStringLiteral("on another system steam is not available for ABOUT.systems, and one line says why, without the way to force it (%1)").arg(line),
-               !window.catalog().unavailable("steam").isEmpty() && window.catalog().unavailable("steam").contains("To install it anyway")
+               !window.catalog().unavailable("steam", Place::Computer).isEmpty() && window.catalog().unavailable("steam", Place::Computer).contains("To install it anyway")
                    && line == "steam: it is made for the systems levitateos (os-release ID); this system is acornos (ID=acornos), which it does not list."
-                   && !window.catalog().unavailable("plasma").isEmpty() && window.catalog().unavailable("lxqt").isEmpty());
+                   && !window.catalog().unavailable("plasma", Place::Computer).isEmpty() && window.catalog().unavailable("lxqt", Place::Computer).isEmpty());
         window.showBrowse();
         searchFor(window, "steam");
         expect(QStringLiteral("Browse says it in a line and offers no Install (%1)").arg(buttonTexts(window).join("|")),
@@ -1659,7 +1659,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
     clickButton(window.installedPage(), "Check for updates");
     waitUntilIdle(window, 30);
     expect(QStringLiteral("asked again it worked: upstream's answer is kept apart from the Update mark (element has none, upstream has a newer one)"),
-           window.catalog().upstreamChecked && window.catalog().newerUpstream("element") && !window.catalog().update("element")
+           window.catalog().upstreamChecked && window.catalog().newerUpstream("element", Place::Computer) && !window.catalog().update("element")
                && window.installedPage()->isVisible());
 
     // ---- Closing the window while something runs: asked first, with what is true.
@@ -2093,12 +2093,12 @@ void stepShots(const QString &folder, const Save &save, const Expect &expect)
            timesAsked({"updates", "--upstream"}) == 1 && window.installedPage()->isVisible() && !window.runPage()->isVisible()
                && !window.changePage()->isVisible() && window.catalog().upstreamChecked);
     expect(QStringLiteral("element has both marks, in their own columns: Update to 1.12.4 and upstream has 1.12.5"),
-           window.catalog().update("element") && window.catalog().update("element")->to == "1.12.4" && window.catalog().newerUpstream("element")
-               && window.catalog().newerUpstream("element")->latest == "1.12.5" && words.contains("Update to 1.12.4")
+           window.catalog().update("element") && window.catalog().update("element")->to == "1.12.4" && window.catalog().newerUpstream("element", Place::Computer)
+               && window.catalog().newerUpstream("element", Place::Computer)->latest == "1.12.5" && words.contains("Update to 1.12.4")
                && words.contains("upstream has 1.12.5"));
     expect(QStringLiteral("a program whose recipe is current has no upstream mark; one that names nowhere says why it could not be asked"),
-           !window.catalog().newerUpstream("thunderbird") && window.catalog().upstreamOf("gimp") && !window.catalog().upstreamOf("gimp")->error.isEmpty()
-               && !window.catalog().newerUpstream("gimp"));
+           !window.catalog().newerUpstream("thunderbird", Place::Computer) && window.catalog().upstreamOf("gimp", Place::Computer) && !window.catalog().upstreamOf("gimp", Place::Computer)->error.isEmpty()
+               && !window.catalog().newerUpstream("gimp", Place::Computer));
     save(window, "m2-installed-both-marks");
     window.showRecipe("element");
     settle(100);
@@ -2123,7 +2123,7 @@ void stepShots(const QString &folder, const Save &save, const Expect &expect)
     waitUntilIdle(window, 30);
     expect(QStringLiteral("when upstream cannot be asked the status line says so, the page stays and the earlier answer stands (%1)").arg(window.frame()->statusText().left(60)),
            window.frame()->statusText().contains("Upstream could not be asked") && page->isVisible() && !window.runPage()->isVisible()
-               && window.catalog().newerUpstream("element"));
+               && window.catalog().newerUpstream("element", Place::Computer));
     save(window, "m5-upstream-check-failed");
     env.unset("RECIPE_STANDIN_FAIL");
 
@@ -2223,7 +2223,7 @@ void sourceShots(Window &window, const Save &save, const Expect &expect)
     expect(QStringLiteral("a viewer opened"), viewer && viewer->isVisible());
     if (!viewer)
         return;
-    const QString real = infoFile(window.catalog().qualified("htop"));
+    const QString real = infoFile(window.catalog().qualified("htop", Place::Computer));
     expect(QStringLiteral("it names the file `recipe info` names (%1)").arg(viewer->pathWords()),
            !real.isEmpty() && viewer->pathWords() == real && viewer->pathWords().endsWith("/htop.rhai"));
     QFile file(real);
@@ -2266,7 +2266,7 @@ void sourceShots(Window &window, const Save &save, const Expect &expect)
     {
         Environment env;
         env.set("RECIPE_STANDIN_INFO", "nofile");
-        window.viewSource("htop");
+        window.viewSource("htop", Place::Computer);
         waitFor([&] { return window.sourceViewer() && window.sourceViewer()->isVisible(); }, 15);
         expect(QStringLiteral("no file named: the viewer says so, and guesses nothing (%1)").arg(window.sourceViewer() ? window.sourceViewer()->problemWords() : QString()),
                window.sourceViewer() && window.sourceViewer()->problemWords().contains("did not say which file it is")
@@ -2311,7 +2311,7 @@ void ownRecipesShots(Window &window, const QString &folder, const Save &save, co
     expect(QStringLiteral("`recipe source add --path FOLDER` was asked"),
            timesAsked({"source", "add", "--path", mine}) == 1 && loggedCommands().size() > before);
     expect(QStringLiteral("the folder is a source now, and its recipes are offered"),
-           window.catalog().origin("my-recipes") && window.catalog().countFrom("my-recipes") == 2
+           window.catalog().origin("my-recipes") && window.catalog().countFrom(*window.catalog().origin("my-recipes")) == 2
                && window.catalog().recipe("zellij"));
     settle(150);
     expect(QStringLiteral("Sources shows it, and the window says it reads recipes from there (%1)").arg(window.frame()->statusText()),
@@ -2324,6 +2324,204 @@ void ownRecipesShots(Window &window, const QString &folder, const Save &save, co
     window.showBrowse();
 }
 
+// The person's list of sources and the computer's hold different recipes: a folder each, and two names in both
+// (htop: the person's folder has another version than the shipped source; tailscale: a folder of each). Browse, the
+// program's page, Installed and Sources say which place each is for. Pictures `w1`-`w9`.
+void twoListsShots(const QString &folder, const Save &save, const Expect &expect)
+{
+    const QString recipe = qEnvironmentVariable("RECIPE_GUI_RECIPE");
+    if (recipe.isEmpty())
+        return; // placesShots says so
+    const QString scratch = QDir(folder).filePath("two-lists");
+    QDir(scratch).removeRecursively();
+    QDir().mkpath(scratch + "/state");
+    auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) >= 0;
+    };
+    const QString mine = scratch + "/home-recipes", theirs = scratch + "/infra-local";
+    auto one = [](const char *name, const char *like, const char *version, const char *title) {
+        return QJsonObject{{"name", name}, {"like", like}, {"version", version}, {"title", title}};
+    };
+    auto remote = [](const char *name, const char *title) {
+        return QJsonObject{{"name", name}, {"title", title}, {"kind", "remote"}, {"branch", "main"}, {"commit", "4c1d9e07"},
+                           {"address", QStringLiteral("https://example.org/%1/recipes").arg(name)}, {"checked", 1700000000}};
+    };
+    auto local = [](const char *name, const QString &path, const QJsonArray &recipes) {
+        return QJsonObject{{"name", name}, {"kind", "folder"}, {"path", path}, {"recipes", recipes}};
+    };
+    QJsonObject team = remote("team", "Team recipes");
+    team["recipes"] = QJsonArray{one("team-notes", "htop", "1.0", "Team Notes")};
+    write(scratch + "/state/sources-me.json",
+          QJsonDocument(QJsonArray{local("home-recipes", mine, {one("htop", "htop", "3.6.0", "htop"), one("notes-desktop", "gimp", "2.1", "Notes Desktop"),
+                                                               one("tailscale", "htop", "1.90", "Tailscale")}),
+                                   remote("levitate", "LevitateOS recipes"), team}).toJson());
+    write(scratch + "/state/sources.json",
+          QJsonDocument(QJsonArray{local("infra-local", theirs, {one("outpost", "htop", "0.4", "Outpost"), one("tailscale", "htop", "1.88", "Tailscale")}),
+                                   remote("levitate", "LevitateOS recipes")}).toJson());
+    write(scratch + "/cmdline", "BOOT_IMAGE=/vmlinuz root=/dev/vda1 ro quiet\n");
+
+    Environment env;
+    env.unset("RECIPE_GUI_PACKAGE_ROOT");
+    env.unset("RECIPE_STANDIN_LOG");
+    env.set("RECIPE_GUI_CMDLINE", scratch + "/cmdline");
+    env.set("RECIPE_STANDIN_STATE", scratch + "/state");
+    env.set("RECIPE_STANDIN_AB", "0");
+    env.set("RECIPE_GUI_SYSTEM_ROOT", scratch + "/system");
+    env.set("RECIPE_GUI_ROOT_HELPER", QFileInfo(recipe).absolutePath() + "/helper-log");
+    env.set("HELPER_LOG", scratch + "/helper.log");
+    auto helped = [&] {
+        QFile file(scratch + "/helper.log");
+        return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+    };
+    // The source and refresh commands so far, each with the store it was about.
+    auto sourceCommands = [] {
+        QStringList found;
+        for (const Asked &each : loggedCommands())
+            if (!each.arguments.isEmpty() && (each.arguments.first() == "refresh" || each.arguments.first() == "source"))
+                found << each.route + ' ' + QStringList(each.arguments.mid(0, 3)).join(' ').section(QStringLiteral(" --"), 0, 0);
+        return found;
+    };
+    auto panel = [](Window &window, const QString &title) { // the words of one source's panel, by its name
+        for (const QLabel *label : window.findChildren<QLabel *>())
+            if (label->isVisible() && label->text().endsWith(QStringLiteral("(%1)").arg(title)))
+                for (QWidget *up = label->parentWidget(); up; up = up->parentWidget())
+                    if (!up->findChildren<QPushButton *>().isEmpty())
+                        return wordsOn(*up);
+        return QString();
+    };
+
+    Window window;
+    window.resize(1100, 700);
+    window.show();
+    waitUntilIdle(window, 30);
+    const Catalog &catalog = window.catalog();
+    const QList<Place> onlyMe{Place::Me}, onlyComputer{Place::Computer};
+    expect(QStringLiteral("each list is known: whose recipe a name has, and its version there"),
+           catalog.twoPlaces && catalog.recipe("htop", Place::Me)->version == "3.6.0" && catalog.recipe("htop", Place::Computer)->version == "3.5.3"
+               && catalog.recipe("notes-desktop", Place::Me) && !catalog.recipe("notes-desktop", Place::Computer)
+               && catalog.recipe("outpost", Place::Computer) && !catalog.recipe("outpost", Place::Me) && catalog.sameRecipe("krita")
+               && !catalog.sameRecipe("htop") && !catalog.sameRecipe("tailscale"));
+    expect(QStringLiteral("a program is offered only for the places whose list has it"),
+           catalog.installPlaces("notes-desktop") == onlyMe && catalog.installPlaces("outpost") == onlyComputer
+               && catalog.installPlaces("htop").size() == 2 && catalog.installPlaces("krita").size() == 2);
+    QStringList names;
+    for (const Recipe &each : catalog.recipes)
+        names << each.name;
+    expect(QStringLiteral("one row for each name"), QSet<QString>(names.cbegin(), names.cend()).size() == names.size()
+                                                       && names.contains("notes-desktop") && names.contains("outpost"));
+    expect(QStringLiteral("the shipped source is in both lists and is one source; the folders are one place's"),
+           catalog.origins.size() == 5 && catalog.origin("levitate")->forMe && catalog.origin("levitate")->forEveryone
+               && !catalog.origin("home-recipes")->forEveryone && !catalog.origin("infra-local")->forMe);
+    expect(QStringLiteral("a file neither list can read is counted once"), catalog.unreadable == 1 && catalog.unreadableRecipes.size() == 1);
+
+    window.showBrowse();
+    searchFor(window, "desktop");
+    settle(150);
+    expect(QStringLiteral("Browse finds a recipe only the person's list has"), wordsOn(window).contains("Notes Desktop"));
+    save(window, "w1-browse-own-recipe");
+    searchFor(window, "nothing-has-this-name");
+    settle(150);
+    expect(QStringLiteral("the empty search names the person's own folder, never the computer's"),
+           wordsOn(window).contains("Your own recipes are in ") && wordsOn(window).contains(mine) && !wordsOn(window).contains(theirs));
+    save(window, "w2-empty-search");
+    searchFor(window, "");
+
+    // A source's filter shows its recipe of a name, also when the row without it is about the other place.
+    window.chooseSource("infra-local");
+    settle(150);
+    expect(QStringLiteral("only the computer's folder: its two recipes, in its versions (%1)").arg(window.browsePage()->listed().join(",")),
+           window.browsePage()->listed().size() == 2 && wordsOn(window).contains("1.88") && !wordsOn(window).contains("1.90"));
+    save(window, "w3-browse-one-source");
+    window.chooseSource(QString());
+
+    window.showRecipe("notes-desktop");
+    settle(150);
+    expect(QStringLiteral("the page of a recipe only the person has offers only For me"),
+           !scopeBox(window) && buttonTexts(window).contains("Install") && wordsOn(window).contains("For me: into your own folder.")
+               && !wordsOn(window).contains("For everyone:"));
+    save(window, "w4-only-for-me");
+    window.showRecipe("outpost");
+    settle(150);
+    expect(QStringLiteral("the page of a recipe only the computer has does not offer For me"),
+           !scopeBox(window) && buttonTexts(window).contains("Install") && wordsOn(window).contains("For everyone:")
+               && !wordsOn(window).contains("For me:"));
+    save(window, "w5-only-for-everyone");
+
+    // One name in both: the page is about the place picked beside Install.
+    window.showRecipe("htop");
+    settle(150);
+    expect(QStringLiteral("htop for me is the folder's 3.6.0"), scopeBox(window) && wordsOn(window).contains("3.6.0")
+                                                                  && wordsOn(window).contains("home-recipes") && !wordsOn(window).contains("3.5.3"));
+    clickButton(window.recipePage(), "Read it");
+    waitFor([&] { return window.sourceViewer() && window.sourceViewer()->isVisible(); }, 15);
+    expect(QStringLiteral("\"Read it\" opens that folder's file"),
+           window.sourceViewer() && window.sourceViewer()->pathWords().contains("/home-recipes/htop.rhai"));
+    if (window.sourceViewer())
+        window.sourceViewer()->close();
+    chooseScope(window, Place::Computer);
+    settle(300);
+    expect(QStringLiteral("htop for everyone is the shipped source's 3.5.3, and the choice stays"),
+           scopeBox(window) && scopeBox(window)->currentData().toInt() == int(Place::Computer) && wordsOn(window).contains("3.5.3")
+               && !wordsOn(window).contains("3.6.0") && wordsOn(window).contains("LevitateOS recipes"));
+    save(window, "w6-both-for-everyone");
+    clickInstall(window);
+    waitUntilIdle(window, 30);
+    expect(QStringLiteral("installed for everyone from the shipped source"),
+           changesAsked().size() == 1 && changesAsked().first().arguments.contains("levitate:htop")
+               && catalog.installedItem("htop", Place::Computer) && catalog.installedItem("htop", Place::Computer)->version == "3.5.3"
+               && !catalog.update("htop"));
+    window.showRecipe("htop");
+    settle(150);
+    expect(QStringLiteral("its page is about the installed one, and says the one for me is another version"),
+           wordsOn(window).contains("3.5.3") && wordsOn(window).contains("It installs version 3.6.0, from home-recipes."));
+    pressInstall(window, "notes-desktop");
+    waitUntilIdle(window, 30);
+    pressInstall(window, "tailscale", Place::Me);
+    waitUntilIdle(window, 30);
+    expect(QStringLiteral("for me: from the person's folder, without the computer's store"),
+           changesAsked().size() == 3 && changesAsked()[1].route == "me" && changesAsked()[1].arguments.contains("home-recipes:notes-desktop")
+               && changesAsked()[2].arguments.contains("home-recipes:tailscale"));
+    window.showInstalled("notes-desktop", int(Place::Me));
+    settle(200);
+    expect(QStringLiteral("Installed: its title, Open, and its recipe is not gone"),
+           wordsOn(window).contains("Notes Desktop") && buttonTexts(window).contains("Open") && !wordsOn(window).contains("Its recipe is gone"));
+    save(window, "w7-installed-own-recipe");
+
+    window.showSources();
+    settle(150);
+    const QString words = wordsOn(window).remove(QChar(0x200b));
+    expect(QStringLiteral("Sources: every source once, and whose it is only when the lists differ"),
+           words.count("https://example.org/levitate/recipes") == 1 && words.contains(mine) && words.contains(theirs)
+               && words.count("Only for software for everyone.") == 1 && panel(window, "infra-local").contains("Only for software for everyone.")
+               && panel(window, "home-recipes").contains("Only for software \u201cFor me\u201d.")
+               && !panel(window, "levitate").contains("Only for") && !panel(window, "levitate").isEmpty());
+    save(window, "w8-sources");
+
+    int helpedBefore = int(helped());
+    window.fetchSources("team");
+    waitUntilIdle(window, 30);
+    window.fetchSources();
+    waitUntilIdle(window, 30);
+    expect(QStringLiteral("Refresh asks the person's list, which holds every remote source here (%1)").arg(sourceCommands().join(" | ")),
+           sourceCommands() == QStringList({"me refresh team", "me refresh"}) && helped() == helpedBefore
+               && catalog.origin("team")->checked > 1700000000 && catalog.origin("levitate")->checked > 1700000000);
+    window.removeSource("home-recipes", false);
+    waitUntilIdle(window, 30);
+    expect(QStringLiteral("the person's own source is removed from their list, without a password"),
+           sourceCommands().last() == "me source remove home-recipes" && helped() == helpedBefore && !catalog.origin("home-recipes"));
+    window.showInstalled("tailscale", int(Place::Me));
+    settle(200);
+    expect(QStringLiteral("software whose place lost its recipe says so, though the other list has one"),
+           wordsOn(window).contains("Its recipe is gone from the sources of software \u201cFor me\u201d."));
+    save(window, "w9-gone-for-me");
+    window.removeSource("levitate", false);
+    waitUntilIdle(window, 30);
+    expect(QStringLiteral("a source both lists hold leaves both, the computer's through the helper (%1)").arg(sourceCommands().mid(3).join(" | ")),
+           sourceCommands().mid(3) == QStringList({"store source remove levitate", "me source remove levitate"})
+               && helped() == helpedBefore + 1 && !catalog.origin("levitate"));
+}
+
 // Per-OS availability and the proprietary flag. A recipe whose `ABOUT.libc` this system's C library cannot
 // run is not offered, with the reason in one line; a recipe whose licence is `proprietary …` shows that flag
 // before the install. Pictures `a1`-`a4`.
@@ -2331,7 +2529,7 @@ void availabilityShots(Window &window, const Save &save, const Expect &expect)
 {
     // The flag, before anything is installed (a glibc system).
     expect(QStringLiteral("this system says glibc, and steam is installable"),
-           window.catalog().hostLibc == "glibc" && window.catalog().unavailable("steam").isEmpty());
+           window.catalog().hostLibc == "glibc" && window.catalog().unavailable("steam", Place::Computer).isEmpty());
     window.showBrowse();
     searchFor(window, "steam");
     expect(QStringLiteral("Browse flags steam as proprietary, with Install (%1)").arg(buttonTexts(window).join("|")),
@@ -2361,19 +2559,19 @@ void availabilityShots(Window &window, const Save &save, const Expect &expect)
         other.show();
         waitUntilIdle(other, 30);
         const Catalog &catalog = other.catalog();
-        const QString why = catalog.unavailable("steam");
+        const QString why = catalog.unavailable("steam", Place::Computer);
         expect(QStringLiteral("on musl: steam is not available, and one line says why (%1)").arg(why),
                catalog.hostLibc == "musl"
                    && why == "steam: its build is linked against glibc; this system's C library is musl, so as packaged its "
                              "program would find no loader. To install it anyway: recipe install --any-libc steam");
         expect(QStringLiteral("claude-code too; htop, which declares glibc or musl, and recipes that declare nothing, are"),
-               !catalog.unavailable("claude-code").isEmpty() && catalog.unavailable("htop").isEmpty()
-                   && catalog.unavailable("krita").isEmpty());
+               !catalog.unavailable("claude-code", Place::Computer).isEmpty() && catalog.unavailable("htop", Place::Computer).isEmpty()
+                   && catalog.unavailable("krita", Place::Computer).isEmpty());
         other.showBrowse();
         searchFor(other, "steam");
         QString words = wordsOn(other);
         // Browse and the page say the reason as one line: without the command that installs it anyway.
-        const QString line = catalog.unavailableLine("steam");
+        const QString line = catalog.unavailableLine("steam", Place::Computer);
         expect(QStringLiteral("Browse says why in a line and offers no Install for it (%1)").arg(buttonTexts(other).join("|")),
                line == "steam: its build is linked against glibc; this system's C library is musl, so as packaged its program would find no loader."
                    && words.contains(line) && !words.contains("To install it anyway") && words.contains("Not available")
@@ -2732,6 +2930,7 @@ int takeShots(Window &window, const QString &folder)
     availabilityShots(window, saved, held);
     stepShots(folder, saved, held);
     placesShots(folder, saved, held);
+    twoListsShots(folder, saved, held);
     out << (ok ? "all flows ended where they should\n" : "some flows did not end where they should\n");
     return ok ? 0 : 1;
 }

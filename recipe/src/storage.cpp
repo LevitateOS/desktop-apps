@@ -16,12 +16,6 @@
 
 namespace {
 
-QString shownName(const Catalog &catalog, const QString &name)
-{
-    const Recipe *recipe = catalog.recipe(name);
-    return recipe ? recipe->shown() : name;
-}
-
 QString whenWords(qint64 seconds)
 {
     const QDateTime when = QDateTime::fromSecsSinceEpoch(seconds);
@@ -47,10 +41,10 @@ QString placeWords(Place place)
 
 } // namespace
 
-QString historySentence(const Catalog &catalog, const HistoryEntry &entry)
+QString historySentence(const Catalog &catalog, const HistoryEntry &entry, Place place)
 {
     const QString what = entry.what;
-    const QString name = shownName(catalog, entry.package);
+    const QString name = catalog.shownName(entry.package, place);
     if (what == QLatin1String("install")) {
         QString words = QObject::tr("Installed %1 %2").arg(name, entry.to);
         // `from` is set when it was installed over an installed version.
@@ -197,7 +191,7 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
                 const Cleanup what = *programs;
                 for (const auto &program : kind.programs) {
                     const QString programName = program.first;
-                    grid->addWidget(dim(text(tr("    %1").arg(shownName(catalog, programName)))), row, 0);
+                    grid->addWidget(dim(text(tr("    %1").arg(catalog.shownName(programName, place)))), row, 0);
                     grid->addWidget(dim(text(bytesText(program.second))), row, 1, Qt::AlignRight);
                     // Staging a crash left behind names no program; only `cleanup --build` without a name removes it.
                     const bool unnamed = programName.startsWith(QLatin1String(".pending-"));
@@ -265,7 +259,7 @@ void StoragePage::show(const Catalog &catalog, const Places &places)
         entries->setColumnStretch(0, 1);
         int at = 0;
         for (const Line &each : done) {
-            const QString sentence = historySentence(catalog, each.entry);
+            const QString sentence = historySentence(catalog, each.entry, each.place);
             lines_ << sentence;
             entries->addWidget(text(sentence, true), at, 0);
             QStringList where{whenWords(each.entry.at)};

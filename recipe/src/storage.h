@@ -27,4 +27,4 @@ private:
 };
 
 // One history entry as a plain sentence ("Updated Element from 1.12.3 to 1.12.4").
-QString historySentence(const Catalog &catalog, const HistoryEntry &entry);
+QString historySentence(const Catalog &catalog, const HistoryEntry &entry, Place place);

@@ -10,6 +10,8 @@
 #include <QPair>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 RecipeClient::RecipeClient(QObject *parent)
     : QObject(parent)
     , program_(toolPath("RECIPE_GUI_RECIPE", {"/usr/bin/recipe", "/usr/local/bin/recipe"}))
@@ -50,8 +52,7 @@ QStringList RecipeClient::collection() const
     return recipesPath_.isEmpty() ? QStringList() : QStringList{"--recipes-path", recipesPath_};
 }
 
-// The computer's store, whose sources are read and fetched; or the one the
-// window was told to use.
+// The computer's store, or the one the window was told to use.
 QStringList RecipeClient::store() const
 {
     const QString root = explicit_ ? packageRoot_ : systemRoot_;
@@ -66,6 +67,11 @@ QStringList RecipeClient::store() const
 QStringList RecipeClient::lead(Place place) const
 {
     return !explicit_ && place != Place::Me ? QStringList{"--system"} : QStringList();
+}
+
+QStringList RecipeClient::listOf(Place place) const
+{
+    return place == Place::Me && !explicit_ ? QStringList() : store();
 }
 
 QStringList RecipeClient::at(Place place) const
@@ -144,8 +150,14 @@ void RecipeClient::stopLoad()
     loadRuns_.clear();
 }
 
-static void readList(const QJsonObject &list, Catalog &fresh)
+void RecipeClient::readList(const QJsonObject &list, Catalog &fresh, Place place) const
 {
+    // Recipe answers for whoever asks, so the computer's list has this person's own folder in it (`local`). A
+    // change for everyone never looks there: it is the person's only. A collection the window was told to use
+    // is named with every command, so there `local` is everyone's.
+    const bool othersFolder = !explicit_ && place == Place::Computer && recipesPath_.isEmpty();
+    auto skipped = [othersFolder](const QString &source) { return othersFolder && source == QLatin1String("local"); };
+    QList<Origin> sources;
     fresh.hostLibc = list["host_libc"].toString();
     for (const QJsonValue &value : list["sources"].toArray()) {
         const QJsonObject o = value.toObject();
@@ -158,17 +170,26 @@ static void readList(const QJsonObject &list, Catalog &fresh)
         origin.commit = o["commit"].toString();
         origin.problem = o["problem"].toString();
         origin.checked = o["checked"].toInteger();
-        fresh.origins << origin;
+        origin.files = o["files"].toString();
+        if (!skipped(origin.name))
+            sources << origin;
     }
-    fresh.unreadable = list["problems"].toArray().size();
-    for (const QJsonValue &value : list["problems"].toArray())
-        fresh.unreadableRecipes << RecipeProblem{value.toObject()["path"].toString(), value.toObject()["problem"].toString()};
+    // Both lists read most of the same files: one that cannot be read is said once.
+    for (const QJsonValue &value : list["problems"].toArray()) {
+        const RecipeProblem problem{value.toObject()["path"].toString(), value.toObject()["problem"].toString()};
+        const bool said = std::any_of(fresh.unreadableRecipes.cbegin(), fresh.unreadableRecipes.cend(),
+                                      [&problem](const RecipeProblem &each) { return each.path == problem.path; });
+        if (!said)
+            fresh.unreadableRecipes << problem;
+    }
+    fresh.unreadable = int(fresh.unreadableRecipes.size());
+    QList<Recipe> recipes;
     for (const QJsonValue &value : list["recipes"].toArray()) {
         const Recipe recipe = Recipe::fromJson(value.toObject());
-        // Two sources can hold one name; the first is the one Recipe uses.
-        if (!fresh.recipe(recipe.name))
-            fresh.recipes << recipe;
+        if (!skipped(recipe.origin))
+            recipes << recipe;
     }
+    fresh.addList(sources, recipes, place);
 }
 
 // `recipe installed --json` (section 8.2). Its `update` is the "Update" mark: the recipe as last
@@ -400,9 +421,10 @@ void RecipeClient::load(Loaded done)
         --loading_;
         loadRuns_.clear();
         if (ok) {
-            // What an installed program adds is what its recipe says it adds (ABOUT.adds).
+            fresh->makeRows();
+            // What an installed program adds is what its place's recipe says it adds (ABOUT.adds).
             for (InstalledItem &item : fresh->installed) {
-                if (const Recipe *recipe = fresh->recipe(item.name)) {
+                if (const Recipe *recipe = fresh->recipe(item.name, item.place)) {
                     item.programs = recipe->programs;
                     item.menu = recipe->menu;
                 }
@@ -417,9 +439,9 @@ void RecipeClient::load(Loaded done)
     auto steps = std::make_shared<QList<Step>>();
     const bool one = explicit_;
     fresh->twoPlaces = !one;
-    auto readSnapshot = [fresh](const QJsonObject &snap, Place place, bool withList) {
-        if (withList && snap["list"].isObject())
-            readList(snap["list"].toObject(), *fresh);
+    auto readSnapshot = [this, fresh](const QJsonObject &snap, Place place) {
+        if (snap["list"].isObject())
+            readList(snap["list"].toObject(), *fresh, place);
         if (snap["installed"].isObject())
             readInstalled(snap["installed"].toObject(), *fresh, place);
         if (snap["updates"].isObject())
@@ -431,17 +453,15 @@ void RecipeClient::load(Loaded done)
     };
     if (one) {
         steps->append({QStringList{"snapshot", "--include-storage", "--json"} + collection() + store(),
-                       [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Computer, true); },
+                       [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Computer); },
                        nullptr});
     } else {
-        // Keep `list --json + collection() + store()` separate so system sources
-        // under `/var/lib/recipe` are always loaded regardless of custom roots,
-        // while collapsing the 4 user-store queries into one `snapshot` spawn.
-        steps->append({QStringList{"list", "--json"} + collection() + store(),
-                       [fresh](const QJsonObject &list) { readList(list, *fresh); }, nullptr});
+        // Each place has its own list of sources, and a run for it looks in no other: the person's comes with
+        // the `snapshot` of their store, the computer's is asked of `/var/lib/recipe`.
         steps->append({QStringList{"snapshot", "--include-storage", "--json"} + collection(),
-                       [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Me, false); },
-                       nullptr});
+                       [readSnapshot](const QJsonObject &snap) { readSnapshot(snap, Place::Me); }, nullptr});
+        steps->append({QStringList{"list", "--json"} + collection() + store(),
+                       [this, fresh](const QJsonObject &list) { readList(list, *fresh, Place::Computer); }, nullptr});
         steps->append({QStringList{"--system", "installed", "--json"}, [fresh](const QJsonObject &a) { readSystem(a, *fresh); },
                        [fresh](const QString &why) { fresh->computerProblem = why; }});
         // What can be updated and what was done for everyone. Recipe answers these from the root a
@@ -482,10 +502,10 @@ void RecipeClient::load(Loaded done)
     }
 }
 
-void RecipeClient::recipeFile(const QString &qualifiedName,
+void RecipeClient::recipeFile(const QString &qualifiedName, Place place,
                               std::function<void(const QString &path, const QString &problem)> then)
 {
-    auto *run = new Run(program_, QStringList{"info", qualifiedName, "--json"} + collection() + store(), this);
+    auto *run = new Run(program_, QStringList{"info", qualifiedName, "--json"} + collection() + listOf(place), this);
     run->setTimeLimit(qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS") > 0
                           ? qEnvironmentVariableIntValue("RECIPE_GUI_QUERY_SECONDS")
                           : 60,
@@ -598,26 +618,26 @@ Run *RecipeClient::removeBuildImage(Place place)
 // Asked only when the person asks: Recipe goes to each program's upstream.
 void RecipeClient::checkUpstream(const QStringList &names, Place place, UpstreamLoaded then)
 {
-    query(QStringList{"updates", "--upstream", "--json"} + names + collection() + (place == Place::Me ? at(place) : store()),
-          [then](const QJsonObject &answer, const QString &problem) {
+    query(QStringList{"updates", "--upstream", "--json"} + names + collection() + listOf(place),
+          [then, place](const QJsonObject &answer, const QString &problem) {
               QList<UpstreamItem> found;
               for (const QJsonValue &value : answer["upstream"].toArray()) {
                   const QJsonObject o = value.toObject();
                   // Recipe answers with the name as it was asked, `SOURCE:NAME`; the pages know `NAME`.
                   found << UpstreamItem{o["name"].toString().section(QLatin1Char(':'), -1), o["installed"].toString(), o["recipe_version"].toString(),
                                         o["latest"].toString(), o["how"].toString(),       o["error"].toString(),
-                                        o["newer"].toBool()};
+                                        o["newer"].toBool(), place};
               }
               then(problem.isEmpty(), found, problem);
           });
 }
 
-Run *RecipeClient::refresh(const QString &source)
+Run *RecipeClient::refresh(const QString &source, Place place)
 {
     QStringList arguments{"refresh"};
     if (!source.isEmpty())
         arguments << source;
-    Run *run = new Run(program_, arguments + store(), this);
+    Run *run = new Run(program_, arguments + listOf(place), this);
     run->setTimeLimit(300);
     return run;
 }
@@ -632,7 +652,7 @@ Run *RecipeClient::addSource(const QString &addressOrFolder)
                   Place::Computer);
 }
 
-Run *RecipeClient::removeSource(const QString &name)
+Run *RecipeClient::removeSource(const QString &name, Place place)
 {
-    return change(QStringList{"source", "remove", name} + store(), Place::Computer);
+    return change(QStringList{"source", "remove", name} + listOf(place), place);
 }

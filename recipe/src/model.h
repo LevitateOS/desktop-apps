@@ -12,6 +12,14 @@
 #include <QString>
 #include <QStringList>
 
+// Where software is. `Me` is the person's own store, in effect at once for
+// them only. `Computer` is the system's, for everyone: its store when the
+// system has one root, the booted root's software when it has two (A/B).
+// `Other` exists only on an A/B system: software written into the other root,
+// which becomes active when that root is booted. The one store a check names
+// (RECIPE_GUI_PACKAGE_ROOT) is `Computer`, the only place there is.
+enum class Place { Me = 0, Computer = 1, Other = 2 };
+
 struct Source {
     QString name, url, git, commit, sha256, checksumFrom;
     QString host() const;
@@ -29,6 +37,15 @@ struct Needs {
 struct Origin {
     QString name, title, kind, address, path, commit, problem;
     qint64 checked = 0; // when a remote source's index was last fetched, in seconds
+    // What a remote source's files are fetched from, when Recipe says it: it tells two sources of one name apart.
+    QString files;
+    // Whose list of sources holds it: the person's (software "For me"), the computer's (for everyone), or both.
+    bool forMe = false, forEveryone = false;
+    // Its name; another word only when the two lists hold different sources of one name.
+    QString key;
+    bool heldFor(Place place) const { return place == Place::Me ? forMe : forEveryone; }
+    // The same source: the same name, and the same address or folder.
+    bool same(const Origin &other) const;
     bool remote() const { return kind == QLatin1String("remote"); }
     // Its title; the two folders Recipe always reads have none and are named here.
     QString shown() const;
@@ -65,6 +82,7 @@ struct UpstreamDecl {
 
 struct Recipe {
     QString origin; // the name of the source it is from
+    Place place = Place::Computer; // whose list it is from: `Me` or `Computer`
     QString name, version, description;
     // From ABOUT: the author's words.
     QString kind, category, title, details, homepage, license, afterInstall;
@@ -90,6 +108,7 @@ struct Recipe {
     bool runsHere = true;
     QString notRunnableReason;
     QString path;
+    QString digest; // the recipe file's SHA-256, when Recipe says it
 
     QString shown() const { return title.isEmpty() ? name : title; }
     bool hasStep(const QString &step) const { return steps.contains(step); }
@@ -103,14 +122,6 @@ struct Recipe {
     bool proprietary() const { return license.trimmed().startsWith(QLatin1String("proprietary"), Qt::CaseInsensitive); }
     static Recipe fromJson(const QJsonObject &object);
 };
-
-// Where software is. `Me` is the person's own store, in effect at once for
-// them only. `Computer` is the system's, for everyone: its store when the
-// system has one root, the booted root's software when it has two (A/B).
-// `Other` exists only on an A/B system: software written into the other root,
-// which becomes active when that root is booted. The one store a check names
-// (RECIPE_GUI_PACKAGE_ROOT) is `Computer`, the only place there is.
-enum class Place { Me = 0, Computer = 1, Other = 2 };
 
 struct InstalledItem {
     QString name, version;
@@ -188,6 +199,7 @@ struct UpdateItem {
 struct UpstreamItem {
     QString name, installed, recipeVersion, latest, how, error;
     bool newer = false;
+    Place place = Place::Computer; // whose recipe was asked about
 };
 
 // What asking upstream found, in one or two sentences: how many programs were answered for, how many
@@ -267,9 +279,15 @@ struct RecipeProblem {
 };
 
 struct Catalog {
+    // The sources of both lists, each once.
     QList<Origin> origins;
     int unreadable = 0; // recipes in the collection that `recipe` could not read
     QList<RecipeProblem> unreadableRecipes;
+    // What Recipe finds for each place: the person's list ([0], software "For me") and the computer's ([1], for
+    // everyone). A run for one place looks only in its own list. Two sources can hold one name: the first is kept,
+    // the one Recipe uses. One explicit store has only [1].
+    QList<Recipe> lists[2];
+    // One row for each name in either list: the recipe of the place that row's button acts on (`makeRows`).
     QList<Recipe> recipes;
     QList<InstalledItem> installed;
     QList<UpdateItem> updates;
@@ -299,22 +317,40 @@ struct Catalog {
     // The system's name for its base row (os-release NAME); empty when it says none.
     QString systemName;
 
+    // Adds what one list holds (`place`: `Me` or `Computer`); a source both lists hold stays one.
+    void addList(QList<Origin> sources, const QList<Recipe> &found, Place place);
+    // Fills `recipes`, once both lists and what is installed are known.
+    void makeRows();
+    // The place a program's row in Browse acts on, else one whose list has its recipe.
+    Place rowPlace(const QString &name) const;
+    // The recipe of its row.
     const Recipe *recipe(const QString &name) const;
-    const Origin *origin(const QString &name) const;
+    // The recipe a run for this place uses; null when that place's list has none.
+    const Recipe *recipe(const QString &name, Place place) const;
+    // Both lists hold the same recipe of that name, so it does not matter which one is shown.
+    bool sameRecipe(const QString &name) const;
+    // Its title in the words of that place's recipe, else of any, else the name itself.
+    QString shownName(const QString &name, Place place) const;
+    // By its `key`.
+    const Origin *origin(const QString &key) const;
+    const Origin *origin(const QString &name, Place place) const;
+    const Origin *originOf(const Recipe &recipe) const { return origin(recipe.origin, recipe.place); }
     // The name `recipe` is given: SOURCE:NAME, so two sources with one name cannot be confused.
-    QString qualified(const QString &name) const;
+    QString qualified(const QString &name, Place place) const;
+    // Where an agent puts a new recipe for this person: the folders they added, else the one Recipe always reads.
+    QStringList ownFolders() const;
     // Where the recipes are from, in a few words.
     QString originsWords() const;
-    int countFrom(const QString &origin) const;
+    int countFrom(const Origin &origin) const;
     // The first place that holds it (Me before Computer before Other), or the given one.
     const InstalledItem *installedItem(const QString &name) const;
     const InstalledItem *installedItem(const QString &name, Place place) const;
     // Summed over the stores there are: what is installed.
     qint64 installedBytes() const;
-    // The upstream answer for one program, newer or not; null before it was asked.
-    const UpstreamItem *upstreamOf(const QString &name) const;
+    // The upstream answer for one place's recipe of a program, newer or not; null before it was asked.
+    const UpstreamItem *upstreamOf(const QString &name, Place place) const;
     // Only when upstream has a newer version than the recipe names.
-    const UpstreamItem *newerUpstream(const QString &name) const;
+    const UpstreamItem *newerUpstream(const QString &name, Place place) const;
     const UpdateItem *update(const QString &name) const;
     const UpdateItem *update(const QString &name, Place place) const;
     // The other root holds it (and the booted root does not hold that version).
@@ -327,14 +363,14 @@ struct Catalog {
     // system only the other root is changed; on one root the change is in effect at once.
     QString takenOutWords(const InstalledItem &item) const;
     // Why this system cannot run the recipe, in Recipe's words (`not_runnable_reason`); empty when it can.
-    QString unavailable(const QString &name) const;
+    QString unavailable(const QString &name, Place place) const;
     // Why this window cannot open software the system route lists (it says names and versions, not programs).
     QString cannotOpenWords() const;
     // The same as one line for a list or a page: without the command that installs it anyway.
-    QString unavailableLine(const QString &name) const;
+    QString unavailableLine(const QString &name, Place place) const;
     // A recipe that is installed only into the system: ABOUT.kind "system", or a library that a
     // system group needs (directly or through other libraries). No choice of place is offered for it.
-    bool intoSystemOnly(const QString &name) const;
+    bool intoSystemOnly(const QString &name, Place place) const;
     // What a root holds, as rows: the running root's (`Place::Computer`) or the other root's
     // (`Place::Other`, A/B only: what only it holds, and what both hold).
     QList<const InstalledItem *> rootItems(Place root) const;
@@ -350,7 +386,7 @@ struct Catalog {
     QString baseWords(const InstalledItem &item) const;
     // Rows that are not software of their own: the base, and shared parts of the system.
     int softwareCount() const;
-    // The places it could still be installed in, the computer's first.
+    // The places it could still be installed in, "for me" first: only those whose list has its recipe.
     QList<Place> installPlaces(const QString &name) const;
     // Every place that holds it.
     QList<const InstalledItem *> installedEverywhere(const QString &name) const;
