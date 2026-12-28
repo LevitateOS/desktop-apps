@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QHash>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -15,6 +16,8 @@
 #include <QTextDocument>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#include <tuple>
 
 namespace {
 // Words from recipes and commands are shown as they are, never read as markup.
@@ -36,9 +39,34 @@ bool safeLink(const QString &url)
     return parsed.isValid() && (parsed.scheme() == QLatin1String("https") || parsed.scheme() == QLatin1String("http"));
 }
 
+namespace {
+
+// Words that wrap have a height for each width. QLabel lays them out anew each time it is asked, and layouts
+// inside layouts ask many times over for the same few widths, so the answers are kept while they are true.
+class Words : public QLabel {
+public:
+    using QLabel::QLabel;
+    int heightForWidth(int width) const override
+    {
+        const auto now = std::make_tuple(text(), font(), textFormat(), textInteractionFlags(), wordWrap(), margin(), indent(),
+                                         alignment(), contentsMargins(), frameWidth(), logicalDpiY(), devicePixelRatio());
+        if (now != of_) {
+            of_ = now;
+            heights_.clear();
+        }
+        const auto known = heights_.constFind(width);
+        return known != heights_.cend() ? *known : *heights_.insert(width, QLabel::heightForWidth(width));
+    }
+private:
+    mutable std::tuple<QString, QFont, Qt::TextFormat, Qt::TextInteractionFlags, bool, int, int, Qt::Alignment, QMargins, int, int, qreal> of_;
+    mutable QHash<int, int> heights_;
+};
+
+} // namespace
+
 QLabel *text(const QString &words, bool wrap)
 {
-    auto *label = plain(new QLabel(words));
+    auto *label = plain(new Words(words));
     label->setWordWrap(wrap);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
