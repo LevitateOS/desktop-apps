@@ -14,6 +14,8 @@
 #include <QList>
 #include <QString>
 
+class QVBoxLayout;
+
 // One block device below the disk, as lsblk names it.
 struct Partition {
     QString path, type, fstype, label, partlabel, parttype, mount;
@@ -81,6 +83,22 @@ struct DiskInfo {
 // hidden folders, known leftovers, other folders.
 QList<Slice> composition(Node *tree, const QList<Finding> &found, const QString &home);
 
+// How full a place has to be before the page says so: under a tenth free, or
+// under 5 GiB.
+bool nearlyFull(const Space &space);
+
+struct Described {
+    QString title, note, action; // action: "browse", "compare" or ""
+};
+// What a partition holds, in words.
+Described describePartition(const Partition &part, const DiskInfo &info);
+
+struct Leftovers {
+    qint64 bytes = 0, safe = 0;
+    QString kinds; // "caches, build leftovers and the trash"
+};
+Leftovers leftoversOf(const QList<Finding> &found);
+
 class DiskPage : public Page {
     Q_OBJECT
 public:
@@ -96,6 +114,8 @@ signals:
     void showBrowse();
     void showSystems();
 private:
+    // The BloodLoss look (blood/disk.cpp); `said` is the sentence under the heading.
+    void drawBlood(QVBoxLayout *column, const QString &said);
     QString heading_;
     DiskInfo shown_;
 };

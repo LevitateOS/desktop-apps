@@ -3,7 +3,11 @@
 #include "map.h"
 #include "parts.h"
 #include "scan.h"
+#include "sideframe.h"
 #include "words.h"
+
+#include "blood/blocks.h"
+#include "blood/pieces.h"
 
 #include <QFile>
 #include <QHash>
@@ -45,6 +49,13 @@ const QList<ChangeKind> &changeKinds()
          QObject::tr("same content, different settings"), QColor(0x9a, 0x8f, 0x86)},
     };
     return kinds;
+}
+
+// The fill that marks a kind of difference in the BloodLoss look, in the order of changeKinds().
+Texture textureOfChange(int kind)
+{
+    constexpr Texture textures[] = {Texture::Rows, Texture::Columns, Texture::Solid, Texture::Slash};
+    return textures[kind];
 }
 
 QIcon swatch(const QColor &colour)
@@ -260,6 +271,13 @@ protected:
         const int kind = shown(node);
         return kind >= 0 ? changeKinds().at(kind).colour : DiskMap::fillOf(node, depth);
     }
+    Texture textureOf(const Node *node) const override
+    {
+        const int kind = shown(node);
+        if (kind >= 0)
+            return textureOfChange(kind);
+        return missing(node) > 0 ? Texture::Missing : Texture::Few;
+    }
     qint64 sizeOf(const Node *node) const override
     {
         return running_ ? blocks_->info[node].running : blocks_->info[node].other;
@@ -274,6 +292,23 @@ protected:
     {
         const BlockInfo &about = blocks_->info[node];
         const int kind = shown(node);
+        if (bloodLook()) {
+            if (kind < 0 && missing(node) > 0) {
+                painter.setPen(QPen(blood::bone, 1, Qt::DashLine));
+                painter.drawRect(rect.toRect().adjusted(2, 2, -3, -3));
+            } else if (kind >= 0 && rect.width() >= 24 && rect.height() >= 18) {
+                const int mine = running_ ? Difference::OnlyRunning : Difference::OnlyOther;
+                const QString count = QString::number(about.counts[Difference::Content] + about.counts[mine]
+                                                      + about.counts[Difference::Metadata]);
+                painter.setFont(blood::mono(13, true));
+                QRect patch(0, 0, painter.fontMetrics().horizontalAdvance(count) + 8, 16);
+                patch.moveBottomRight(rect.toRect().adjusted(0, 0, -2, -2).bottomRight());
+                painter.fillRect(patch, blood::black);
+                painter.setPen(blood::bone);
+                painter.drawText(patch, Qt::AlignCenter, count);
+            }
+            return;
+        }
         if (kind < 0 && missing(node) > 0) {
             // Nothing differs that this side has, but the other has more here.
             const int theirs = running_ ? Difference::OnlyOther : Difference::OnlyRunning;
@@ -304,10 +339,16 @@ QLayout *sideTitle(const QString &title, const QString &what, const Side &side)
 {
     auto *column = new QVBoxLayout;
     column->setSpacing(0);
+    const QString said = QObject::tr("%1 %2 in %3, on %4")
+                             .arg(what, bytesText(side.bytes), counted(side.files, QObject::tr("%1 file"), QObject::tr("%1 files")),
+                                  side.device);
+    if (bloodLook()) {
+        column->addWidget(new blood::Name(title, 20));
+        column->addWidget(blood::note(said, 14));
+        return column;
+    }
     column->addWidget(strong(title));
-    column->addWidget(dim(text(QObject::tr("%1 %2 in %3, on %4")
-                                   .arg(what, bytesText(side.bytes),
-                                        counted(side.files, QObject::tr("%1 file"), QObject::tr("%1 files")), side.device))));
+    column->addWidget(dim(text(said)));
     return column;
 }
 
@@ -450,36 +491,6 @@ QString Comparison::copyText() const
 
 // ---------------------------------------------------------------- The page
 
-// One root as a frame that fills while it is read, or stands empty.
-class SideFrame : public QWidget {
-public:
-    SideFrame() { setMinimumSize(200, 150); }
-    void set(double done, const QString &words)
-    {
-        done_ = done;
-        words_ = words;
-        update();
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.fillRect(rect(), palette().color(QPalette::Base));
-        QColor ink = palette().color(QPalette::WindowText);
-        QColor fill = ink;
-        fill.setAlphaF(0.12f);
-        painter.fillRect(QRectF(0, 0, width() * qBound(0.0, done_, 1.0), height()), fill);
-        ink.setAlphaF(0.66f);
-        painter.setPen(ink);
-        painter.drawText(rect(), Qt::AlignCenter, words_);
-    }
-
-private:
-    double done_ = 0;
-    QString words_;
-};
-
 SystemsState SystemsState::fromJson(const QJsonObject &object)
 {
     SystemsState s;
@@ -515,6 +526,11 @@ void SystemsPage::forget()
     blocks_.reset();
 }
 
+static QLabel *title(const QString &words)
+{
+    return bloodLook() ? diskblood::headline(words) : heading(words);
+}
+
 // The two frames with their names over them, as on the compared page.
 static QLayout *twoFrames(const SystemsState &state, SideFrame *frames[2])
 {
@@ -545,10 +561,22 @@ static Verdict *failedCard(const QString &title, const QString &why)
     return verdict;
 }
 
+void SystemsPage::reading(const QString &title, const QString &words)
+{
+    if (bloodLook())
+        diskblood::reading(fresh(), title, words);
+    else
+        showLoading(title, words);
+}
+
 void SystemsPage::showState(const SystemsState &state, const QString &why)
 {
     QVBoxLayout *column = fresh();
     forget();
+    if (bloodLook() && (!state.known || !why.isEmpty())) {
+        drawBloodFailure(column, state, why);
+        return;
+    }
     if (!state.known) {
         column->addWidget(heading(tr("The two roots could not be read")));
         column->addWidget(text(state.problem, true));
@@ -563,7 +591,7 @@ void SystemsPage::showState(const SystemsState &state, const QString &why)
     auto *header = new QHBoxLayout;
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
-    top->addWidget(heading(tr("The two roots have not been compared")));
+    top->addWidget(title(tr("The two roots have not been compared")));
     top->addWidget(dim(text(tr("This computer has two roots, A and B. The booted root is locked; the other root is unlocked. "
                                "Comparing them shows whether they are the same, block by block."),
                             true)));
@@ -577,7 +605,7 @@ void SystemsPage::showState(const SystemsState &state, const QString &why)
     if (!why.isEmpty())
         column->addWidget(failedCard(tr("They could not be compared"), why));
     SideFrame *frames[2];
-    column->addLayout(twoFrames(state, frames), 1);
+    column->addLayout(bloodLook() ? bloodSides(state, frames) : twoFrames(state, frames), 1);
     frames[0]->set(0, tr("Not read yet"));
     frames[1]->set(0, tr("Not read yet"));
 
@@ -602,7 +630,7 @@ void SystemsPage::showComparing(const SystemsState &state)
     auto *header = new QHBoxLayout;
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
-    top->addWidget(heading(tr("Comparing the two roots")));
+    top->addWidget(title(tr("Comparing the two roots")));
     top->addWidget(dim(text(tr("Both are read. Nothing is changed on either."), true)));
     header->addLayout(top, 1);
     auto *halt = new QPushButton(tr("Stop"));
@@ -614,11 +642,13 @@ void SystemsPage::showComparing(const SystemsState &state)
     header->addWidget(halt, 0, Qt::AlignBottom);
     column->addLayout(header);
 
-    column->addLayout(twoFrames(state, reading_), 1);
+    column->addLayout(bloodLook() ? bloodSides(state, reading_) : twoFrames(state, reading_), 1);
     reading_[0]->set(0, passwordAsked_ ? tr("Waiting for the administrator's password") : tr("Waiting"));
     reading_[1]->set(0, tr("Waiting"));
     step_ = dim(text(tr("Starting"), true));
     column->addWidget(step_);
+    if (bloodLook())
+        halt->setMinimumWidth(110); // "stopping…" keeps the place
 }
 
 void SystemsPage::progress(const QJsonObject &event)
@@ -661,9 +691,18 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
     else {
         // Never "100%" when something differs.
         const double percent = std::min(99.9, std::floor(c.alike() * 1000) / 10);
-        title = tr("The two roots are %1% the same").arg(QLocale().toString(percent, 'f', 1));
+        title = bloodLook() ? tr("%1% the same").arg(QLocale().toString(percent, 'f', 1))
+                            : tr("The two roots are %1% the same").arg(QLocale().toString(percent, 'f', 1));
     }
-    top->addWidget(heading(title));
+    QHBoxLayout *beside = nullptr; // the BloodLoss look's buttons, on the headline's line
+    if (bloodLook()) {
+        beside = new QHBoxLayout;
+        beside->setSpacing(12);
+        beside->addWidget(::title(title), 1);
+        top->addLayout(beside);
+    } else {
+        top->addWidget(::title(title));
+    }
     QString under = c.rootsWords();
     if (c.identical() && c.notReadFiles == 0)
         under = tr("Every file is the same in both. %1").arg(under);
@@ -679,17 +718,18 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
                         : tr("Compared on %1 at %2.").arg(QLocale().toString(when.date(), QLocale::ShortFormat), time));
     }
     top->addWidget(dim(text(under, true)));
-    if (c.notReadFiles > 0)
+    if (c.notReadFiles > 0 && !bloodLook()) // that look says it under the maps
         top->addWidget(dim(text(c.notReadWords(), true)));
     header->addLayout(top, 1);
     auto *system = new QPushButton(tr("Open Recab…"));
     system->setToolTip(tr("Copying and starting the other root are done there"));
     connect(system, &QPushButton::clicked, this, &SystemsPage::openSystem);
-    header->addWidget(system, 0, Qt::AlignBottom);
+    QBoxLayout *actions = bloodLook() ? beside : header;
+    actions->addWidget(system, 0, Qt::AlignBottom);
     auto *again = new QPushButton(tr("Compare again"));
     again->setDefault(stale || !why.isEmpty());
     connect(again, &QPushButton::clicked, this, &SystemsPage::compare);
-    header->addWidget(again, 0, Qt::AlignBottom);
+    actions->addWidget(again, 0, Qt::AlignBottom);
     column->addLayout(header);
 
     // Only what is under the header scrolls: the maps and the list keep a size
@@ -709,7 +749,9 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
         body->addWidget(failedCard(tr("They could not be compared again"), why));
     if (stale) {
         auto *old = new Card(Card::Open);
-        old->column()->addWidget(strong(tr("A root was started or written to since this was compared")));
+        QLabel *changed = strong(tr("A root was started or written to since this was compared"));
+        changed->setWordWrap(bloodLook()); // it has the whole of a narrow window
+        old->column()->addWidget(changed);
         old->column()->addWidget(text(tr("What is shown is how they were then. Compare again to see how they are now."), true));
         body->addWidget(old);
     }
@@ -745,8 +787,19 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
     // the kinds together: the sentence over them, not beside them.
     auto *legend = new QHBoxLayout;
     legend->setSpacing(18);
-    auto *explain = dim(text(tr("A coloured block holds files that differ; its number says how many:"), true));
-    for (int kind = 0; kind < changeKinds().size(); ++kind) {
+    auto *explain = dim(text(bloodLook() ? tr("A filled block holds files that differ; its number says how many:")
+                                         : tr("A coloured block holds files that differ; its number says how many:"),
+                             true));
+    QList<diskblood::Key> keys;
+    if (bloodLook()) {
+        keys << diskblood::Key{Texture::Few, tr("the same")};
+        for (int kind = 0; kind < changeKinds().size(); ++kind)
+            if (files[kind])
+                keys << diskblood::Key{textureOfChange(kind), tr("%1 %2").arg(files[kind]).arg(changeKinds().at(kind).brief)};
+        if (files[Difference::OnlyRunning] || files[Difference::OnlyOther])
+            keys << diskblood::Key{Texture::Missing, tr("only on the other side")};
+    }
+    for (int kind = 0; !bloodLook() && kind < changeKinds().size(); ++kind) {
         if (!files[kind])
             continue;
         auto *entry = new QHBoxLayout;
@@ -761,10 +814,15 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
     if (!c.identical()) {
         body->addWidget(explain);
         body->addLayout(legend);
+        if (bloodLook())
+            body->addWidget(diskblood::legend(keys));
     } else {
         delete legend;
         delete explain;
     }
+
+    if (bloodLook() && c.notReadFiles > 0)
+        body->addWidget(blood::note(c.notReadWords(), 14));
 
     list_ = nullptr;
     if (!c.identical()) {
@@ -797,7 +855,8 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
                                                                          : difference->path.mid(group.key().size() + 1);
                 auto *line = new QTreeWidgetItem(head, {inside, changeKinds().at(difference->change).words,
                                                         sized(difference->runningBytes), sized(difference->otherBytes)});
-                line->setIcon(1, swatch(changeKinds().at(difference->change).colour));
+                line->setIcon(1, bloodLook() ? diskblood::swatchIcon(textureOfChange(difference->change))
+                                             : swatch(changeKinds().at(difference->change).colour));
                 line->setData(0, Qt::UserRole,
                               QVariant::fromValue(static_cast<void *>(blocks_->blockOf.value(difference->path))));
                 line->setToolTip(0, richPlain(difference->path
@@ -828,7 +887,10 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
     notes << tr("Nothing was changed.");
     foot->addWidget(dim(text(notes.join(QLatin1Char(' ')), true)), 1);
     if (!c.identical()) {
-        foot->addWidget(copyForAgentButton([c] { return c.copyText(); }));
+        auto *copy = copyForAgentButton([c] { return c.copyText(); });
+        if (bloodLook())
+            blood::setKind(copy, blood::Kind::Bone, 48);
+        foot->addWidget(copy);
     }
     body->addLayout(foot);
 }

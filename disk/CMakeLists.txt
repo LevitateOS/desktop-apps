@@ -52,7 +52,7 @@ target_link_libraries(disk-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
 # The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
 include(../kit/blood/blood.cmake)
-levitate_blood(disk-gui)
+levitate_blood(disk-gui src/blood/pieces.cpp src/blood/disk.cpp src/blood/map.cpp src/blood/systems.cpp)
 
 include(GNUInstallDirs)
 install(TARGETS disk-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

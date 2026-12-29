@@ -4,8 +4,10 @@
 #pragma once
 
 #include "scan.h"
+#include "textures.h"
 
 #include <QHash>
+#include <QPixmap>
 #include <QWidget>
 
 class QPainter;
@@ -38,6 +40,8 @@ protected:
     // The size written on a block; the block's area always follows node->bytes.
     virtual qint64 sizeOf(const Node *node) const;
     virtual QString tipOf(const Node *node) const;
+    // In the BloodLoss look, what a block is filled with.
+    virtual Texture textureOf(const Node *node) const;
     // Drawn over a block after its fill and name.
     virtual void decorate(QPainter &painter, const Node *node, const QRectF &rect) const;
 
@@ -52,6 +56,7 @@ private:
         Node *node;
         int depth;
     };
+    void paintBlood(); // blood/map.cpp
     void layOut();
     void lay(Node *node, QRectF rect, int depth);
     Node *at(const QPointF &point) const;
@@ -60,6 +65,7 @@ private:
     std::vector<Tile> tiles_;  // what is drawn as one rectangle
     std::vector<Tile> titles_; // the name strips of the biggest folders
     QHash<Node *, QRectF> where_;
+    QPixmap cache_; // the BloodLoss look's drawing of the blocks
     Node *selected_ = nullptr;
     Node *top_ = nullptr; // the folder drawn, when not the whole tree
 };

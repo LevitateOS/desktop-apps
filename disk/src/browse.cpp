@@ -4,6 +4,9 @@
 #include "parts.h"
 #include "words.h"
 
+#include "blood/blocks.h"
+#include "blood/pieces.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QHBoxLayout>
@@ -55,8 +58,12 @@ public:
     }
 };
 
-QIcon swatch(const QColor &colour)
+// The mark of a kind: its colour, or in the BloodLoss look its texture.
+QIcon swatch(int kind)
 {
+    if (bloodLook())
+        return diskblood::swatchIcon(textureOfKind(kind));
+    const QColor colour = messKinds().at(kind).colour;
     QPixmap square(12, 12);
     square.fill(colour);
     return QIcon(square);
@@ -74,6 +81,41 @@ void collectFiles(Node *node, QList<Node *> &into)
 
 } // namespace
 
+void BrowsePage::reading(const QString &title, const QString &words)
+{
+    if (bloodLook()) {
+        rows_ = nullptr; // goes with the page; a resize must not reach for it
+        diskblood::reading(fresh(), title, words);
+    } else {
+        showLoading(title, words);
+    }
+}
+
+void BrowsePage::resizeEvent(QResizeEvent *event)
+{
+    Page::resizeEvent(event);
+    fitList();
+}
+
+void BrowsePage::fitList()
+{
+    // The files' names are paths and need more of it than folders' names.
+    if (!bloodLook() || !rows_)
+        return;
+    const bool narrow = width() < 700;
+    narrowed_->setContentsMargins(narrow ? 16 : 32, 12, narrow ? 12 : 32, 10);
+    searchBox_->setFixedWidth(narrow ? 180 : 240);
+    // In a narrow window a folder's share is left to the map beside it.
+    rows_->setColumnHidden(2, narrow && view_ == View::Folders);
+    // Files are named by their paths: in a narrow window their list has the whole line, and the map is the folders'.
+    const bool alone = narrow && view_ != View::Folders;
+    map_->setVisible(!alone);
+    rows_->setSizePolicy(QSizePolicy::Fixed, alone ? QSizePolicy::Expanding : QSizePolicy::Ignored);
+    rows_->setFixedWidth(alone               ? width() - 40
+                         : view_ == View::Folders ? qBound(230, width() * 44 / 100, 440)
+                                                  : qBound(300, width() * 56 / 100, 540));
+}
+
 void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, const QString &home, qint64 now)
 {
     // Where the person was is kept across a second look.
@@ -88,6 +130,12 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     QVBoxLayout *column = fresh();
     column->setSpacing(10);
     column->setContentsMargins(28, 16, 28, 10);
+    if (bloodLook()) {
+        // Everything fits the window; only the list scrolls.
+        column->setContentsMargins(32, 12, 32, 10);
+        narrowed_ = column;
+        column = diskblood::still(column, 8);
+    }
 
     auto *bar = new QHBoxLayout;
     up_ = new QPushButton(tr("Up"));
@@ -111,6 +159,18 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     searchBox_->setText(search_);
     connect(searchBox_, &QLineEdit::textChanged, this, &BrowsePage::setSearch);
     bar->addWidget(searchBox_);
+    if (bloodLook()) {
+        // The path, the search, then the way up.
+        bar->removeWidget(up_);
+        bar->addWidget(up_);
+        bar->setSpacing(12);
+        path_->setFont(blood::mono(17));
+        QPalette palette = path_->palette();
+        palette.setColor(QPalette::Link, blood::grey);
+        path_->setPalette(palette);
+        searchBox_->setFixedWidth(240);
+        searchBox_->addAction(blood::lineIcon(QStringLiteral("search")), QLineEdit::LeadingPosition);
+    }
     column->addLayout(bar);
 
     auto *views = new QHBoxLayout;
@@ -134,6 +194,20 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     legend_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     views->addWidget(legend_, 1);
     column->addLayout(views);
+    keys_ = nullptr;
+    if (bloodLook()) {
+        legend_->hide();
+        // The tabs have their own width, at the left of the line.
+        views_->ensurePolished();
+        views_->setMaximumWidth(views_->sizeHint().width());
+        views->setStretch(0, 1);
+        views->addStretch();
+        // Under the tabs, filled by drawLegend().
+        keys_ = new QWidget;
+        auto *holder = new QVBoxLayout(keys_);
+        holder->setContentsMargins(0, 0, 0, 0);
+        column->addWidget(keys_);
+    }
 
     auto *body = new QHBoxLayout;
     body->setSpacing(12);
@@ -142,7 +216,12 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     rows_->setUniformRowHeights(true);
     rows_->setTextElideMode(Qt::ElideMiddle);
     rows_->setFixedWidth(340);
-    rows_->setItemDelegateForColumn(2, new ShareDelegate(rows_));
+    if (bloodLook()) {
+        rows_->setItemDelegate(diskblood::shareDelegate(rows_));
+        rows_->setFrameShape(QFrame::NoFrame);
+    } else {
+        rows_->setItemDelegateForColumn(2, new ShareDelegate(rows_));
+    }
     rows_->header()->setStretchLastSection(false);
     rows_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     rows_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
@@ -164,17 +243,39 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     auto *right = new QVBoxLayout;
     right->setSpacing(8);
     map_ = new DiskMap;
+    if (bloodLook())
+        map_->setMinimumSize(150, 90);
+    if (bloodLook()) {
+        // The list and the map take what the page leaves them.
+        rows_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
+        rows_->setMinimumHeight(90);
+        map_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    }
     map_->setTree(tree_);
     connect(map_, &DiskMap::picked, this, &BrowsePage::pick);
     right->addWidget(map_, 1);
 
-    auto *panel = new Panel;
-    auto *inside = panel->column();
+    QWidget *panel = nullptr;
+    QVBoxLayout *inside = nullptr;
+    if (bloodLook()) {
+        auto *box = new blood::Box(true);
+        box->column()->setContentsMargins(18, 12, 18, 12);
+        panel = box;
+        inside = box->column();
+    } else {
+        auto *box = new Panel;
+        panel = box;
+        inside = box->column();
+    }
     inside->setSpacing(6);
     what_ = text(QString(), true);
     what_->setTextFormat(Qt::RichText);
     inside->addWidget(what_);
     note_ = text(QString(), true);
+    if (bloodLook()) {
+        what_->setFont(blood::mono(18));
+        note_->setFont(blood::read(15));
+    }
     inside->addWidget(note_);
     // Two rows, so the panel fits the room beside the list.
     auto *actions = new QHBoxLayout;
@@ -218,9 +319,27 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     listActions->addWidget(never_);
     listActions->addWidget(takeOff_);
     inside->addLayout(listActions);
-    right->addWidget(panel);
+    if (bloodLook()) {
+        // One run of buttons that goes on to a second line when the window is narrow.
+        auto *all = diskblood::flow();
+        for (QPushButton *one : {goIn_, open_, copy_, add_, takeOff_, never_}) {
+            actions->removeWidget(one);
+            listActions->removeWidget(one);
+            all->addWidget(one);
+        }
+        inside->addLayout(all);
+    }
+    if (!bloodLook())
+        right->addWidget(panel);
     body->addLayout(right, 1);
     column->addLayout(body, 1);
+    if (bloodLook())
+        column->addWidget(panel); // under both, over the whole width
+
+    if (bloodLook()) {
+        blood::setKind(goIn_, blood::Kind::Bone);
+        blood::setKind(never_, blood::Kind::Quiet);
+    }
 
     auto *strip = new QHBoxLayout;
     stripText_ = text(QString(), true);
@@ -239,6 +358,7 @@ void BrowsePage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, c
     folder_ = start ? start : tree_.get();
     drawLegend();
     fill();
+    fitList();
     if (Node *node = resolve(at))
         pick(node);
     else
@@ -368,13 +488,20 @@ void BrowsePage::fill()
     auto decorateRow = [&](QTreeWidgetItem *item, Node *node) {
         item->setData(0, nodeRole, QVariant::fromValue(static_cast<void *>(node)));
         if (node->kind >= 0) {
-            item->setIcon(0, swatch(messKinds().at(node->kind).colour));
+            item->setIcon(0, swatch(node->kind));
             item->setToolTip(0, kindOf(node));
         }
     };
 
     if (view_ == View::Folders) {
         rows_->setHeaderLabels({tr("Folder"), tr("Size"), QString()});
+        if (bloodLook()) {
+            rows_->setHeaderHidden(true);
+            rows_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+            rows_->setColumnWidth(2, 90);
+            if (rows_->header()->visualIndex(2) != 1)
+                rows_->header()->moveSection(rows_->header()->visualIndex(2), 1);
+        }
         qint64 filesHere = 0, bytesHere = 0, shown = 0, total = 0;
         for (const auto &child : folder_->children) {
             if (!child->dir) {
@@ -407,6 +534,12 @@ void BrowsePage::fill()
         }
     } else {
         rows_->setHeaderLabels({tr("File"), tr("Size"), tr("Last used")});
+        if (bloodLook()) {
+            rows_->setHeaderHidden(false);
+            rows_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+            if (rows_->header()->visualIndex(2) != 2)
+                rows_->header()->moveSection(rows_->header()->visualIndex(2), 2);
+        }
         QList<Node *> files;
         collectFiles(folder_, files);
         if (view_ == View::Unused)
@@ -437,6 +570,11 @@ void BrowsePage::fill()
             item->setForeground(0, palette().color(QPalette::PlaceholderText));
         }
     }
+    // A sentence in the list has the whole line.
+    for (int row = 0; bloodLook() && row < rows_->topLevelItemCount(); ++row)
+        if (QTreeWidgetItem *item = rows_->topLevelItem(row); !item->data(0, nodeRole).isValid() && item->text(1).isEmpty())
+            item->setFirstColumnSpanned(true);
+    fitList();
     filling_ = false;
 }
 
@@ -450,7 +588,10 @@ void BrowsePage::drawPath()
         name = name.toHtmlEscaped();
         parts.prepend(steps ? QStringLiteral("<a href=\"%1\">%2</a>").arg(steps).arg(name) : QStringLiteral("<b>%1</b>").arg(name));
     }
-    path_->setText(parts.join(QStringLiteral(" / ")) + QStringLiteral(" &nbsp; <small>%1</small>").arg(bytesText(folder_->bytes)));
+    QString size = bytesText(folder_->bytes);
+    if (bloodLook())
+        size.replace(QLatin1Char(' '), QChar::Nbsp); // a number stays with its unit
+    path_->setText(parts.join(QStringLiteral(" / ")) + QStringLiteral(" &nbsp; <small>%1</small>").arg(size));
 }
 
 void BrowsePage::pick(Node *node)
@@ -531,6 +672,26 @@ void BrowsePage::drawStrip()
 // label that wraps, so a long list never widens the page.
 void BrowsePage::drawLegend()
 {
+    if (bloodLook()) {
+        if (!keys_)
+            return;
+        QList<diskblood::Key> keys;
+        QSet<int> kinds;
+        for (const Finding &finding : found_) {
+            if (kinds.contains(finding.kind))
+                continue;
+            kinds << finding.kind;
+            keys << diskblood::Key{textureOfKind(finding.kind), messKinds().at(finding.kind).title};
+        }
+        if (!keys.isEmpty())
+            keys << diskblood::Key{Texture::Few, tr("not on the list")};
+        while (QLayoutItem *item = keys_->layout()->takeAt(0)) {
+            delete item->widget();
+            delete item;
+        }
+        keys_->layout()->addWidget(diskblood::legend(keys));
+        return;
+    }
     QStringList entries;
     QSet<int> seen;
     for (const Finding &finding : found_) {

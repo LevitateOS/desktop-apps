@@ -4,6 +4,8 @@
 #include "parts.h"
 #include "words.h"
 
+#include "blood/blood.h"
+
 #include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -47,6 +49,11 @@ void DiskMap::relay()
     update();
 }
 
+Texture DiskMap::textureOf(const Node *node) const
+{
+    return textureOfKind(node->kind);
+}
+
 void DiskMap::resizeEvent(QResizeEvent *)
 {
     layOut();
@@ -57,6 +64,7 @@ void DiskMap::layOut()
     tiles_.clear();
     titles_.clear();
     where_.clear();
+    cache_ = QPixmap();
     Node *root = top_ ? top_ : tree_.get();
     if (root && root->bytes > 0)
         lay(root, QRectF(rect()), 0);
@@ -157,6 +165,10 @@ void DiskMap::decorate(QPainter &, const Node *, const QRectF &) const
 
 void DiskMap::paintEvent(QPaintEvent *)
 {
+    if (bloodLook()) {
+        paintBlood();
+        return;
+    }
     QPainter painter(this);
     const QColor ground = palette().color(QPalette::Base);
     painter.fillRect(rect(), ground);

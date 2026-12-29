@@ -10,6 +10,7 @@
 
 #include <memory>
 
+class QBoxLayout;
 class QLabel;
 class QPushButton;
 class QTreeWidget;
@@ -54,6 +55,9 @@ private:
     void updateFoot();
     void updatePanel();
     void updateTold();
+    void fitSquares(); // the BloodLoss look
+    void fitList();
+    void fitHeadline();
 
     std::shared_ptr<Node> tree_;
     QList<Finding> found_;
@@ -65,6 +69,10 @@ private:
     QLabel *progress_ = nullptr, *head_ = nullptr, *foot_ = nullptr, *what_ = nullptr, *why_ = nullptr;
     QPushButton *show_ = nullptr, *open_ = nullptr, *takeOff_ = nullptr, *never_button_ = nullptr, *copy_ = nullptr;
     QWidget *panel_ = nullptr;
+    QLabel *title_ = nullptr, *unit_ = nullptr; // the BloodLoss look
+    QBoxLayout *headline_ = nullptr; // its headline and buttons
+    QWidget *intro_ = nullptr;       // its sentences, above the list or scrolling with it
+    QVBoxLayout *still_ = nullptr, *middle_ = nullptr; // the page that stands, and its scrolled part
     QVBoxLayout *told_ = nullptr;
     QTreeWidget *list_ = nullptr;
 };

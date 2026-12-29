@@ -79,6 +79,8 @@ struct SystemsState {
 };
 
 class SideFrame;
+class QLayout;
+class QVBoxLayout;
 
 class SystemsPage : public Page {
     Q_OBJECT
@@ -90,6 +92,8 @@ public:
     // What is there, before anything was compared. `why` is why the last
     // comparison failed, if one did.
     void showState(const SystemsState &state, const QString &why = QString());
+    // recab is being asked what the two roots are.
+    void reading(const QString &title, const QString &words);
     // Both systems are being read: each side fills as it is read.
     void showComparing(const SystemsState &state);
     // An event of the running comparison (plan, step, progress).
@@ -110,6 +114,9 @@ private:
     void point(Node *node, bool inList = true);
 
     void forget();
+    // The BloodLoss look (blood/systems.cpp): the two sides as they are read, and a failure.
+    QLayout *bloodSides(const SystemsState &state, SideFrame *frames[2]);
+    void drawBloodFailure(QVBoxLayout *column, const SystemsState &state, const QString &why);
 
     std::shared_ptr<Blocks> blocks_;
     SideFrame *reading_[2] = {nullptr, nullptr};

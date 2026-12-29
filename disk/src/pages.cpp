@@ -3,7 +3,11 @@
 #include "parts.h"
 #include "words.h"
 
+#include "blood/blocks.h"
+#include "blood/pieces.h"
+
 #include <QAbstractButton>
+#include <QApplication>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -186,7 +190,11 @@ void MessPage::showScanning(const QStringList &roots)
     panel_ = nullptr;
     told_ = nullptr;
     picked_ = nullptr;
-    column->addWidget(heading(tr("Looking for mess")));
+    title_ = nullptr;
+    unit_ = nullptr;
+    headline_ = nullptr;
+    intro_ = nullptr;
+    column->addWidget(bloodLook() ? diskblood::headline(tr("Looking for mess")) : heading(tr("Looking for mess")));
     column->addWidget(dim(text(tr("Reading %1. Nothing is changed.").arg(roots.join(tr(", "))), true)));
     column->addWidget(progressBar(360));
     progress_ = text(tr("Starting"));
@@ -214,11 +222,22 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     now_ = now;
     space_ = space;
     picked_ = nullptr;
+    title_ = nullptr;
+    unit_ = nullptr;
+    headline_ = nullptr;
+    intro_ = nullptr;
+    list_ = nullptr;
+    if (bloodLook()) {
+        // The page stands still; only the list in its middle scrolls.
+        column->setContentsMargins(32, 12, 20, 12);
+        column = diskblood::still(column, 8);
+        title_ = diskblood::headline(QString());
+    }
 
     auto *header = new QHBoxLayout;
     auto *top = new QVBoxLayout;
     top->setSpacing(1);
-    head_ = heading(QString());
+    head_ = bloodLook() ? blood::sentence(QString(), 17) : heading(QString());
     top->addWidget(head_);
     QStringList shortRoots;
     for (const QString &root : roots)
@@ -232,16 +251,54 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     auto *again = new QPushButton(tr("Look again"));
     connect(again, &QPushButton::clicked, this, &MessPage::rescan);
     header->addWidget(again, 0, Qt::AlignBottom);
-    column->addLayout(header);
+    if (bloodLook()) {
+        // The headline and its buttons on one line, the sentences under them.
+        auto *line = new QHBoxLayout;
+        line->setSpacing(12);
+        line->addWidget(title_, 1);
+        header->removeWidget(again);
+        auto *both = new QHBoxLayout;
+        both->setSpacing(12);
+        line->addLayout(both);
+        both->addWidget(again, 0, Qt::AlignBottom);
+        auto *safe = blood::button(tr("Tick only what is safe to remove"));
+        connect(safe, &QPushButton::clicked, this, &MessPage::tickOnlySure);
+        both->addWidget(safe, 0, Qt::AlignBottom);
+        column->addLayout(line);
+        headline_ = line;
+        installEventFilter(this); // for the headline's line
+        fitHeadline();
+    }
+    QVBoxLayout *intro = column; // where the sentences go
+    if (bloodLook()) {
+        // In a widget of their own: a narrow window puts them into the scrolled part.
+        intro_ = new QWidget;
+        intro = new QVBoxLayout(intro_);
+        intro->setContentsMargins(0, 0, 0, 0);
+        intro->setSpacing(8);
+        column->addWidget(intro_);
+        still_ = column;
+    }
+    intro->addLayout(header);
 
     auto *hint = new QHBoxLayout;
-    hint->addWidget(strong(tr("Tick the places you want to copy")));
+    QLabel *how = strong(tr("Tick the places you want to copy"));
+    how->setWordWrap(bloodLook()); // it has two lines in a narrow window
+    hint->addWidget(how, bloodLook() ? 1 : 0);
     auto *sure = new ClickLabel(tr("Tick only what is safe to remove"));
     sure->setForegroundRole(QPalette::Link);
     connect(sure, &ClickLabel::clicked, this, &MessPage::tickOnlySure);
     hint->addStretch();
-    hint->addWidget(sure);
-    column->addLayout(hint);
+    if (bloodLook()) {
+        // The button is up beside the headline; here the measure of the squares.
+        delete sure;
+        unit_ = blood::note(QString(), 14);
+        unit_->setWordWrap(false);
+        hint->addWidget(unit_);
+    } else {
+        hint->addWidget(sure);
+    }
+    intro->addLayout(hint);
 
     list_ = new PlainTree;
     // The lines say what they are, so the names of the columns are not drawn.
@@ -257,16 +314,57 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     for (int c = Kind; c < Columns; ++c)
         list_->header()->setSectionResizeMode(c, c == Share ? QHeaderView::Fixed : QHeaderView::ResizeToContents);
     list_->viewport()->installEventFilter(this); // for the width of the bars
-    column->addWidget(list_, 1);
+    QVBoxLayout *middle = nullptr; // the BloodLoss look's one scrolled part
+    if (bloodLook()) {
+        middle = blood::scrolled(column, 8);
+        middle_ = middle;
+        middle->addWidget(list_);
+        middle->parentWidget()->parentWidget()->parentWidget()->setMinimumHeight(100);
+    } else {
+        column->addWidget(list_, 1);
+    }
+    if (bloodLook()) {
+        // Two lines to a place: what it is and why. The kind and the last use are in the second.
+        list_->setItemDelegate(diskblood::squaresDelegate(list_));
+        list_->setIndentation(0);
+        list_->setFrameShape(QFrame::NoFrame);
+        list_->setSelectionMode(QAbstractItemView::NoSelection);
+        list_->setColumnHidden(Kind, true);
+        list_->setColumnHidden(Used, true);
+        // As high as all of it: the part around it scrolls, never the list itself.
+        list_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        connect(list_, &QTreeWidget::itemExpanded, this, &MessPage::fitList);
+        connect(list_, &QTreeWidget::itemCollapsed, this, &MessPage::fitList);
+        connect(list_, &QTreeWidget::currentItemChanged, list_->viewport(), qOverload<>(&QWidget::update));
+        auto *area = static_cast<QScrollArea *>(middle->parentWidget()->parentWidget()->parentWidget());
+        connect(list_, &QTreeWidget::currentItemChanged, area, [area, list = list_](QTreeWidgetItem *item) {
+            if (!item)
+                return;
+            const QPoint at = list->mapTo(area->widget(), list->visualItemRect(item).center());
+            area->ensureVisible(0, at.y(), 0, 30);
+        });
+    }
 
-    panel_ = new Panel;
-    auto *inside = static_cast<Panel *>(panel_)->column();
+    QVBoxLayout *inside = nullptr;
+    if (bloodLook()) {
+        panel_ = new QWidget;
+        inside = new QVBoxLayout(panel_);
+        inside->setContentsMargins(0, 0, 0, 0);
+    } else {
+        auto *box = new Panel;
+        panel_ = box;
+        inside = box->column();
+    }
     inside->setSpacing(4);
     what_ = text(QString(), true);
     what_->setTextFormat(Qt::RichText);
     inside->addWidget(what_);
     why_ = text(QString(), true);
     inside->addWidget(why_);
+    if (bloodLook()) {
+        what_->setFont(blood::mono(16));
+        why_->setFont(blood::read(15));
+    }
     auto *actions = new QHBoxLayout;
     show_ = new QPushButton(tr("Show in Browse"));
     connect(show_, &QPushButton::clicked, this, [this] {
@@ -294,13 +392,31 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     actions->addWidget(never_button_);
     actions->addWidget(takeOff_);
     inside->addLayout(actions);
+    if (bloodLook()) {
+        blood::setKind(takeOff_, blood::Kind::Quiet, 40);
+        blood::setKind(never_button_, blood::Kind::Quiet, 40);
+        blood::setKind(show_, blood::Kind::Line, 40);
+        blood::setKind(open_, blood::Kind::Line, 40);
+        // One run of buttons that goes on to a second line when the window is narrow.
+        auto *all = diskblood::flow();
+        for (QPushButton *one : {show_, open_, takeOff_, never_button_}) {
+            actions->removeWidget(one);
+            all->addWidget(one);
+        }
+        inside->addLayout(all);
+    }
     column->addWidget(panel_);
 
     auto *toldBox = new QWidget;
     told_ = new QVBoxLayout(toldBox);
     told_->setContentsMargins(0, 0, 0, 0);
     told_->setSpacing(2);
-    column->addWidget(toldBox);
+    if (bloodLook()) {
+        middle->addWidget(toldBox);
+        middle->addStretch();
+    } else {
+        column->addWidget(toldBox);
+    }
 
     connect(list_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *line) {
         if (!line || !line->data(0, nodeRole).isValid())
@@ -315,10 +431,23 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     foot->addWidget(foot_, 1);
     copy_ = copyForAgentButton([this] { return copyText(); });
     foot->addWidget(copy_);
-    column->addLayout(foot);
+    if (bloodLook()) {
+        auto *box = new blood::Box(true);
+        box->column()->setContentsMargins(18, 8, 18, 8);
+        foot->setSpacing(16);
+        foot_->setFont(blood::mono(17));
+        foot_->setForegroundRole(QPalette::WindowText);
+        foot_->setPalette(QApplication::palette());
+        blood::setKind(copy_, blood::Kind::Bone, 44);
+        box->column()->addLayout(foot);
+        column->addWidget(box);
+    } else {
+        column->addLayout(foot);
+    }
     fillList();
     updatePanel();
     updateTold();
+    fitHeadline();
 }
 
 void MessPage::setFound(const QList<Finding> &found, const QStringList &never)
@@ -353,7 +482,8 @@ void MessPage::fillList()
     qint64 biggest = 0;
     for (const Finding &finding : found_)
         biggest = qMax(biggest, finding.bytes);
-    static_cast<MessDelegate *>(list_->itemDelegate())->biggest = biggest;
+    if (!bloodLook())
+        static_cast<MessDelegate *>(list_->itemDelegate())->biggest = biggest;
     const struct {
         Ruling ruling;
         QString name, words;
@@ -392,7 +522,17 @@ void MessPage::fillList()
                                                      lastUsedText(finding.node->newest(), now_)});
             line->setData(What, nodeRole, QVariant::fromValue(static_cast<void *>(finding.node)));
             line->setData(Share, bytesRole, finding.bytes);
-            line->setIcon(What, swatch(kinds[finding.kind].colour));
+            if (bloodLook()) {
+                // What the delegate writes on the two lines; the columns' words stay as they are.
+                line->setData(What, diskblood::firstRole, named ? finding.what : shown);
+                QStringList second{kinds[finding.kind].title, tr("last used %1").arg(lastUsedText(finding.node->newest(), now_))};
+                if (named)
+                    second << shown;
+                second << finding.why;
+                line->setData(What, diskblood::secondRole, second.join(tr(" · ")));
+            } else {
+                line->setIcon(What, swatch(kinds[finding.kind].colour));
+            }
             line->setForeground(Kind, dimmed(palette()));
             line->setTextAlignment(Size, Qt::AlignRight | Qt::AlignVCenter);
             if (alone) {
@@ -411,6 +551,13 @@ void MessPage::fillList()
     if (current) {
         list_->setCurrentItem(current);
         list_->scrollToItem(current);
+    }
+    if (bloodLook() && title_) {
+        title_->setText(found_.isEmpty() ? tr("No mess worth naming") : tr("%1 of mess").arg(bytesText(sum(found_))));
+        title_->setAccessibleName(title_->text());
+        head_->setVisible(!found_.isEmpty());
+        fitList();
+        fitSquares();
     }
     head_->setText(found_.isEmpty() ? tr("No mess worth naming")
                                     : tr("%1 look like mess, %2").arg(counted(found_.size(), tr("%1 place"), tr("%1 places")), bytesText(sum(found_))));
@@ -530,9 +677,54 @@ void MessPage::updateTold()
 // The bars give their room to the names when the window is narrow.
 bool MessPage::eventFilter(QObject *watched, QEvent *event)
 {
+    if (bloodLook() && watched == this && event->type() == QEvent::Resize)
+        fitHeadline();
     if (list_ && watched == list_->viewport() && event->type() == QEvent::Resize)
-        list_->header()->resizeSection(Share, qBound(40, list_->viewport()->width() - 540, 150));
+        list_->header()->resizeSection(Share, bloodLook() ? qBound(60, list_->viewport()->width() - 440, 285)
+                                                          : qBound(40, list_->viewport()->width() - 540, 150));
+    if (bloodLook() && list_ && watched == list_->viewport() && event->type() == QEvent::Resize)
+        fitSquares();
     return Page::eventFilter(watched, event);
+}
+
+// In a narrow window the buttons of the BloodLoss look stand under the headline.
+void MessPage::fitHeadline()
+{
+    if (!headline_)
+        return;
+    const bool narrow = width() < 760;
+    headline_->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    if (headline_->count() > 1)
+        headline_->setAlignment(headline_->itemAt(1)->layout(), narrow ? Qt::AlignLeft : Qt::AlignBottom);
+    if (!intro_ || !list_)
+        return;
+    // A narrow window has no room for the sentences above the list: they scroll with it.
+    if (narrow && still_->indexOf(intro_) >= 0) {
+        still_->removeWidget(intro_);
+        middle_->insertWidget(0, intro_);
+    } else if (!narrow && middle_->indexOf(intro_) >= 0) {
+        middle_->removeWidget(intro_);
+        still_->insertWidget(1, intro_);
+    }
+}
+
+void MessPage::fitList()
+{
+    if (bloodLook() && list_)
+        list_->setFixedHeight(diskblood::squaresHeight(list_));
+}
+
+// What one square of the BloodLoss look stands for, at the width the squares have.
+void MessPage::fitSquares()
+{
+    if (bloodLook()) { // with the option off, nothing of the look is linked
+        qint64 biggest = 0;
+        for (const Finding &finding : found_)
+            biggest = qMax(biggest, finding.bytes);
+        const qint64 unit = diskblood::setSquares(list_->itemDelegate(), biggest, list_->header()->sectionSize(Share));
+        unit_->setText(found_.isEmpty() ? QString() : tr("one square is %1").arg(bytesText(unit)));
+        list_->viewport()->update();
+    }
 }
 
 QList<Finding> MessPage::chosen() const

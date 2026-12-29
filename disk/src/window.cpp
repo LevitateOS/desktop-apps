@@ -160,9 +160,9 @@ Window::Window(QWidget *parent)
 
     if (systems_) {
         recall();
-        systems_->showLoading(tr("Reading the two roots"), tr("Asking recab which root is booted and which is the other."));
+        systems_->reading(tr("Reading the two roots"), tr("Asking recab which root is booted and which is the other."));
     }
-    browse_->showLoading(tr("Looking at the disk"), tr("Reading the folders. Nothing is changed."));
+    browse_->reading(tr("Looking at the disk"), tr("Reading the folders. Nothing is changed."));
     go(disk_);
     scan();
     readState();
@@ -310,7 +310,7 @@ void Window::scan()
         drawDisk();
     });
     mess_->showScanning(roots_);
-    browse_->showLoading(tr("Looking at the disk"), tr("Reading %1. Nothing is changed.").arg(roots_.join(tr(", "))));
+    browse_->reading(tr("Looking at the disk"), tr("Reading %1. Nothing is changed.").arg(roots_.join(tr(", "))));
     frame_->setStatus(tr("Looking at the disk…"));
     tick_->start();
     // The scan calls itself once for each folder inside another; musl's own

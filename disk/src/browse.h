@@ -12,6 +12,7 @@
 #include <memory>
 
 class DiskMap;
+class QBoxLayout;
 class QLabel;
 class QLineEdit;
 class QHBoxLayout;
@@ -19,6 +20,7 @@ class QPushButton;
 class QTabBar;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QVBoxLayout;
 
 class BrowsePage : public Page {
     Q_OBJECT
@@ -55,12 +57,21 @@ signals:
     void said(const QString &words);
     void showMess();
 
+public:
+    // Nothing to list yet: the folders are being read.
+    void reading(const QString &title, const QString &words);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     void fill();
     void drawPanel();
     void drawPath();
     void drawStrip();
     void drawLegend();
+    // The BloodLoss look gives the list the room the window has.
+    void fitList();
     Node *resolve(const QString &path) const;
 
     std::shared_ptr<Node> tree_;
@@ -75,6 +86,8 @@ private:
     QPushButton *up_ = nullptr;
     QTabBar *views_ = nullptr;
     QLabel *legend_ = nullptr;
+    QWidget *keys_ = nullptr; // the legend of the BloodLoss look
+    QVBoxLayout *narrowed_ = nullptr; // the BloodLoss look's column, whose margins go with the width
     QLabel *path_ = nullptr, *what_ = nullptr, *note_ = nullptr, *stripText_ = nullptr;
     QLineEdit *searchBox_ = nullptr;
     QTreeWidget *rows_ = nullptr;

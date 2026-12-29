@@ -3,6 +3,8 @@
 #include "parts.h"
 #include "words.h"
 
+#include "blood/blood.h"
+
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -15,13 +17,6 @@
 #include <sys/statvfs.h>
 
 namespace {
-
-// How full a place has to be before the page says so: under a tenth free, or
-// under 5 GiB.
-bool nearlyFull(const Space &space)
-{
-    return space.known && (space.free < (5ll << 30) || space.free * 10 < space.total);
-}
 
 qint64 numberOf(const QJsonValue &value)
 {
@@ -99,11 +94,21 @@ private:
     qint64 whole_;
 };
 
-struct Described {
-    QString title, note, action; // action: "browse", "compare" or ""
-};
+QPushButton *small(const QString &words, bool primary = false)
+{
+    auto *button = new QPushButton(words);
+    button->setDefault(primary);
+    return button;
+}
 
-Described describe(const Partition &part, const DiskInfo &info)
+} // namespace
+
+bool nearlyFull(const Space &space)
+{
+    return space.known && (space.free < (5ll << 30) || space.free * 10 < space.total);
+}
+
+Described describePartition(const Partition &part, const DiskInfo &info)
 {
     const QString device = part.path;
     if (!device.isEmpty() && device == info.runningDevice)
@@ -142,14 +147,25 @@ Described describe(const Partition &part, const DiskInfo &info)
             facts.join(QObject::tr(" · ")), QString()};
 }
 
-QPushButton *small(const QString &words, bool primary = false)
+Leftovers leftoversOf(const QList<Finding> &found)
 {
-    auto *button = new QPushButton(words);
-    button->setDefault(primary);
-    return button;
+    Leftovers left;
+    QStringList kinds;
+    QSet<int> seen;
+    for (const Finding &finding : found) {
+        left.bytes += finding.bytes;
+        if (rulingOf(finding) == Ruling::Safe)
+            left.safe += finding.bytes;
+        if (!seen.contains(finding.kind)) {
+            seen << finding.kind;
+            // Lower case, except Recipe's name.
+            kinds << messKinds().at(finding.kind).title.toLower().replace(QStringLiteral("recipe"), QStringLiteral("Recipe"));
+        }
+    }
+    left.kinds = kinds.size() > 1 ? kinds.mid(0, kinds.size() - 1).join(QObject::tr(", ")) + QObject::tr(" and ") + kinds.last()
+                                  : kinds.value(0);
+    return left;
 }
-
-} // namespace
 
 Space spaceAt(const QString &path)
 {
@@ -243,24 +259,7 @@ QList<Slice> composition(Node *tree, const QList<Finding> &found, const QString 
 void DiskPage::show(const DiskInfo &info)
 {
     shown_ = info;
-    // The page can be taller than the window (many partitions, many rows), so it scrolls.
-    QVBoxLayout *outer = fresh();
-    outer->setContentsMargins(0, 0, 0, 0);
-    auto *scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto *content = new QWidget;
-    scroll->setWidget(content);
-    outer->addWidget(scroll);
-    auto *column = new QVBoxLayout(content);
-    column->setContentsMargins(28, 20, 28, 16);
-    column->setSpacing(12);
-
     // ---- The heading: true of what statvfs says, never of the list.
-    auto *header = new QHBoxLayout;
-    auto *top = new QVBoxLayout;
-    top->setSpacing(1);
     QString sentence;
     Mood mood = Mood::Plain;
     if (!info.home.known) {
@@ -277,6 +276,27 @@ void DiskPage::show(const DiskInfo &info)
         if (info.home.used >= 0 && info.home.free >= 0 && held > 0 && held >= info.home.total / 100)
             sentence += QLatin1Char(' ') + tr("%1 is held back for the system.").arg(bytesText(held));
     }
+    if (bloodLook()) {
+        drawBlood(fresh(), sentence);
+        return;
+    }
+    // The page can be taller than the window (many partitions, many rows), so it scrolls.
+    QVBoxLayout *outer = fresh();
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *content = new QWidget;
+    scroll->setWidget(content);
+    outer->addWidget(scroll);
+    auto *column = new QVBoxLayout(content);
+    column->setContentsMargins(28, 20, 28, 16);
+    column->setSpacing(12);
+
+    auto *header = new QHBoxLayout;
+    auto *top = new QVBoxLayout;
+    top->setSpacing(1);
     QLabel *head = heading(heading_);
     if (info.home.known) {
         QFont font = head->font();
@@ -325,27 +345,14 @@ void DiskPage::show(const DiskInfo &info)
             rows->addWidget(rule());
         rows->addLayout(row);
     };
-    qint64 leftovers = 0, safe = 0;
-    QStringList kinds;
-    QSet<int> seen;
-    for (const Finding &finding : info.found) {
-        leftovers += finding.bytes;
-        if (rulingOf(finding) == Ruling::Safe)
-            safe += finding.bytes;
-        if (!seen.contains(finding.kind)) {
-            seen << finding.kind;
-            // Lower case, except Recipe's name.
-            kinds << messKinds().at(finding.kind).title.toLower().replace(QStringLiteral("recipe"), QStringLiteral("Recipe"));
-        }
-    }
     int rowsShown = 0;
     if (!info.scanning && !info.found.isEmpty()) {
         auto *go = small(tr("Look at the list"), true);
         connect(go, &QPushButton::clicked, this, &DiskPage::showMess);
-        QString list = kinds.size() > 1 ? kinds.mid(0, kinds.size() - 1).join(tr(", ")) + tr(" and ") + kinds.last() : kinds.value(0);
-        addRow(leftovers, tr("Known leftovers"),
-               tr("in %1: %2.").arg(counted(info.found.size(), tr("%1 place"), tr("%1 places")), list) + QLatin1Char(' ')
-                   + tr("%1 of it is safe to remove.").arg(bytesText(safe)),
+        const Leftovers left = leftoversOf(info.found);
+        addRow(left.bytes, tr("Known leftovers"),
+               tr("in %1: %2.").arg(counted(info.found.size(), tr("%1 place"), tr("%1 places")), left.kinds) + QLatin1Char(' ')
+                   + tr("%1 of it is safe to remove.").arg(bytesText(left.safe)),
                go);
         ++rowsShown;
     }
@@ -386,7 +393,7 @@ void DiskPage::show(const DiskInfo &info)
         int row = 1;
         const QString hint = palette().color(QPalette::PlaceholderText).name();
         for (const Partition &part : info.layout.parts) {
-            const Described what = describe(part, info);
+            const Described what = describePartition(part, info);
             grid->addWidget(rule(), row++, 0, 1, 5);
             auto *label = new QLabel(QStringLiteral("<b>%1</b><br><span style=\"color:%3\">%2</span>")
                                          .arg(what.title.toHtmlEscaped(), what.note.toHtmlEscaped(), hint));
