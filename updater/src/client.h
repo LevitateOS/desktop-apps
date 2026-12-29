@@ -25,5 +25,5 @@ public:
 
 private:
     Run *asRoot(const QString &program, const QStringList &arguments);
-    QString program_, rootHelper_, reboot_;
+    QString program_, rootHelper_, reboot_, loginReboot_;
 };

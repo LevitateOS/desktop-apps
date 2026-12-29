@@ -427,7 +427,8 @@ QString Comparison::notReadWords() const
     if (notReadFiles == 0)
         return QString();
     return QObject::tr("%1 (%2) were not read again, because by their times they are as the last copy left them. "
-                       "Damage on the disk does not show in them. The command sudo recab compare --read-all reads every file.")
+                       "Damage on the disk does not show in them. The command %1 recab compare --read-all reads every file.")
+                .arg(QFile::exists(QStringLiteral("/etc/doas.conf")) ? QStringLiteral("doas") : QStringLiteral("sudo"))
         .arg(counted(notReadFiles, QObject::tr("%1 file"), QObject::tr("%1 files")), bytesText(notReadBytes));
 }
 
