@@ -194,43 +194,24 @@ void HomePage::drawBlood(QVBoxLayout *column, const HomeModel &m)
     scroll_ = stage;
     QVBoxLayout *list = stage->column();
 
-    if (m.held) {
-        // Something did not start: the drop beside the headline, and what did not.
+    if (m.failure) {
+        // The drop beside what went wrong; the hearts stand under it.
         auto *top = new QHBoxLayout;
-        top->setSpacing(28);
-        auto *drop = new Art(QStringLiteral("drop-plaster"), 180);
+        top->setSpacing(24);
+        auto *drop = new Art(QStringLiteral("drop-plaster"), 150);
         drop->setFixedSize(drop->maximumSize());
         top->addWidget(drop, 0, Qt::AlignVCenter);
         auto *words = new QVBoxLayout;
-        words->setSpacing(10);
+        words->setSpacing(8);
         words->addStretch();
         words->addWidget(new Headline(m.title));
-        words->addWidget(sentence(m.body, 18));
+        words->addWidget(sentence(m.body, 17));
         words->addStretch();
         top->addLayout(words, 1);
         list->addLayout(top);
-        QList<Act> all;
-        for (const NoticeModel &n : m.notices) {
-            Row *line = row(QStringLiteral("x"), 66);
-            line->words()->addWidget(wrappedName(n.title, 17, wrong));
-            for (const QString &said : n.words)
-                line->words()->addWidget(note(said, 15));
-            list->addWidget(line);
-            for (Act act : n.actions) {
-                act.tone = Act::Bone;
-                all << act;
-            }
-        }
-        list->addStretch();
-        column->addWidget(stage, 1);
-        // As drawn: the request, the restart, then what stays or overwrites.
-        for (auto it = m.actions.crbegin(); it != m.actions.crend(); ++it)
-            all << *it;
-        column->addWidget(actionFlow(all));
-        return;
+    } else {
+        column->addWidget(new Headline(m.title));
     }
-
-    column->addWidget(new Headline(m.title));
 
     // What should not be missed stands above the hearts.
     for (const NoticeModel &n : m.notices)
@@ -239,7 +220,6 @@ void HomePage::drawBlood(QVBoxLayout *column, const HomeModel &m)
 
     const bool job = m.panel == HomeModel::Copy;
     Side sides[2];
-    Art::Dim dim = Art::None;
     for (int i = 0; i < 2; ++i) {
         const LaneModel &lane = m.bands.lanes[i];
         sides[i].lines = {lane.note};
@@ -248,9 +228,7 @@ void HomePage::drawBlood(QVBoxLayout *column, const HomeModel &m)
         sides[i].lines << lane.word;
         sides[i].icon = lane.booted ? QStringLiteral("lock") : QString();
         sides[i].changes = lane.full + lane.ring;
-        // Dark: the other one while it is written, not finished, or from before.
-        if (!lane.booted && (job || lane.warn))
-            dim = i == 0 ? Art::Left : Art::Right;
+        sides[i].heart = lane.heart;
     }
     // While a copy runs, the one pulse on the page is how far it is.
     if (m.choosing) {
@@ -260,7 +238,7 @@ void HomePage::drawBlood(QVBoxLayout *column, const HomeModel &m)
             facts->add(m.bands.lanes[i].letter, sentence(sides[i].lines.join(QStringLiteral(" \u00b7 ")), 15));
         list->addWidget(facts);
     } else {
-        auto *hearts = new Hearts(sides[0], sides[1], dim, !job);
+        auto *hearts = new Hearts(sides[0], sides[1], !job);
         stage->setHearts(hearts);
         list->addWidget(hearts);
     }
@@ -284,8 +262,12 @@ void HomePage::drawBlood(QVBoxLayout *column, const HomeModel &m)
         box->column()->addWidget(new Name(tr("Output"), 15, grey));
         notes_ = value(QString(), 15);
         box->column()->addWidget(notes_);
+        box->setVisible(m.output);
         list->addWidget(box);
         list->addStretch();
+        for (const NoticeModel &n : m.notices)
+            if (!n.warn)
+                list->addWidget(notice(n));
         progress(m.percent, m.copyStep, m.copyNotes);
     } else {
         if (m.panel == HomeModel::Empty) {
@@ -314,7 +296,7 @@ void HomePage::drawBlood(QVBoxLayout *column, const HomeModel &m)
         list->addStretch();
     }
     column->addWidget(stage, 1);
-    if (!m.body.isEmpty())
+    if (!m.body.isEmpty() && !m.failure)
         column->addWidget(sentence(m.body, 17));
 
     if (job && !m.actions.isEmpty()) {

@@ -4,6 +4,7 @@
 #include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -62,11 +63,39 @@ QWidget *sideColumn(const QString &letter, const Side &side, Qt::Alignment at)
     return widget;
 }
 
+// The two hearts, each as dark as its root is.
+class TwoHearts : public Art {
+public:
+    TwoHearts(Heart a, Heart b)
+        : Art(QStringLiteral("hearts"), 300)
+        , a_(a)
+        , b_(b)
+    {
+    }
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        Art::paintEvent(event);
+        QPainter painter(this);
+        const int part = int(width() * 0.44);
+        painter.fillRect(QRect(0, 0, part, height()), shade(a_));
+        painter.fillRect(QRect(width() - part, 0, part, height()), shade(b_));
+    }
+private:
+    static QColor shade(Heart heart)
+    {
+        QColor over = black;
+        over.setAlphaF(heart == Heart::Dark ? 0.68f : heart == Heart::Half ? 0.38f : 0.0f);
+        return over;
+    }
+    Heart a_, b_;
+};
+
 } // namespace
 
-Hearts::Hearts(const Side &a, const Side &b, Art::Dim dim, bool pulse)
+Hearts::Hearts(const Side &a, const Side &b, bool pulse)
     : a_(sideColumn(QStringLiteral("A"), a, Qt::AlignLeft))
-    , art_(new Art(QStringLiteral("hearts"), 300, dim))
+    , art_(new TwoHearts(a.heart, b.heart))
     , b_(sideColumn(QStringLiteral("B"), b, Qt::AlignRight))
     , changesA_(a.changes)
     , changesB_(b.changes)
@@ -120,7 +149,8 @@ void Hearts::fit(int width)
     // The hearts keep this much; a narrower window wraps the lines.
     constexpr int LeastArt = 130, Gaps = 24;
     const int room = std::max(150, (width - Gaps - LeastArt) / 2);
-    const int side = std::min(std::max(longest_, 150), room);
+    // A long line wraps before it takes the room of the hearts.
+    const int side = std::min({std::max(longest_, 150), room, std::max(200, width * 3 / 10)});
     int high = 0;
     for (QWidget *column : {a_, b_}) {
         column->setFixedWidth(side);

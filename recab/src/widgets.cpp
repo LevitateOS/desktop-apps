@@ -94,6 +94,10 @@ void Bands::paintEvent(QPaintEvent *)
     // Where the bands turn away from each other: after the words on the left.
     const qreal from = qBound(250.0, w * 0.354, 300.0), to = from + 80;
     const qreal lift = model_.apart ? 24 : 0;
+    // One that cannot be started now stands back.
+    const auto edge = [&](const LaneModel &lane) {
+        return lane.heart == Heart::Dark ? p.color(QPalette::Mid) : lane.heart == Heart::Half ? mix(p.color(QPalette::Mid), accent, 0.5) : accent;
+    };
 
     for (int i = 0; i < 2; ++i) {
         const LaneModel &lane = model_.lanes[i];
@@ -111,7 +115,7 @@ void Bands::paintEvent(QPaintEvent *)
         path.closeSubpath();
         const QColor fill = lane.booted ? bandColour(p) : p.color(QPalette::Window);
         painter.setBrush(fill);
-        painter.setPen(QPen(lane.booted ? fill : accent, 1.5));
+        painter.setPen(QPen(lane.booted ? fill : edge(lane), 1.5));
         painter.drawPath(path);
     }
 
@@ -119,26 +123,31 @@ void Bands::paintEvent(QPaintEvent *)
         const LaneModel &lane = model_.lanes[i];
         const bool up = i == 0;
         const qreal top = up ? 28 : 98;
-        painter.setPen(lane.booted ? ink : accent);
+        painter.setPen(lane.booted ? ink : lane.heart == Heart::Lit ? accent : mix(p.color(QPalette::Mid), ink, lane.heart == Heart::Half ? 0.7 : 0.4));
         QFont big = bold(font());
         big.setPixelSize(44);
         painter.setFont(big);
         painter.drawText(QRectF(20, top, 36, 70), Qt::AlignCenter, lane.letter);
 
         const QFontMetricsF plain(font());
-        const qreal line = plain.height(), y = top + 35 - line;
+        const qreal line = plain.height(), wide = from - 66;
+        // What stands under the letter can need a second line.
+        const int noteFlags = Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
+        const qreal noteHigh = plain.boundingRect(QRectF(0, 0, wide, 200), noteFlags, lane.note).height();
+        const qreal y = top + 35 - (line + noteHigh) / 2;
         padlock(painter, QPointF(72, y + (line - 15) / 2), lane.booted, ink);
         painter.setPen(ink);
         painter.setFont(bold(font()));
         painter.drawText(QRectF(92, y, from - 92, line), Qt::AlignVCenter, lane.word);
         painter.setFont(font());
-        painter.drawText(QRectF(72, y + line, from - 66, line), Qt::AlignVCenter, lane.note);
+        if (!lane.booted && lane.heart != Heart::Lit)
+            painter.setPen(moodColour(p, Mood::Warn));
+        painter.drawText(QRectF(72, y + line, wide, noteHigh), noteFlags, lane.note);
 
         if (!model_.apart)
             continue;
         const qreal middle = top + (up ? -lift : lift) + 35;
-        const QColor sideInk = lane.warn ? moodColour(p, Mood::Warn) : ink;
-        painter.setPen(sideInk);
+        painter.setPen(ink);
         painter.setFont(bold(font()));
         const QFontMetricsF strongMetrics(painter.font());
         const qreal sideWidth = strongMetrics.horizontalAdvance(lane.side);

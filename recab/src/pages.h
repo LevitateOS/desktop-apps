@@ -1,5 +1,5 @@
 // The pages of the window. HomePage and SettingsPage only draw what the window
-// puts into their models; every decision is in window.cpp. OutputPage is what a
+// puts into their models; what A and B say is decided in states.cpp, the rest in window.cpp. OutputPage is what a
 // command that failed (or said something worth reading) is shown on.
 #pragma once
 
@@ -74,8 +74,10 @@ struct HomeModel {
     int percent = -1;
     QStringList copyNotes;
     QList<Act> actions;
-    // The one in use started, but not everything in it did.
-    bool held = false;
+    // Something went wrong: the drop of the BloodLoss look.
+    bool failure = false;
+    // This window writes: what it says while it runs has its box.
+    bool output = false;
     // The question before a copy: which of two stays, or whether to overwrite.
     bool choosing = false;
 };
@@ -95,6 +97,7 @@ public:
     QString pageText() const;
     QPushButton *button(const QString &label) const;
     int percentShown() const;
+    QString mainButton() const; // the words of the button Enter presses; empty: none
 
 private:
     void rows(QVBoxLayout *list, const HomeModel &model);

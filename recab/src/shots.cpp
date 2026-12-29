@@ -475,6 +475,199 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     qunsetenv("RECAB_STANDIN_CANCEL_FILE");
     qunsetenv("RECAB_STANDIN_LOGIN_REBOOT_FAIL");
 
+    // ---- Every state of the one in use with every state of the other one, as recab's
+    // docs/states.md has them. A is in use.
+    const QStringList startsB{"Restart into B", "Start B again", "Start B..."};
+    const QStringList everything = startsB + QStringList{"Copy A to B", "Copy for agent", "Keep A", "Open the files of B", "Look",
+                                                         "Put the newest release in B"};
+    struct Expected {
+        QString state, headline, main;
+        QStringList also;
+        QString under;
+    };
+    // The usual case: the other one leads.
+    const QList<Expected> others = {
+        {"being_written", "Copying A to B", "", {}, "Being written"},
+        {"copy_cut_off", "B is not finished", "Copy A to B", {}, "Not finished"},
+        {"change_cut_off", "A change into B did not finish", "Copy for agent", {"Copy A to B", "Open the files of B"}, "Not finished"},
+        {"cannot_start", "B cannot be started", "Copy A to B", {"Open the files of B"}, "Cannot be started"},
+        {"should_not_start", "B should not be started", "Copy A to B", {"Copy for agent", "Start B..."}, "Should not be started"},
+        {"did_not_start", "B did not start well", "Copy for agent", {"Start B again", "Copy A to B", "Open the files of B"}, "Did not start well"},
+        {"not_comparable", "recab cannot tell how A and B compare", "Copy A to B", {"Start B...", "Open the files of B"}, "Not compared"},
+        {"both_changed", "A and B each have changes the other does not", "Copy A to B", {"Start B...", "Open the files of B"}, "2 changes of its own"},
+        {"ahead", "B has 3 changes to try", "Restart into B", {"Copy A to B", "Open the files of B"}, "3 changes"},
+        {"behind", "B is older than A", "Copy A to B", {"Start B...", "Open the files of B"}, "Missing 3 changes"},
+        {"same_not_checked", "A and B have the same programs", "Look", {"Copy A to B", "Open the files of B"}, "Not looked for changes by hand"},
+        {"same", "A and B are the same", "Open the files of B", {"Copy A to B", "Put the newest release in B"}, "No changes"}};
+    // The one in use leads, unless the other one is being written. `also` holds how B is started.
+    const QList<Expected> used = {
+        {"restarting", "A did not start; going back to B", "", {}, "Going back to B"},
+        {"starting", "A is still starting", "", {"Keep A", "Copy A to B"}, "Still starting"},
+        {"held_back", "A is running, but not everything started", "Copy for agent", {"Restart into B", "Keep A", "Copy A to B"}, "Not everything started"},
+        {"not_kept", "The next start does not use A", "Keep A", {"Restart into B", "Copy A to B"}, "The next start uses B"},
+        {"unknown", "", "", {}, "You are using this one"},
+        {"kept", "", "", {}, "You are using this one"}};
+    // Reads `scenario` and compares the headline, the main button and every other button.
+    auto stands = [&](const QString &scenario, const QString &headline, const QString &main, const QStringList &also) {
+        qputenv("RECAB_STANDIN_SCENARIO", scenario.toLocal8Bit());
+        QFile::remove(stateFile());
+        window.forgetPassword();
+        window.refresh();
+        settle(60);
+        waitFor([&] { return !window.busy() && !window.looking(); }, 20);
+        settle(60);
+        const HomePage *page = window.homePage();
+        const QString words = page->pageText();
+        expect(QStringLiteral("%1 leads with \"%2\" (it says: %3)").arg(scenario, headline, words.simplified().left(200)),
+               words.startsWith(headline + "\n") || words.contains("\n" + headline + "\n"));
+        expect(QStringLiteral("%1: the main button is \"%2\", not \"%3\"").arg(scenario, main, page->mainButton()), page->mainButton() == main);
+        for (const QString &label : everything) {
+            const bool there = page->button(label), wanted = label == main || also.contains(label);
+            expect(QStringLiteral("%1: \"%2\" is %3").arg(scenario, label, wanted ? "offered" : "not offered"), there == wanted);
+        }
+    };
+    // The main button is in the window, whole, at each size; also in one narrower than a person can make it.
+    auto stateShot = [&](const QString &name) {
+        save(name);
+        window.setMinimumSize(760, 600);
+        for (const QSize &size : {QSize(1100, 700), QSize(760, 640)}) {
+            window.resize(size);
+            settle(150);
+            const QString label = window.homePage()->mainButton();
+            if (QPushButton *button = window.homePage()->button(label); button && !label.isEmpty())
+                expect(QStringLiteral("%1: \"%2\" is in view at %3 wide").arg(name, label).arg(size.width()),
+                       window.rect().contains(QRect(button->mapTo(&window, QPoint()), button->size()))
+                           && button->visibleRegion().boundingRect() == button->rect());
+            const QStringList cut = cutOff(&window);
+            expect(QStringLiteral("%1 at %2 wide: text is cut off: %3").arg(name).arg(size.width()).arg(cut.join(" | ")), cut.isEmpty());
+        }
+        ok &= window.grab().save(QDir(folder).filePath(QStringLiteral("%1-%2-760.png").arg(look, name)));
+        window.setMinimumSize(800, 600);
+        window.resize(1100, 700);
+        settle(100);
+    };
+    scene("same");
+    for (const Expected &u : used)
+        for (const Expected &o : others) {
+            const QString scenario = u.state + "+" + o.state;
+            const bool written = o.state == "being_written", tried = o.state == "did_not_start";
+            const bool unusable = QStringList{"copy_cut_off", "change_cut_off", "cannot_start", "should_not_start"}.contains(o.state);
+            const bool bLeads = u.headline.isEmpty() || (written && u.state != "restarting");
+            if (bLeads) {
+                QStringList also = o.also;
+                // The one in use stands below what is written.
+                if (written && u.state == "held_back")
+                    also = QStringList{"Copy for agent", "Keep A"};
+                if (written && u.state == "not_kept")
+                    also = QStringList{"Keep A"};
+                stands(scenario, o.headline, o.main, also);
+                if (written && !u.headline.isEmpty() && u.state != "starting")
+                    says(scenario, u.headline);
+            } else {
+                QStringList also = u.also;
+                if (unusable)
+                    also.removeAll("Restart into B");
+                if (tried && also.removeAll("Restart into B"))
+                    also << "Start B again";
+                // Beside the state: files were not looked at yet.
+                if (o.state == "same_not_checked" && u.state != "restarting")
+                    also << "Look";
+                stands(scenario, u.headline, u.main, also);
+                if (u.state != "restarting")
+                    says(scenario, unusable ? "B cannot take over" : tried ? "B did not start well either" : "B is the last one that started well");
+            }
+            says(scenario, u.under);
+            says(scenario, o.under);
+            const bool leadsAlone = u.state == "kept" || (o.state == "ahead" && u.state != "unknown");
+            const QStringList important{"held_back+should_not_start", "held_back+being_written", "not_kept+copy_cut_off", "not_kept+being_written"};
+            if (leadsAlone || important.contains(scenario))
+                stateShot("state-" + QString(scenario).replace('+', '-'));
+        }
+
+    // ---- What is not known, neither root the default, and what writes.
+    const QString untold = "recab cannot tell whether B is still being written";
+    stands("kept+copy_cut_off+untold", untold, "Copy A to B", {});
+    says("untold", "Not finished, or still being written");
+    says("untold", "When nothing writes into it any more");
+    stateShot("state-copy-untold");
+    stands("kept+change_cut_off+untold", untold, "Copy for agent", {"Copy A to B", "Open the files of B"});
+    stateShot("state-change-untold");
+    stands("kept+copy_cut_off+update", "B is not finished", "Copy A to B", {});
+    stands("kept+being_written+update", "Release 1.4 goes into B", "", {});
+    says("an update", "You can keep using A.");
+    says("an update", "It began on 28 December");
+    stateShot("state-update-writes");
+    stands("kept+being_written+recipe", "B is being changed", "", {});
+    stateShot("state-recipe-writes");
+    stands("restarting+ahead+neither", "A did not start; going back to what this computer starts by default", "", {});
+    stateShot("state-restarting-neither");
+    stands("held_back+did_not_start+neither", "A is running, but not everything started", "Copy for agent",
+           {"Start B again", "Keep A", "Copy A to B"});
+    says("neither started well", "B did not start well either");
+    says("neither is the default", "The next start goes back to what this computer starts by default");
+    stateShot("state-held-neither");
+    stands("not_kept+did_not_start+neither", "The next start does not use A", "Keep A", {"Start B again", "Copy A to B"});
+    says("neither is the default", "Neither root is started by default");
+    stateShot("state-not-kept-neither");
+    stands("kept+did_not_start+restarted", "B did not start well", "Copy for agent", {"Start B again", "Copy A to B", "Open the files of B"});
+    says("a start that did not finish", "It did not finish starting (28 December");
+    stateShot("state-restarted");
+    // Not mounted: its files are not offered.
+    stands("kept+same+unmounted", "A and B are the same", "Copy A to B", {"Put the newest release in B"});
+    says("not mounted", "Not mounted");
+    stateShot("state-same-unmounted");
+    stands("kept+did_not_start+unmounted", "B did not start well", "Copy for agent", {"Start B again", "Copy A to B"});
+    stands("account", "B has 2 changes to try", "Restart into B", {"Copy A to B", "Open the files of B"});
+    stateShot("state-account");
+    stands("changed-since", "B has 1 change to try", "Restart into B", {"Copy A to B", "Open the files of B"});
+    says("changed after it was tried", "B did not start well before this change");
+    stateShot("state-changed-since");
+    stands("inconclusive", "A and B are the same", "Open the files of B", {"Copy A to B", "Put the newest release in B"});
+    says("the default did not finish starting", "A did not finish starting");
+    stateShot("state-inconclusive");
+
+    // ---- What the buttons of those pages do.
+    scene("kept+did_not_start");
+    QApplication::clipboard()->clear();
+    home("Copy for agent");
+    {
+        const QString copied = QApplication::clipboard()->text();
+        expect("the agent gets the unit and what recab said: " + copied,
+               copied.contains("bluetooth.service") && copied.contains("B did not start well"));
+    }
+    home("Start B again");
+    idle();
+    expect("Start B again picks B once: it lacks nothing", standIn()["next_boot_once"].toString() == "B");
+    scene("kept+should_not_start");
+    home("Start B...");
+    idle();
+    says("the warning says what the checks found", "errors that could not be repaired");
+    save("warn-should-not-start");
+    dialog("Start B anyway");
+    idle();
+    expect("the choice stays the person's", standIn()["next_boot_once"].toString() == "B");
+    scene("not_kept+ahead");
+    home("Keep A");
+    idle();
+    says("kept", "B has 3 changes to try");
+    QFile::remove(mark);
+    scene("held_back+behind");
+    home("Restart into B");
+    idle();
+    expect("the next start goes to B by itself: nothing is picked", standIn()["next_boot_once"].isNull() && restartedBy() == "person");
+    scene("not_kept+ahead+neither");
+    home("Restart into B");
+    idle();
+    expect("neither is the default: B is picked", standIn()["next_boot_once"].toString() == "B");
+    scene("kept+same_not_checked");
+    home("Look");
+    idle();
+    says("after the look", "A and B are the same");
+    scene("kept+cannot_start");
+    home("Copy A to B");
+    idle();
+    expect("the copy writes the boot files", standIn()["other_bootable"].toBool());
+
     // ---- Updates.
     scene("same");
     home("Put the newest release in B");
@@ -570,7 +763,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("fstab", "/etc/fstab was set aside");
     save("fstab");
     scene("not-bootable");
-    says("not finished", "A copy or update into B did not finish");
+    says("cannot start", "B cannot be started");
     save("not-bootable");
     scene("not-default");
     says("not default", "Keep A");
@@ -594,7 +787,22 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("an answer that is not one", "Copy for agent");
     save("problem");
 
+    // An older recab, and a word of a newer one: said, never guessed.
+    scene("old-recab");
+    says("a recab without the states", "needs recab 0.5.0");
+    save("old-recab");
+    scene("odd-state");
+    says("a state nobody here knows", "(sideways)");
+    says("a state nobody here knows", "Copy for agent");
+    save("odd-state");
+
     // Read for the first time, as a window just opened: nothing is shown to keep.
+    qputenv("RECAB_STANDIN_SCENARIO", "broken");
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        file.write("{}");
+    file.close();
+    window.refresh();
+    idle();
     scene("root-only");
     says("root only", "administrator password");
     QPushButton *read = window.homePage()->button("Read both roots");
@@ -608,7 +816,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     settle(400);
     idle();
     says("read again without the password", "A and B have the same programs");
-    says("read again without the password", "Changes made by hand were not looked for yet");
+    says("read again without the password", "Changes made by hand were not looked for.");
 
     // ---- Firewall: the third entry, and the page the Updater has too.
     const QStringList rail = window.frame()->entryTitles();

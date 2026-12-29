@@ -33,7 +33,7 @@ RECAB_STANDIN_SCENARIO:
   fork-release     B holds another release, which a copy removes
   copy-program     B's Podman cannot be put back until it is left out
   copy-hand        A updated programs of which B changed files by hand
-  not-bootable  a copy into B did not finish
+  not-bootable  B's boot files are missing
   not-default   A booted but B is the boot default
   unhealthy     B's checks found a problem: `boot-other` refuses unless --unchecked
   once          B is picked for the next start
@@ -42,9 +42,23 @@ RECAB_STANDIN_SCENARIO:
   temporary, locked   how the settings are kept
   saved         as same; `update` says which settings hide shipped files
   up-to-date    `update` answers that the release is up to date, unless --reinstall
+  inconclusive  A did not finish starting, and is the default
+  account       what an ordinary account is told: not what the boot default is
+  changed-since B did not start well, and was changed after that
+  old-recab     a status without the two states, as before recab 0.5.0
+  odd-state     a state this window does not know
   menu          the firmware settings cannot be changed: `boot-other` exits 20
   copy-failing  `copy` stops half way
   root-only     `status` is refused: only the administrator may read here
+Any pair of the two states is a scenario too: "BOOTED_STATE+OTHER_STATE", in recab's words, for
+example "held_back+should_not_start". A is in use then. More words after a "+" change it:
+  neither       no root is the boot default (for restarting, starting, held_back, not_kept)
+  copy, update, recipe   what writes into B, or wrote (being_written, copy_cut_off)
+  untold        whether it still runs cannot be told (copy_cut_off, change_cut_off)
+  restarted     B's start did not finish (did_not_start)
+  unmounted     B is not mounted
+The states are worked out from the facts here, as in recab's src/states.rs, so what one command
+changes the next one says.
 RECAB_STANDIN_SPEED scales the waiting (0: none). RECAB_STANDIN_HOLD names
 commands ("changes,copy,boot-other") that wait, part way, until standard input closes or
 the file RECAB_STANDIN_GO exists.
@@ -57,12 +71,14 @@ import time
 
 SCENARIO = os.environ.get("RECAB_STANDIN_SCENARIO", "same")
 STATE = os.environ.get("RECAB_STANDIN_STATE", "")
+PAIR = SCENARIO.split("+") if "+" in SCENARIO else []
 SPEED = float(os.environ.get("RECAB_STANDIN_SPEED", "1"))
 HOLD = os.environ.get("RECAB_STANDIN_HOLD", "").split(",")
 GO = os.environ.get("RECAB_STANDIN_GO", "")
 JSON = "--json" in sys.argv
 STOP = "--stop-on-stdin-close" in sys.argv
 _stopped = threading.Event()
+_on_stop = []
 
 
 ETC = "/var/lib/recab/etc"
@@ -76,6 +92,7 @@ NO_MOUNT = ("Root B could not be mounted, so what it holds is not known (mountin
             "'/run/recab/changes' failed (exit status: 32): wrong fs type or bad superblock). If nothing in it matters, "
             "'recab copy --fresh' overwrites it.")
 
+CHANGE_HALF = ("A Recipe change into root %s did not finish. Run the same 'recipe' command again to finish it.")
 COPY_HALF = ("The last copy did not finish: root %s does not have all of its changes back yet, and recab keeps "
              "them. Run 'recab copy' again to finish it.")
 
@@ -113,6 +130,85 @@ def gone(root):
     return change(root, "/usr/share/plymouth/themes/old", "removed", kind="file", by_hand=True)
 
 
+def write(what, running, **more):
+    """`other_write`: a write into the other root that is not recorded as finished."""
+    return dict({"what": what, "running": running, "since": "2026-12-28T13:05:00Z", "by": None, "release": None}, **more)
+
+
+def tried(**more):
+    """`other_did_not_start`."""
+    return dict({"found_at": "2026-12-28T13:05:00Z", "failures": ["bluetooth.service"], "how": "next_start",
+                 "back_to": "A", "changed_since": False}, **more)
+
+
+def states(state):
+    """The two states, by the rows of recab's src/states.rs."""
+    startup, default = state["startup"], state["booted_is_default"]
+    if default is True:
+        booted = "kept"
+    elif startup in ("restarting", "starting", "held_back"):
+        booted = startup
+    else:
+        booted = "unknown" if default is None else "not_kept"
+    writes, fell = state["other_write"], state["other_did_not_start"]
+    if writes and writes["running"]:
+        other = "being_written"
+    elif writes:
+        other = "change_cut_off" if writes["what"] == "recipe" else "copy_cut_off"
+    elif state["other_bootable"] is False:
+        other = "cannot_start"
+    elif state["other_healthy"] is False:
+        other = "should_not_start"
+    elif fell and not fell["changed_since"]:
+        other = "did_not_start"
+    else:
+        other = {"unknown": "not_comparable", "both": "both_changed", "ahead": "ahead", "behind": "behind",
+                 "same": "same" if state["by_hand_checked"] else "same_not_checked"}[state["relation"]]
+    return booted, other
+
+
+def pair(state):
+    """The facts of a "BOOTED+OTHER" scenario."""
+    booted, other, extra = PAIR[0], PAIR[1], PAIR[2:]
+    if booted != "kept":
+        state["booted_is_default"] = None if booted == "unknown" else False
+        state["boot_default"] = None if booted == "unknown" or "neither" in extra else "B"
+        state["startup"] = booted if booted in ("restarting", "starting", "held_back") else "unknown"
+    if booted == "unknown":
+        state["other_bootable"] = None
+    if booted in ("held_back", "restarting"):
+        state["new_failures"] = ["cups.service"]
+    ours, theirs = [mesa("A"), podman("A"), connect("A")], [mesa("B"), podman("B"), connect("B")]
+    state["changes"] = {"both_changed": [mesa("A", "26.3.2")] + theirs[1:], "behind": ours, "same": [], "same_not_checked": [],
+                        "being_written": [], "copy_cut_off": [], "not_comparable": theirs[:1]}.get(other, theirs)
+    if other == "same_not_checked":
+        state["by_hand_checked"] = False
+    if other in ("being_written", "copy_cut_off", "change_cut_off"):
+        what = next((w for w in ("copy", "update", "recipe") if w in extra), "recipe" if other == "change_cut_off" else "copy")
+        state["other_write"] = write(what, True if other == "being_written" else None if "untold" in extra else False,
+                                     by="recipe install podman" if what == "recipe" else None,
+                                     release={"version": "1.4", "serial": 9} if what == "update" else None)
+        state["by_hand_checked"] = False
+        state["relation_note"] = COPY_HALF % "B" if what != "recipe" else CHANGE_HALF % "B"
+        if what == "recipe":
+            state["_unknown"] = True
+        elif state["other_bootable"]:
+            state["other_bootable"] = False
+    if other == "cannot_start":
+        state["other_bootable"] = False
+    if other == "should_not_start":
+        state["other_healthy"] = False
+        state["other_problems"] = ["The filesystem of root B has errors that could not be repaired."]
+    if other == "did_not_start":
+        state["other_did_not_start"] = tried(how="restarted" if "restarted" in extra else "next_start",
+                                             back_to=None if "neither" in extra else "A")
+    if other == "not_comparable":
+        state["_unknown"] = True
+        state["relation_note"] = NO_BASE
+    if "unmounted" in extra:
+        state["other_mount"] = None
+
+
 def relation(state):
     roots = {c["root"] for c in state["changes"]}
     if not roots:
@@ -135,7 +231,6 @@ def fresh():
         "next_boot_once": other if SCENARIO == "once" else None,
         "relation": "same",
         "relation_note": None,
-        "unfinished": "copy" if SCENARIO == "not-bootable" else None,
         "changes": [],
         "by_hand_checked": SCENARIO != "looking",
         "settings": "shared",
@@ -144,7 +239,8 @@ def fresh():
         "settings_saved": [],
         "settings_save_points": [],
         "settings_requests": [],
-        "other_writing": None,
+        "other_write": None,
+        "other_did_not_start": None,
         "booted_is_default": True,
         "startup": "default",
         "new_failures": [],
@@ -190,10 +286,9 @@ def fresh():
     if SCENARIO == "fork-release":
         state["changes"] = [mesa("B"), change("A", "base", "updated", "1.2", kind="release", count=40)]
     if SCENARIO == "copy-unfinished":
-        state["unfinished"] = "copy"
+        state["other_write"] = write("copy", False)
         state["by_hand_checked"] = False
         state["other_bootable"] = False
-        state["_unknown"] = True
         state["relation_note"] = COPY_HALF % "B"
     if SCENARIO == "held":
         state["startup"] = "held_back"
@@ -221,6 +316,16 @@ def fresh():
         state["other_healthy"] = False
         state["other_problems"] = ["B has no /sbin/init, so it cannot start."]
         state["changes"] = [mesa("B")]
+    if SCENARIO == "inconclusive":
+        state["startup"] = "inconclusive"
+    if SCENARIO == "account":
+        state["booted_is_default"] = state["boot_default"] = state["other_bootable"] = None
+        state["changes"] = [mesa("B"), podman("B")]
+    if SCENARIO == "changed-since":
+        state["other_did_not_start"] = tried(changed_since=True)
+        state["changes"] = [mesa("B")]
+    if PAIR:
+        pair(state)
     if SCENARIO == "once":
         state["changes"] = [mesa("B")]
     if SCENARIO == "settings":
@@ -241,6 +346,8 @@ def fresh():
         state["settings"] = "locked"
         state["settings_reason"] = "/var/lib/recab/etc could not be mounted (no space left)"
     state["relation"] = "unknown" if state.get("_unknown") else relation(state)
+    if PAIR and list(states(state)) != PAIR[:2]:
+        sys.exit("the stand-in made %s of the scenario %s" % (states(state), SCENARIO))
     return state
 
 
@@ -280,6 +387,8 @@ def watch_stdin():
 def check_stopped():
     """The stopped end of a change: the `stopped` class, exit 23."""
     if _stopped.is_set():
+        for then in _on_stop:
+            then()
         failed = {"event": "failed", "error": "stopped: the window that started it asked it to stop",
                   "class": "stopped", "code": 23}
         out = sys.stdout if "update" in sys.argv else sys.stderr
@@ -322,6 +431,16 @@ def say(text):
 
 def public(state):
     out = {key: value for key, value in state.items() if not key.startswith("_")}
+    out["booted_state"], out["other_state"] = states(state)
+    writes = state["other_write"]
+    out["unfinished"] = None if not writes else "recipe" if writes["what"] == "recipe" else "copy"
+    out["other_writing"] = ({"pid": 4242, "since": writes["since"], "by": writes["by"]}
+                            if writes and writes["what"] == "recipe" else None)
+    if SCENARIO == "old-recab":
+        for key in ("booted_state", "other_state", "other_write", "other_did_not_start"):
+            del out[key]
+    if SCENARIO == "odd-state":
+        out["other_state"] = "sideways"
     out["changes"] = [{k: v for k, v in c.items() if k not in ("paths", "more")} for c in state["changes"]]
     return out
 
@@ -343,13 +462,13 @@ def changes():
     # A root that cannot be mounted, or that a change did not finish in, is not compared.
     if SCENARIO == "unreadable" and state.get("_unknown"):
         state["relation_note"] = NO_MOUNT
-    elif not state["unfinished"]:
+    elif not state["other_write"]:
         state["by_hand_checked"] = True
     save(state)
     state = load()
     print(json.dumps({"schema_version": 1, "booted": state["booted"], "other": state["other"],
                       "relation": state["relation"], "changes": state["changes"], "note": state["relation_note"],
-                      "by_hand_checked": state["by_hand_checked"], "unfinished": state["unfinished"],
+                      "by_hand_checked": state["by_hand_checked"], "unfinished": public(state)["unfinished"],
                       "status": public(state)}))
 
 
@@ -359,7 +478,10 @@ def made_same(state):
     state["other_bootable"] = True
     state["other_mount"] = "/run/recab/other"
     state.pop("_unknown", None)
-    state["unfinished"] = None
+    state["other_write"] = None
+    state["other_did_not_start"] = None
+    state["other_healthy"] = None
+    state["other_problems"] = []
     state["relation_note"] = None
 
 
@@ -442,8 +564,12 @@ def copy_plan(state):
     return {"schema_version": 1, "into": other, "from": booted, "items": items, "clashes": clashes}
 
 
+def half_copied(state):
+    return bool(state["other_write"]) and state["other_write"]["what"] != "recipe"
+
+
 def open_clashes(state, takes):
-    if state["unfinished"] == "copy":
+    if half_copied(state):
         return []
     return [c["id"] for c in copy_plan(state)["clashes"] if c["id"] not in takes]
 
@@ -467,13 +593,19 @@ def unreadable(state):
              "nothing in it matters, 'recab copy --fresh' overwrites it." % state["other"])
 
 
+def cut_off(state):
+    """The copy ends without having finished."""
+    state["other_write"]["running"] = False
+    save(state)
+
+
 def copy():
     state = load()
     booted, other = state["booted"], state["other"]
     takes = takes_given()
     watch_stdin()
     unreadable(state)
-    unfinished = state["unfinished"] == "copy"
+    unfinished = half_copied(state)
     clashes = open_clashes(state, takes)
     if clashes:
         fail(21, refusal_of_clashes(clashes), plan=copy_plan(state))
@@ -483,11 +615,12 @@ def copy():
     release = any(c["root"] == other and c["kind"] == "release" for c in state["changes"])
     state["_takes"] = takes
     state["other_bootable"] = False
-    state["unfinished"] = "copy"
+    state["other_write"] = write("copy", True)
     state["next_boot_once"] = None
     save(state)
     say("copying %s into %s" % (booted, other))
     if SCENARIO == "copy-failing":
+        cut_off(state)
         tell({"event": "plan", "steps": COPY_STEPS})
         tell({"event": "step", "step": "copy", "status": "running"})
         fail(1, "copying into %s stopped at /usr/lib64/libLLVM.so.19: No space left on device (os error 28)" % other,
@@ -495,9 +628,11 @@ def copy():
     steps = MERGE_STEPS if kept else COPY_STEPS
     if SCENARIO == "copy-program" and any(c["name"] == "Podman" for c in kept):
         progress("copy", steps, stop_at="programs")
+        cut_off(state)
         fail(22, "Not every program of root %s could be put back:\nPodman was not carried over: recipe could not install it\nRoot %s "
              "cannot be started yet; its changes are saved. Run 'recab copy' again to finish, or leave a program "
              "out with 'recab copy --take %s package:NAME'." % (other, other, booted), "partial_update")
+    _on_stop.append(lambda: cut_off(state))
     progress("copy", steps)
     made_same(state)
     state["changes"] = kept

@@ -159,9 +159,9 @@ void UpdatesPage::drawBlood(QVBoxLayout *column, const QString &other, const QSt
     // Which takes it, once that is known.
     if (other == QLatin1String("A") || other == QLatin1String("B")) {
         Side used{{tr("You are using this one"), tr("Locked")}, QStringLiteral("lock"), 0};
-        Side takes{{tr("Changes go in here"), tr("Open")}, QString(), 0};
-        auto *hearts = other == QLatin1String("B") ? new Hearts(used, takes, Art::None, false)
-                                                   : new Hearts(takes, used, Art::None, false);
+        Side takes{{tr("The release goes in here")}, QString(), 0};
+        auto *hearts = other == QLatin1String("B") ? new Hearts(used, takes, false)
+                                                   : new Hearts(takes, used, false);
         stage->setHearts(hearts);
         list->addWidget(hearts);
     }
@@ -285,11 +285,9 @@ void WarnDialog::drawBlood(const WarnModel &m)
 
     // Which is which, where there is room for it.
     if (!m.booted.isEmpty() && m.missing.size() <= 2 && m.problem.isEmpty()) {
-        Side used{{tr("You are using this one"), tr("Locked")}, QStringLiteral("lock"), int(m.missing.size())};
-        Side older{{tr("The system from before"), tr("Open")}, QStringLiteral("open"), 0};
-        const bool bOther = m.other == QLatin1String("B");
-        older.icon.clear();
-        auto *hearts = bOther ? new Hearts(used, older, Art::Right) : new Hearts(older, used, Art::Left);
+        Side used{{m.underBooted.words, tr("Locked")}, QStringLiteral("lock"), int(m.missing.size()), m.underBooted.heart};
+        Side older{{m.underOther.words, m.mounted ? tr("Open") : tr("Not mounted")}, QString(), 0, m.underOther.heart};
+        auto *hearts = m.other == QLatin1String("B") ? new Hearts(used, older) : new Hearts(older, used);
         hearts->fit(Width - 64);
         hearts->setArtHeight(140);
         column->addWidget(hearts);

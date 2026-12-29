@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(recab-gui VERSION 0.4.1 LANGUAGES CXX)
+project(recab-gui VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg)
 qt_add_executable(recab-gui
     src/main.cpp
     src/status.cpp
+    src/states.cpp
     src/client.cpp
     src/pages.cpp
     src/dialog.cpp
@@ -51,6 +52,8 @@ target_include_directories(recab-gui PRIVATE ../kit)
 # is newer than the find_package version above.
 target_compile_definitions(recab-gui PRIVATE QT_NO_VERSION_TAGGING)
 target_compile_options(recab-gui PRIVATE -Wall -Wextra)
+# A state that recab names and the table has no row for does not compile.
+set_source_files_properties(src/states.cpp PROPERTIES COMPILE_OPTIONS "-Werror=switch")
 target_link_libraries(recab-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
 # The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.

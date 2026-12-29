@@ -16,7 +16,10 @@ struct WarnModel {
     std::function<void()> again;
     bool partial = false;                   // recab looked and could not list everything
     QList<Act> actions;                     // after Cancel; the last one is the suggested one
-    QString booted, other;                  // the warning before a start: which is which
+    // The warning before a start: which is which, and what stands under each letter.
+    QString booted, other;
+    Under underBooted, underOther;
+    bool mounted = false;
 };
 
 class WarnDialog : public QDialog {

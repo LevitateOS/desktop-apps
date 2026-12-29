@@ -66,7 +66,7 @@ private:
     // A long change with the two bands and a bar: copy, update.
     struct Job {
         QString kind; // "copy", "update"
-        QString title, body, words, step;
+        QString title, words, step;
         int percent = -1;
         int n = 0, of = 0; // the numbered step an update is in
         QStringList notes, output;
@@ -95,12 +95,15 @@ private:
     void drawSettings();
     void drawUpdates();
     void drawDialog();
-    void listModel(HomeModel &m);
+    RootFacts facts() const;
+    Act act(Do what, const StatePage &page, const RootFacts &facts);
+    QString agentText(const StatePage &page) const;
+    QString triedWords() const;
     // Why the two roots cannot be compared, without commands.
     QString whyUnknown() const;
     void chooseModel(HomeModel &m);
     void jobModel(HomeModel &m);
-    void notices(HomeModel &m);
+    void notices(HomeModel &m, const StatePage &page);
     RowModel row(const Change &change);
     // `said`: recab's words. Its commands are left to Output; `after` follows in the window's own.
     void showOutput(const QString &title, const QString &said, QStringList lines, bool failed, const QString &after = QString(), bool stopped = false);
@@ -118,6 +121,7 @@ private:
     void startJob(Run *run, const Job &job);
     void jobEvent(const QJsonObject &event);
     void jobDone(Run *run, bool ok);
+    void startOther();
     // Picks the other root for one start and restarts. `older`, `unchecked`: the flags.
     void boot(bool older, bool unchecked);
     // Restarts as the person; where that does not work, as root.

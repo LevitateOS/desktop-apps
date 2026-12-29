@@ -1,5 +1,6 @@
 #include "window.h"
 
+#include "blood/blood.h"
 #include "closeguard.h"
 #include "firewall.h"
 #include "look.h"
@@ -28,11 +29,6 @@
 #include <utility>
 
 namespace {
-
-QString changesWords(qsizetype count)
-{
-    return count == 1 ? QObject::tr("1 change") : QObject::tr("%1 changes").arg(count);
-}
 
 QString changeName(const Change &c)
 {
@@ -65,14 +61,18 @@ QString changeKey(const Change &c)
     return c.root + QLatin1Char('|') + c.kind + QLatin1Char('|') + c.name;
 }
 
-// A unit that failed, as a person would call it: "Bluetooth".
-QString serviceName(QString unit)
+// Units that failed, as a person would call them: "Bluetooth and Cups".
+QString serviceNames(const QStringList &units)
 {
-    if (unit.endsWith(QLatin1String(".service")))
-        unit.chop(8);
-    if (!unit.isEmpty())
-        unit[0] = unit[0].toUpper();
-    return unit;
+    QStringList names;
+    for (QString unit : units) {
+        if (unit.endsWith(QLatin1String(".service")))
+            unit.chop(8);
+        if (!unit.isEmpty())
+            unit[0] = unit[0].toUpper();
+        names << unit;
+    }
+    return names.join(QObject::tr(" and "));
 }
 
 QString when(const QString &rfc3339)
@@ -309,9 +309,7 @@ void Window::reload(bool compare)
         Status status;
         bool permission = false;
         const bool understood = client_.understand(run, ok, &status, &problem, &permission);
-        // Not every account is told whether the other root can be started.
-        const bool untold = understood && !compare && !status.otherBootable && client_.asksPassword();
-        if (understood && !untold) {
+        if (understood) {
             if (compare && !passwordKept())
                 password_ = asked_;
             take(status);
@@ -319,14 +317,14 @@ void Window::reload(bool compare)
         }
         // Not a fault: only the administrator may read here, and the password
         // is still to be asked, or the person closed the dialog that asked.
-        const bool ask = untold || (client_.asksPassword() && (compare ? declined(run) : permission));
+        const bool ask = client_.asksPassword() && (compare ? declined(run) : permission);
         if (ask && !compare && passwordKept()) {
             QMetaObject::invokeMethod(this, [this] { reload(true); }, Qt::QueuedConnection);
             return;
         }
         if (ask && read_) {
             // What is shown stays; "Look" asks when the person wants it.
-            status_.byHandChecked = false;
+            status_.notLooked();
             draw();
             return;
         }
@@ -362,14 +360,15 @@ void Window::take(const Status &status)
     }
     frame_->setStatus(waitingFor_.isEmpty() ? usualStatus() : waitingFor_);
     // Looked for without being asked only while that needs no password.
-    if (!status_.byHandChecked && status_.unfinished.isEmpty() && look_ == Look::Idle && passwordKept() && !run_)
+    if (!status_.byHandChecked && canLook(status_.otherState) && look_ == Look::Idle && passwordKept() && !run_)
         startLook();
     draw();
 }
 
 QString Window::usualStatus() const
 {
-    return tr("You are using %1. It is locked, and %2 is open.").arg(booted(), other());
+    return status_.otherMount.isEmpty() ? tr("You are using %1. It is locked, and %2 is not mounted.").arg(booted(), other())
+                                        : tr("You are using %1. It is locked, and %2 is open.").arg(booted(), other());
 }
 
 void Window::wait(const QString &what)
@@ -414,8 +413,8 @@ void Window::lookDone(bool ok)
         status_ = status;
         full_ = status_.byHandChecked ? status_.changes : QList<Change>();
         look_ = Look::Idle;
-        // It could be read but the files not compared, and no unfinished change explains that.
-        if (!status_.byHandChecked && status_.unfinished.isEmpty()) {
+        // It could be read but the files not compared, and the state does not explain that.
+        if (!status_.byHandChecked && canLook(status_.otherState)) {
             look_ = Look::Failed;
             lookProblem_ = tr("recab could not compare the files.");
             lookSaid_ = QString::fromUtf8(run->answer());
@@ -493,22 +492,143 @@ void Window::draw()
         drawHome();
 }
 
+// What the table (states.h) needs besides the two states, in words for a person.
+RootFacts Window::facts() const
+{
+    const Status &s = status_;
+    RootFacts f;
+    f.booted = booted();
+    f.other = other();
+    f.goesToOther = s.bootDefault == other();
+    f.mine = int(s.changesOf(booted()).size());
+    f.its = int(s.changesOf(other()).size());
+    f.mounted = !s.otherMount.isEmpty();
+    f.release = hasRelease(s.changesOf(other()));
+    f.looking = lookRun_ != nullptr;
+    f.failed = s.newFailures.isEmpty() ? tr("Something did not start.")
+                                       : tr("%1 did not start.").arg(serviceNames(s.newFailures));
+    if (f.goesToOther)
+        f.failed += QLatin1Char(' ') + tr("It did start on %1.").arg(other());
+    if (s.write) {
+        f.what = s.write->what;
+        f.running = s.write->running;
+        f.version = s.write->release;
+    }
+    f.found = plain(s.otherProblems).join(QLatin1Char(' '));
+    if (f.found.isEmpty())
+        f.found = tr("The checks at this start found a problem.");
+    f.tried = triedWords();
+    f.why = whyUnknown();
+    if (view_ == View::Job) {
+        // What this window writes: `status` is read again when it is done.
+        f.what = job_.kind == QLatin1String("update") ? WriteKind::Update : WriteKind::Copy;
+        f.running = true;
+        f.version.clear();
+        f.again = job_.reinstall;
+    }
+    return f;
+}
+
+// What failed when the other one was started, and when.
+QString Window::triedWords() const
+{
+    if (!status_.tried)
+        return QString();
+    const Status::Tried &t = *status_.tried;
+    const QString names = serviceNames(t.failures), at = when(t.foundAt);
+    if (t.restarted)
+        return names.isEmpty() ? tr("It did not finish starting (%1).").arg(at)
+                               : tr("It did not finish starting (%1). Not started: %2.").arg(at, names);
+    return names.isEmpty() ? tr("Something did not start there (%1).").arg(at)
+                           : tr("%1 did not start there (%2).").arg(names, at);
+}
+
+// The request for an agent: what the page says, then what recab said, as it said it.
+QString Window::agentText(const StatePage &page) const
+{
+    const Status &s = status_;
+    QStringList all{page.headline + QLatin1Char('.'), page.line};
+    if (page.beside)
+        all << page.beside->title + QLatin1String(". ") + page.beside->words;
+    all << QString();
+    all << tr("Root in use: %1. The other root: %2, %3.")
+               .arg(booted(), other(), s.otherMount.isEmpty() ? tr("not mounted") : tr("mounted at %1").arg(s.otherMount));
+    if (!s.newFailures.isEmpty())
+        all << tr("Failed units on root %1: %2.").arg(booted(), s.newFailures.join(QStringLiteral(", ")));
+    if (s.tried)
+        all << tr("Root %1 was tried, found at %2. %3: %4.")
+                   .arg(other(), s.tried->foundAt, s.tried->restarted ? tr("Its start did not finish, units") : tr("Failed units"),
+                        s.tried->failures.isEmpty() ? tr("none named") : s.tried->failures.join(QStringLiteral(", ")));
+    if (s.write && !s.write->since.isEmpty())
+        all << tr("The write into root %1 began at %2.").arg(other(), s.write->since);
+    if (s.write && !s.write->by.isEmpty())
+        all << tr("What wrote: %1").arg(s.write->by);
+    all += s.otherProblems;
+    if (!s.relationNote.isEmpty())
+        all << s.relationNote;
+    return all.join(QLatin1Char('\n')).trimmed();
+}
+
+Act Window::act(Do what, const StatePage &page, const RootFacts &f)
+{
+    Act a{labelOf(what, f), nullptr};
+    switch (what) {
+    case Do::CopyForAgent: {
+        const QString words = agentText(page);
+        a.go = [words] { QApplication::clipboard()->setText(words); };
+        break;
+    }
+    case Do::Copy:
+        a.go = [this] { startCopy(); };
+        if (page.beside && !page.beside->warn)
+            a.tip = page.beside->title + QLatin1String(". ") + page.beside->words;
+        break;
+    case Do::Restart:
+    case Do::StartAgain:
+        a.go = [this] { startOther(); };
+        break;
+    case Do::StartOlder:
+        a.go = [this] { warn(Warn::Start); };
+        break;
+    case Do::Files:
+        a.go = [this] { openFiles(); };
+        a.tip = status_.otherMount;
+        break;
+    case Do::Look:
+        a.go = [this] {
+            startLook(true);
+            draw();
+        };
+        a.enabled = !lookRun_;
+        a.tip = client_.asksPassword() ? tr("It asks for the administrator password") : QString();
+        break;
+    case Do::NewestRelease:
+        a.go = [this] { startUpdate(false); };
+        break;
+    case Do::Keep:
+        a.go = [this] { keep(); };
+        break;
+    }
+    return a;
+}
+
 void Window::drawHome()
 {
     HomeModel m;
-    const QList<Change> mine = status_.changesOf(booted()), its = status_.changesOf(other());
-    const bool fork = !mine.isEmpty() && !its.isEmpty();
-    const bool choosing = view_ == View::Choose;
-    m.bands.apart = !mine.isEmpty() || !its.isEmpty();
+    const RootFacts f = facts();
+    const bool job = view_ == View::Job, choosing = view_ == View::Choose;
+    const StatePage page = pageFor(status_.bootedState, job ? OtherState::BeingWritten : status_.otherState, f);
+    m.bands.apart = !page.together;
     for (int i = 0; i < 2; ++i) {
         LaneModel &lane = m.bands.lanes[i];
         lane.letter = i == 0 ? QStringLiteral("A") : QStringLiteral("B");
         lane.booted = lane.letter == booted();
-        const QList<Change> &own = lane.booted ? mine : its;
-        const bool old = !lane.booted && !mine.isEmpty();
-        lane.word = lane.booted ? tr("Locked") : tr("Open");
-        lane.note = lane.booted ? tr("You are using this one") : old ? tr("The system from before") : tr("Changes go in here");
+        const Under &under = lane.booted ? page.booted : page.other;
+        lane.word = lane.booted ? tr("Locked") : f.mounted ? tr("Open") : tr("Not mounted");
+        lane.note = under.words;
+        lane.heart = under.heart;
         if (choosing && !lane.booted && !plan_.cannotTell()) {
+            // What it will have.
             for (const CopyItem &item : std::as_const(plan_.items)) {
                 if (item.fate == QLatin1String("put_back"))
                     ++lane.ring;
@@ -519,39 +639,68 @@ void Window::drawHome()
             }
             lane.side = tr("Will have all of this");
         } else {
-            (lane.booted ? lane.full : lane.ring) = int(own.size());
-            lane.side = !own.isEmpty() ? (fork ? tr("%1 of its own").arg(changesWords(own.size())) : changesWords(own.size()))
-                        : lane.booted    ? tr("No changes")
-                        : mine.isEmpty() ? QString()
-                                         : tr("Missing %1").arg(changesWords(mine.size()));
-            lane.warn = old;
-            // Not compared, and nothing listed: what it lacks or has is not known.
-            if (!lane.booted && own.isEmpty() && status_.relation == QLatin1String("unknown") && !status_.byHandChecked) {
-                lane.note = tr("Changes go in here");
-                lane.side = tr("Not compared");
-                lane.warn = false;
-            }
+            (lane.booted ? lane.full : lane.ring) = under.beats;
+            // The words under the other letter have its number already.
+            if (lane.booted && under.beats > 0)
+                lane.side = changesWords(under.beats);
         }
     }
-
-    // A root that a change did not finish in is not A or B yet.
-    if (view_ != View::Job && (status_.otherCannotStart() || status_.copyUnfinished())) {
-        m.bands.apart = true;
-        for (LaneModel &lane : m.bands.lanes) {
-            lane.full = lane.ring = 0;
-            lane.side = lane.booted ? QString() : tr("Not finished");
-            lane.warn = !lane.booted;
-            if (!lane.booted)
-                lane.note = tr("Cannot be started yet");
-        }
-    }
-
-    if (view_ == View::Job)
-        jobModel(m);
-    else if (choosing)
+    if (choosing) {
         chooseModel(m);
-    else
-        listModel(m);
+        home_->show(m);
+        return;
+    }
+
+    m.title = page.headline;
+    m.body = page.line;
+    m.failure = page.failure;
+    if (page.beside) {
+        NoticeModel n{page.beside->title, {page.beside->words}, page.beside->warn, {}};
+        if (!run_)
+            for (const Do what : page.beside->acts)
+                n.actions << act(what, page, f);
+        m.notices << n;
+    }
+    if (job) {
+        jobModel(m);
+        home_->show(m);
+        return;
+    }
+    if (page.offered)
+        notices(m, page);
+    if (page.writing) {
+        m.panel = HomeModel::Copy;
+        m.copyWords = status_.write && !status_.write->since.isEmpty() ? tr("It began on %1.").arg(when(status_.write->since))
+                                                                      : tr("It is not finished yet.");
+        m.copyStep = m.copyWords;
+    }
+    if (page.listed) {
+        for (const QString &letter : {booted(), other()})
+            for (const Change &change : status_.changesOf(letter))
+                m.rows << row(change);
+        m.looking = f.looking;
+    }
+    // Nothing differs, and nothing else is to be said.
+    if (page.together && status_.byHandChecked && !page.listed && m.notices.isEmpty()) {
+        m.panel = HomeModel::Empty;
+        m.emptyTitle = tr("Nothing is different");
+        m.emptyWords = tr("Ask your AI for a change, or change files in %1 yourself. Whatever is different shows up here.")
+                           .arg(other());
+    }
+    if (page.main) {
+        Act main = act(*page.main, page, f);
+        main.def = true;
+        main.tone = page.red ? Act::Main : Act::Bone;
+        m.actions << main;
+    }
+    for (qsizetype i = 0; i < page.also.size(); ++i) {
+        Act one = act(page.also[i], page, f);
+        one.tone = i == 2 || page.also[i] == Do::Files ? Act::Quiet : Act::Line;
+        m.actions << one;
+    }
+    // The usual look has the main button at the right end.
+    if (!bloodLook())
+        std::reverse(m.actions.begin(), m.actions.end());
     home_->show(m);
 }
 
@@ -585,9 +734,22 @@ RowModel Window::row(const Change &c)
     return r;
 }
 
-void Window::notices(HomeModel &m)
+// The facts that change no state, each on its own.
+void Window::notices(HomeModel &m, const StatePage &page)
 {
     const Status &s = status_;
+    if (s.settings == QLatin1String("temporary"))
+        m.notices << NoticeModel{tr("This start uses the settings the system ships"),
+                                 {tr("Changes to settings made now are lost at the next start.")},
+                                 true,
+                                 {}};
+    if (s.startup == QLatin1String("inconclusive") && s.bootDefault == booted())
+        m.notices << NoticeModel{tr("%1 did not finish starting").arg(booted()),
+                                 {tr("The next start uses it all the same.")},
+                                 true,
+                                 {}};
+    if (s.tried && s.tried->changedSince)
+        m.notices << NoticeModel{tr("%1 did not start well before this change").arg(other()), {triedWords()}, false, {}};
     if (!s.setAside.fstab.isEmpty())
         m.notices << NoticeModel{
             tr("Your change to /etc/fstab was set aside"),
@@ -596,31 +758,8 @@ void Window::notices(HomeModel &m)
                  .arg(s.otherMount.isEmpty() ? QStringLiteral("/run/recab/other") : s.otherMount, other())},
             true,
             {}};
-    if ((s.unfinished == QLatin1String("recipe") && !s.otherCannotStart()) || (s.unfinished.isEmpty() && s.otherWriting))
-        m.notices << NoticeModel{tr("A change into %1 is not finished").arg(other()),
-                                 {tr("Recipe is still writing into %1, or was interrupted. Wait for it, or ask for the change again.")
-                                      .arg(other())},
-                                 true,
-                                 {}};
-    if (s.otherUnhealthy()) {
-        QStringList words = plain(s.otherProblems);
-        if (words.isEmpty())
-            words << tr("The checks at this start found a problem.");
-        words << tr("Copying %1 to %2 may fix this.").arg(booted(), other());
-        m.notices << NoticeModel{tr("%1 should not be started").arg(other()), words, true, {}};
-    }
     if (const QStringList notes = plain(s.otherNotes); !notes.isEmpty())
         m.notices << NoticeModel{tr("About %1").arg(other()), notes, false, {}};
-    if (s.notDefault() && s.startup != QLatin1String("held_back")) {
-        const bool starting = s.startup == QLatin1String("starting");
-        m.notices << NoticeModel{
-            starting ? tr("%1 is still starting").arg(booted()) : tr("The next start does not use %1").arg(booted()),
-            {starting ? tr("When it has started well it stays. You can also keep it now.")
-                      : tr("It goes back to %1, unless you keep %2.").arg(s.bootDefault.isEmpty() ? other() : s.bootDefault, booted()),
-             },
-            true,
-            {{tr("Keep %1").arg(booted()), [this] { keep(); }}}};
-    }
     if (s.nextOnce == other())
         m.notices << NoticeModel{tr("%1 is used at the next start, once").arg(other()), {}, false,
                                  {{tr("Do not start %1").arg(other()), [this] {
@@ -652,139 +791,49 @@ void Window::notices(HomeModel &m)
             {tr("You can use the original under Settings of both.")},
             true,
             {{tr("Settings of both"), [this] { frame_->choose("settings"); }}}};
-    if (!s.byHandChecked && s.unfinished.isEmpty() && !s.otherCannotStart() && !lookRun_) {
+    if (s.byHandChecked || !canLook(s.otherState) || lookRun_)
+        return;
+    NoticeModel n;
+    n.warn = look_ != Look::Idle;
+    if (page.main == Do::Look) {
+        // The page says it, and has the button: only how the last look ended is left.
+        if (look_ == Look::Idle)
+            return;
+        n.title = lookProblem_;
+    } else {
         // recab still lists what its last look found: more may have changed since.
         const bool listed = std::any_of(s.changes.cbegin(), s.changes.cend(), [](const Change &c) { return c.byHand; });
-        NoticeModel n{listed                ? tr("There may be more changes made by hand")
-                      : look_ == Look::Idle ? tr("Changes made by hand were not looked for yet")
-                                            : tr("Changes made by hand were not looked for"),
-                      {},
-                      look_ != Look::Idle,
-                      {{look_ == Look::Failed ? tr("Try again") : tr("Look"),
-                        [this] {
-                            startLook(true);
-                            draw();
-                        },
-                        false, true, client_.asksPassword() ? tr("It asks for the administrator password") : QString()}}};
+        n.title = listed                ? tr("There may be more changes made by hand")
+                  : look_ == Look::Idle ? tr("Changes made by hand were not looked for yet")
+                                        : tr("Changes made by hand were not looked for");
         if (look_ != Look::Idle)
             n.words << lookProblem_;
-        if (look_ == Look::Failed) {
-            const QString said = lookSaid_;
-            n.actions << Act{tr("Copy for agent"), [said] { QApplication::clipboard()->setText(said); }};
-        }
-        m.notices << n;
+        Act again = act(Do::Look, page, facts());
+        if (look_ == Look::Failed)
+            again.label = tr("Try again");
+        n.actions << again;
     }
+    if (look_ == Look::Failed) {
+        const QString said = lookSaid_;
+        n.actions << Act{tr("Copy for agent"), [said] { QApplication::clipboard()->setText(said); }};
+    }
+    m.notices << n;
 }
 
-// Why the two roots cannot be compared; empty when recab gave no reason.
+// Why the two roots cannot be compared, and what makes it possible again.
 QString Window::whyUnknown() const
 {
-    // recab's words for this only say to run the command again.
-    if (status_.unfinished == QLatin1String("recipe"))
-        return tr("A change into %1 did not finish.").arg(other());
-    return plain(status_.relationNote);
-}
-
-void Window::listModel(HomeModel &m)
-{
-    const Status &s = status_;
-    const QList<Change> mine = s.changesOf(booted()), its = s.changesOf(other());
-    const bool split = !mine.isEmpty() || !its.isEmpty();
-    const bool held = s.startup == QLatin1String("held_back");
-    const bool unknown = s.relation == QLatin1String("unknown");
-    const Act startOlder{tr("Start %1...").arg(other()), [this] { warn(Warn::Start); }, false, !s.otherCannotStart()};
-    const Act copy{tr("Copy %1 to %2").arg(booted(), other()), [this] { startCopy(); }};
-    Act suggestedCopy = copy;
-    suggestedCopy.def = true;
-
-    if (held) {
-        m.title = tr("%1 is running, but not everything started").arg(booted());
-        m.body = tr("The next start goes back to %1, unless you keep %2.").arg(other(), booted());
-        QStringList failed;
-        for (const QString &unit : s.newFailures)
-            failed << serviceName(unit);
-        const QString title = failed.isEmpty() ? tr("A service did not start")
-                                               : tr("%1 did not start").arg(failed.join(tr(" and ")));
-        const QString words = tr("It did start on %1. All other services are running.").arg(other());
-        const QString agent = tr("%1 on root %2.\n%3 It did not happen on root %4. Failed units: %5.")
-                                  .arg(title, booted(), words, other(), s.newFailures.join(QStringLiteral(", ")));
-        m.notices << NoticeModel{title, {words}, true,
-                                 {{tr("Copy for agent"), [agent] { QApplication::clipboard()->setText(agent); }}}};
-        m.held = true;
-        Act quietCopy = copy;
-        quietCopy.tone = Act::Quiet;
-        m.actions = {quietCopy,
-                     {tr("Keep %1").arg(booted()), [this] { keep(); }},
-                     {tr("Restart into %1").arg(other()),
-                      [this] { restart(other(), QString()); }, true, true, {}, Act::Line}};
-        return;
-    }
-
-    notices(m);
-    for (const Change &change : mine)
-        m.rows << row(change);
-    for (const Change &change : its)
-        m.rows << row(change);
-    m.looking = lookRun_ != nullptr;
-
-    const Act files{tr("Open the files of %1").arg(other()), [this] { openFiles(); }, false, !s.otherMount.isEmpty(),
-                    s.otherMount.isEmpty() ? tr("%1 is not mounted").arg(other()) : s.otherMount};
-    if (s.copyUnfinished() || s.otherCannotStart()) {
-        m.title = tr("%1 is not finished").arg(other());
-        m.body = tr("Copy %1 to %2 to finish it.").arg(booted(), other());
-        m.notices.prepend({s.unfinished == QLatin1String("recipe") ? tr("A change into %1 did not finish").arg(other())
-                                                                   : tr("A copy or update into %1 did not finish").arg(other()),
-                           {tr("%1 cannot be started until this is finished. %2, which you are using, is untouched.")
-                                .arg(other(), booted())},
-                           true,
-                           {}});
-        m.actions = {suggestedCopy};
-    } else if (!split && m.looking) {
-        m.title = tr("Looking at %1").arg(other());
-        m.body = tr("recab compares the files of %1 with how they were when A and B were last the same.").arg(other());
-        m.actions = {copy};
-    } else if (unknown) {
-        m.title = tr("recab cannot tell how A and B compare");
-        const QString why = whyUnknown();
-        m.body = why.isEmpty() ? tr("There is no record yet of when they were last the same. Copy %1 to %2 once, and recab "
-                                    "can tell from then on.")
-                                     .arg(booted(), other())
-                               : why;
-        Act quietFiles = files;
-        quietFiles.tone = Act::Quiet;
-        m.actions = {quietFiles, startOlder, suggestedCopy};
-    } else if (!split) {
-        m.title = s.byHandChecked ? tr("A and B are the same") : tr("A and B have the same programs");
-        m.body = tr("You are using %1. Changes go into %2, so there is always one that works.").arg(booted(), other());
-        Act boneFiles = files;
-        boneFiles.tone = files.enabled ? Act::Bone : Act::Auto;
-        m.actions = {boneFiles, copy,
-                     {tr("Put the newest release in %1").arg(other()), [this] { startUpdate(false); }, true, true, {},
-                      files.enabled ? Act::Line : Act::Auto}};
-        if (m.notices.isEmpty()) {
-            m.panel = HomeModel::Empty;
-            m.emptyTitle = tr("Nothing is different");
-            m.emptyWords = tr("Ask your AI for a change, or change files in %1 yourself. Whatever is different shows up here.")
-                               .arg(other());
-        }
-    } else if (!mine.isEmpty() && !its.isEmpty()) {
-        m.title = tr("A and B each have changes the other does not");
-        m.body = hasRelease(its)
-                     ? tr("%1 holds another release, waiting to be started. Copying %2 to %1 removes that release.")
-                           .arg(other(), booted())
-                     : tr("Copying %1 to %2 can keep what only %2 has.").arg(booted(), other());
-        m.actions = {startOlder, suggestedCopy};
-    } else if (!its.isEmpty()) {
-        m.title = tr("%1 has %2 to try").arg(other(), changesWords(its.size()));
-        m.body = tr("Restart to use %1. If it does not start, this computer starts %2 again by itself.").arg(other(), booted());
-        m.actions = {copy, {tr("Restart into %1").arg(other()), [this] { boot(false, false); }, true, true, {},
-                            // Not red while the page says it should not be started.
-                            s.otherUnhealthy() ? Act::Auto : Act::Main}};
-    } else {
-        m.title = tr("%1 is older than %2").arg(other(), booted());
-        m.body = tr("It is your way back, until you copy %1 to it.").arg(booted());
-        m.actions = {startOlder, suggestedCopy};
-    }
+    if (status_.relationNote.isEmpty())
+        return tr("There is no record yet of when they were last the same. Copy %1 to %2 once, and recab can tell from then on.")
+            .arg(booted(), other());
+    const QString why = plain(status_.relationNote);
+    // Where recab names a command for it, that is the button.
+    if (why == status_.relationNote)
+        return why;
+    const QString way = !status_.byHandChecked && look_ == Look::Idle
+        ? tr("\u201cLook\u201d reads both, and then recab can tell.")
+        : tr("Copy %1 to %2, and recab can tell from then on.").arg(booted(), other());
+    return why.isEmpty() ? way : why + QLatin1Char(' ') + way;
 }
 
 void Window::chooseModel(HomeModel &m)
@@ -874,8 +923,7 @@ void Window::chooseModel(HomeModel &m)
 
 void Window::jobModel(HomeModel &m)
 {
-    m.title = job_.title;
-    m.body = job_.body;
+    m.output = true;
     m.panel = HomeModel::Copy;
     m.copyWords = job_.words;
     m.copyStep = job_.words;
@@ -1074,8 +1122,7 @@ void Window::drawDialog()
         };
     }
     // recab has looked and could not list everything: the choice is still the person's.
-    w.partial = !w.waiting && look_ != Look::Declined && !status_.byHandChecked && !status_.otherCannotStart()
-                && !status_.copyUnfinished();
+    w.partial = !w.waiting && look_ != Look::Declined && !status_.byHandChecked && canLook(status_.otherState);
     const bool unknown = status_.relation == QLatin1String("unknown");
     const QString why = unknown || w.partial ? whyUnknown() : QString();
     const QString reason = why.isEmpty() ? QString() : QLatin1Char(' ') + why;
@@ -1092,11 +1139,22 @@ void Window::drawDialog()
                             .arg(booted(), other()))
                  + reason;
     }
+    // Its checks found something: that is said here, and starting it from here is starting it all the same.
+    const RootFacts f = facts();
+    const bool found = status_.otherState == OtherState::ShouldNotStart;
+    if (found) {
+        w.head = tr("%1 should not be started").arg(other());
+        w.body = f.found + (w.missing.isEmpty() ? QString() : QLatin1Char(' ') + tr("These are in %1, but not in %2.").arg(booted(), other()));
+    }
     w.booted = booted();
     w.other = other();
-    w.actions = {{tr("Start the older %1").arg(other()), [this] {
+    const StatePage page = pageFor(status_.bootedState, status_.otherState, f);
+    w.underBooted = page.booted;
+    w.underOther = page.other;
+    w.mounted = f.mounted;
+    w.actions = {{found ? tr("Start %1 anyway").arg(other()) : tr("Start the older %1").arg(other()), [this, found] {
                       closeDialog();
-                      boot(true, false);
+                      boot(true, found);
                   }},
                  {tr("Copy %1 to %2 first").arg(booted(), other()), [this] {
                       closeDialog();
@@ -1118,11 +1176,11 @@ void Window::warn(Warn kind)
         // Comparing settings holds recab's lock: it is ended first.
         if (compareRun_)
             afterLooking([this] {
-                if (warn_ != Warn::None && !status_.otherCannotStart())
+                if (warn_ != Warn::None && canLook(status_.otherState))
                     startLook(true);
                 drawDialog();
             });
-        else if (!status_.otherCannotStart())
+        else if (canLook(status_.otherState))
             startLook(true);
     }
     drawDialog();
@@ -1209,7 +1267,6 @@ void Window::runCopy(const RecabClient::Takes &takes)
     Job job;
     job.kind = QStringLiteral("copy");
     job.title = tr("Copying %1 to %2").arg(booted(), other());
-    job.body = tr("You can keep using %1. %2 cannot be started until this is finished.").arg(booted(), other());
     job.words = tr("%1 goes into %2").arg(booted(), other());
     releaseWaiting_ = hasRelease(status_.changesOf(other()));
     releaseRemoved_ = false;
@@ -1226,7 +1283,6 @@ void Window::runUpdate(bool reinstall, const RecabClient::Takes &takes)
     job.reinstall = reinstall;
     job.title = reinstall ? tr("Reinstalling the release in %1").arg(other())
                           : tr("Putting the newest release in %1").arg(other());
-    job.body = tr("You can keep using %1. %2 cannot be started until this is finished.").arg(booted(), other());
     job.words = tr("Then the release goes into %1").arg(other());
     upToDate_.clear();
     menu_.clear();
@@ -1444,6 +1500,17 @@ void Window::jobDone(Run *run, bool ok)
     }
     showOutput(title, shown, output, true, untouched + QLatin1Char(' ') + tr("Go back and try again, or copy this for your agent."));
     reload();
+}
+
+// "Restart into B", "Start B again".
+void Window::startOther()
+{
+    if (status_.bootDefault == other())
+        restart(other(), QString()); // the next start goes there by itself
+    else if (!status_.changesOf(booted()).isEmpty() || status_.relation == QLatin1String("unknown"))
+        warn(Warn::Start);
+    else
+        boot(false, false);
 }
 
 void Window::boot(bool older, bool unchecked)

@@ -1,7 +1,8 @@
-// What recab says as JSON, as structs: `status --json` (schema 13) with how the
-// two roots relate and what differs, the answer of `changes --json`, the plan of
-// the plan of a copy and the settings of `compare --json`.
+// What recab says as JSON, as structs: `status --json` (schema 13) with the state
+// of each root and what differs, the answer of `changes --json`, the plan of a copy and the settings of `compare --json`.
 #pragma once
+
+#include "states.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -28,19 +29,20 @@ struct Change {
 
 struct Status {
     QString booted, other; // "A" or "B"
+    // The state of each, as recab names it: states.h says what the page says for them.
+    BootedState bootedState = BootedState::Unknown;
+    OtherState otherState = OtherState::NotComparable;
     QString otherMount;    // empty: the other root is not mounted
-    std::optional<bool> otherBootable; // empty: recab does not tell this account
     QString bootDefault;   // empty: the boot default names neither root
     QString nextOnce;      // empty: no one-time pick
 
     // "same", "ahead" (only the other root has changes), "behind" (only the
     // booted root), "both" or "unknown".
     QString relation = QStringLiteral("unknown");
-    // Why the relation cannot be told or the other root is not whole, in recab's
+    // Why the relation cannot be told, in recab's
     // words; they can name commands. May be empty.
     QString relationNote;
     QList<Change> changes;
-    QString unfinished; // into the other root: "copy", "recipe" or empty
     bool byHandChecked = false; // false: files were not compared since the last write
 
     // The settings in /etc: "shared", "temporary", "locked", or empty when the
@@ -66,11 +68,25 @@ struct Status {
     QList<SavePoint> savePoints; // newest first
     // Waiting for the next boot: "reset fstab", "restore before-3".
     QStringList requests;
-    // A Recipe write into the other root that began and is not recorded as finished.
-    bool otherWriting = false;
+    // The write into the other root that is not recorded as finished.
+    struct Write {
+        WriteKind what = WriteKind::Copy;
+        std::optional<bool> running; // empty: that cannot be told
+        QString since;               // RFC 3339; may be empty
+        QString by;                  // the command of a Recipe change; may be empty
+        QString release;             // the version an update puts in; may be empty
+    };
+    std::optional<Write> write;
+    // The other root was tried, did not start well, and has not started well since.
+    struct Tried {
+        QString foundAt; // RFC 3339
+        QStringList failures;
+        bool restarted = false; // its start did not finish; else something in it failed
+        QString backTo;         // empty: no root was the default
+        bool changedSince = false;
+    };
+    std::optional<Tried> tried;
 
-    // The booted root is the boot default. Empty when recab did not say.
-    std::optional<bool> bootedIsDefault;
     // This boot's start: "starting", "default", "made_default", "held_back",
     // "restarting", "inconclusive", or "unknown".
     QString startup = QStringLiteral("unknown");
@@ -78,14 +94,10 @@ struct Status {
     QStringList newFailures;
     // Why the other root should not be started (its checks of this boot), and
     // facts about it that do not stop it.
-    std::optional<bool> otherHealthy;
     QStringList otherProblems, otherNotes;
 
-    bool notDefault() const { return bootedIsDefault.has_value() && !*bootedIsDefault; }
-    // A copy that was cut off: running it again finishes it.
-    bool copyUnfinished() const { return !unfinished.isEmpty() && unfinished != QLatin1String("recipe"); }
-    bool otherCannotStart() const { return otherBootable.has_value() && !*otherBootable; }
-    bool otherUnhealthy() const { return otherHealthy.has_value() && !*otherHealthy; }
+    // Files may have changed since these were read, and nobody looked: as recab says it then.
+    void notLooked();
     bool requested(const QString &line) const { return requests.contains(line); }
     // The changes root `letter` has and the other root does not.
     QList<Change> changesOf(const QString &letter) const;

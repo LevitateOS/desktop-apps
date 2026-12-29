@@ -66,6 +66,13 @@ QList<Change> Status::changesOf(const QString &letter) const
     return own;
 }
 
+void Status::notLooked()
+{
+    byHandChecked = false;
+    if (otherState == OtherState::Same)
+        otherState = OtherState::SameNotChecked;
+}
+
 Status Status::fromJson(const QJsonObject &object, QString *error)
 {
     Status s;
@@ -82,16 +89,44 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
         *error = QObject::tr("recab did not say which root is booted and which is the other.");
         return s;
     }
+    const QString bootedWord = object["booted_state"].toString(), otherWord = object["other_state"].toString();
+    if (bootedWord.isEmpty() || otherWord.isEmpty()) {
+        *error = QObject::tr("recab did not say which state A and B are in: this window needs recab 0.5.0. "
+                             "Update the system, then open Recab again.");
+        return s;
+    }
+    const auto bootedState = ::bootedState(bootedWord);
+    const auto otherState = ::otherState(otherWord);
+    if (!bootedState || !otherState) {
+        *error = QObject::tr("recab named a state this window does not know (%1). Update the system, then open Recab again.")
+                     .arg(bootedState ? otherWord : bootedWord);
+        return s;
+    }
+    s.bootedState = *bootedState;
+    s.otherState = *otherState;
+    if (const QJsonObject write = object["other_write"].toObject(); !write.isEmpty()) {
+        const auto what = writeKind(write["what"].toString());
+        if (!what) {
+            *error = QObject::tr("recab named a change this window does not know (%1). Update the system, then open Recab again.")
+                         .arg(write["what"].toString());
+            return s;
+        }
+        s.write = Write{*what, std::nullopt, write["since"].toString(), write["by"].toString(),
+                        write["release"].toObject()["version"].toString()};
+        if (write["running"].isBool())
+            s.write->running = write["running"].toBool();
+    }
+    if (const QJsonObject tried = object["other_did_not_start"].toObject(); !tried.isEmpty())
+        s.tried = Tried{tried["found_at"].toString(), strings(tried["failures"]),
+                        tried["how"].toString() == QLatin1String("restarted"), tried["back_to"].toString(),
+                        tried["changed_since"].toBool()};
     s.otherMount = object["other_mount"].toString();
-    if (object["other_bootable"].isBool())
-        s.otherBootable = object["other_bootable"].toBool();
     s.bootDefault = object["boot_default"].toString();
     s.nextOnce = object["next_boot_once"].toString();
 
     if (!object["relation"].toString().isEmpty())
         s.relation = object["relation"].toString();
     s.relationNote = object["relation_note"].toString();
-    s.unfinished = object["unfinished"].toString();
     s.changes = Change::list(object["changes"]);
     s.byHandChecked = object["by_hand_checked"].toBool();
     s.settings = object["settings"].toString();
@@ -116,15 +151,9 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
             s.savePoints << one;
     }
     s.requests = strings(object["settings_requests"]);
-    s.otherWriting = !object["other_writing"].toObject().isEmpty();
-
-    if (object["booted_is_default"].isBool())
-        s.bootedIsDefault = object["booted_is_default"].toBool();
     if (!object["startup"].toString().isEmpty())
         s.startup = object["startup"].toString();
     s.newFailures = strings(object["new_failures"]);
-    if (object["other_healthy"].isBool())
-        s.otherHealthy = object["other_healthy"].toBool();
     s.otherProblems = strings(object["other_problems"]);
     s.otherNotes = strings(object["other_notes"]);
     return s;

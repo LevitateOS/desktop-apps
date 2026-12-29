@@ -235,10 +235,16 @@ void HomePage::show(const HomeModel &m)
     bands_->setModel(m.bands);
     column->addWidget(bands_);
 
-    QScrollArea *area = nullptr;
-    QVBoxLayout *list = scrollBox(column, 1, &area);
-    scroll_ = area;
-    rows(list, m);
+    // No empty box.
+    if (m.panel == HomeModel::List && m.notices.isEmpty() && m.rows.isEmpty() && !m.looking) {
+        scroll_ = nullptr;
+        column->addStretch(1);
+    } else {
+        QScrollArea *area = nullptr;
+        QVBoxLayout *list = scrollBox(column, 1, &area);
+        scroll_ = area;
+        rows(list, m);
+    }
     column->addLayout(actionRow(m.actions));
     // The row keeps its height when it holds nothing, so the list does not jump.
     if (m.actions.isEmpty())
@@ -447,6 +453,14 @@ void HomePage::progress(int percent, const QString &step, const QStringList &not
     }
     amount_->setText(percent < 0 ? QString() : tr("%1%").arg(percent));
     notes_->setText(notes.join(QLatin1Char('\n')));
+}
+
+QString HomePage::mainButton() const
+{
+    for (QPushButton *button : findChildren<QPushButton *>())
+        if (button->isDefault() && button->isVisibleTo(this))
+            return button->text();
+    return QString();
 }
 
 int HomePage::percentShown() const

@@ -1,6 +1,8 @@
 // What the pages of the BloodLoss look of this app share.
 #pragma once
 
+#include "../states.h"
+
 #include "blood/blocks.h"
 
 #include <QScrollArea>
@@ -21,12 +23,13 @@ struct Side {
     QStringList lines; // under the letter
     QString icon;      // "lock" or "open", beside the letter; empty: none
     int changes = 0;
+    Heart heart = Heart::Lit;
 };
 
 class Hearts : public QWidget {
 public:
-    // `dim`: the heart of one that is older or being written; `pulse`: false for none.
-    Hearts(const Side &a, const Side &b, blood::Art::Dim dim = blood::Art::None, bool pulse = true);
+    // `pulse`: false for none.
+    Hearts(const Side &a, const Side &b, bool pulse = true);
     void setArtHeight(int height);
     // In a short window: smaller letters and a lower pulse.
     void setCompact(bool on);
@@ -38,7 +41,7 @@ protected:
 private:
     void beats();
     QWidget *a_;
-    blood::Art *art_;
+    QWidget *art_;
     QWidget *b_;
     QList<QLabel *> letters_;
     blood::Pulse *pulse_ = nullptr;

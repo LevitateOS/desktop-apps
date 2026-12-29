@@ -2,14 +2,18 @@
 // the mark in front of a change, and the screen while the computer restarts.
 #pragma once
 
+#include "states.h"
+
 #include <QLabel>
 #include <QProgressBar>
 #include <QWidget>
 
-// What the bands say. `lanes[0]` is A (on top), `lanes[1]` is B.
+// What the bands say: the word beside the lock, what stands under the letter (`note`), and
+// at the right end the number of dots or what a copy gives it (`side`). `lanes[0]` is A (on top), `lanes[1]` is B.
 struct LaneModel {
     QString letter, word, note, side;
-    bool booted = false, warn = false;
+    bool booted = false;
+    Heart heart = Heart::Lit;
     int full = 0, ring = 0; // the dots: changes in the booted root, in the other
 };
 

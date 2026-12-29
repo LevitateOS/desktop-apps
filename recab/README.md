@@ -16,43 +16,44 @@ which one is used ("You are using A. It is locked, and B is open.") and has
 
 ### A and B
 
-At the top, two bands, A above B. They touch when the two are the same and part
-when they differ, with a dot for each change (no dots when they do not all fit).
-Below them the changes: programs by name, files changed by hand as their path or
-as "340 files in /usr/local" with **Show files**, each with "Only in A" or "Only
-in B". While files are still being compared a row says "Looking for changes made
+At the top, two bands, A above B, each with what is true of it under its letter. They touch
+when the two are the same and part when they differ, with a dot for each change (no dots when
+they do not all fit). Below them the changes: programs by name, files changed by hand as their path or
+as "340 files in /usr/local" with **Show files**, each with "Only in A" or "Only in B".
+
+**What the page says** follows from the two states recab names, `booted_state` and `other_state`,
+and from nothing else: the headline, the line, the main button (the one Enter presses), the other
+buttons, the words under each letter, and how each heart or band is drawn. The table is recab's
+[`docs/states.md`](https://github.com/LevitateOS/recab/blob/main/docs/states.md); here it is one
+function, `pageFor` in `src/states.cpp`, and both looks draw its answer. A state without a row does not
+compile. A status without the two states, or with a word this window does not know, is an error page.
+
+While recab copies or updates from this window, that leads. Otherwise the other one leads, but when the
+one in use is not settled (going back, still starting, not everything started, not the next start) that
+comes first and the other one is the way back: "B is the last one that started well", or why "B
+cannot take over". "Restart into B" goes at once where B lacks nothing, or is what starts next by itself;
+"Start B..." opens the warning.
+
+Facts that change no state have a notice each: a changed `/etc/fstab` that was set aside; a
+start with the shipped settings; a start of the default that did not finish; "B did not start well
+before this change"; other notes; a one-time pick with **Do not start B**; what the last update said (up to
+date, with **Reinstall**; to be chosen in the boot menu; settings that hide files the release ships); a
+waiting release that a copy removed.
+
+**Changes made by hand.** While files are being compared a row says "Looking for changes made
 by hand...". The window never asks for the password by itself for this: until the
-person presses **Look**, a row says "Changes made by hand were not looked for
-yet". When recab still lists hand-made changes from its last look (after a copy
-that kept one), that row says "There may be more changes made by hand". For the few minutes polkit keeps the password it looks by itself. If the
-password was not given, or comparing failed, the row says so, with **Look** or
-**Try again** and **Copy for agent**.
-
-| State | Title | Buttons |
-|---|---|---|
-| no changes | "A and B are the same" | Open the files of B, Copy A to B, Put the newest release in B |
-| the other has changes | "B has 3 changes to try" | Copy A to B, Restart into B |
-| the booted one has changes | "B is older than A" | Start B..., Copy A to B |
-| both have changes | "A and B each have changes the other does not" | Start B..., Copy A to B |
-| started, but something new failed | "B is running, but not everything started" | Copy B to A, Keep B, Restart into A |
-| recab has no record | "recab cannot tell how A and B compare" | Open the files of B, Start B..., Copy A to B |
-| a copy or update did not finish | "B is not finished" | Copy A to B |
-
-In the last row the bands show B as "Not finished" (recab's `unfinished`).
-
-Notices above the list: a changed `/etc/fstab` that was set aside; an unfinished
-change into the other one; problems that say it should not be started; other
-notes; "still starting" or "the next start does not use A" with **Keep A**; a
-one-time pick with **Do not start B**; what the last update said (up to date, with
-**Reinstall**; to be chosen in the boot menu; settings that hide files the release
-ships); a waiting release that a copy removed.
+person presses **Look**, a notice says "Changes made by hand were not looked for
+yet", or, when recab still lists some from its last look, "There may be more changes made by hand". With
+the same programs in both, **Look** is the main button. For the few minutes polkit keeps the password it looks by itself. If the
+password was not given, or comparing failed, the notice says so, with **Try again** and **Copy for agent**.
 
 **The warning.** Before an other one that lacks changes is started, a dialog lists
 what would be missing. Files are compared again when it opens, and its other
 buttons stay off while that runs or when the password was not given; **Cancel**
 and Escape always work. When recab looked and could not read everything (the other
 one cannot be mounted or read), the dialog says why and that the list is not
-complete, **Cancel** is the suggested button, and the choice stays possible. It
+complete, **Cancel** is the suggested button, and the choice stays possible. Where its checks found
+something, the dialog says that instead, with **Start B anyway**. It
 offers **Copy A to B first** and **Start the older B**.
 
 **Copy A to B** copies at once. What B has of its own is kept. When both changed
@@ -84,8 +85,8 @@ the person (`systemctl reboot` where systemd runs, else `loginctl reboot`),
 which needs no password for an active local session. Only where that program is
 missing or refuses does the window ask for the password again and run
 `/sbin/reboot` as root; the page stays while it asks. A refused restart or pick
-says why. **Restart into A**, of the "not everything started" page, restarts the
-same way.
+says why. Where the other one is
+what starts next by itself ("not everything started"), nothing is picked.
 
 ### Settings of both
 
@@ -114,9 +115,9 @@ Firewall page"). It reads without a password and asks for one after **Look**, **
 ### Reading, password, keyboard
 
 F5, Ctrl+R and coming back to the window after twenty seconds read again. Reading
-is `recab status`, which needs no password. Where it is refused, or does not say
-whether the other root can be started (recab does not tell that to an account that
-may not read the boot files), the page shows no error: **Read both roots** asks for
+is `recab status`, which needs no password; an account that may not read the boot files gets the state
+`unknown` for the one in use, and the same page. Where `status` is refused
+the page shows no error: **Read both roots** asks for
 the password and runs `recab changes`, which answers with the status too. Once it
 is no longer kept, a new reading keeps what is shown and offers **Look**.
 Everything is reached with Tab and
@@ -128,7 +129,7 @@ it opens at 1100 x 700 the first time.
 
 | Command | When |
 |---|---|
-| `recab status --json` | to read (schema 13 only), as the person |
+| `recab status --json` | to read (schema 13 with the two states: recab 0.5.0 or newer), as the person |
 | `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read both roots" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
 | `recab copy [--take A\|B ID...] --json --machine-events --stop-on-stdin-close` | copy; when clashes stop it, the error on stderr carries the plan (`plan`), and it is run again with `--take` |
 | `recab boot-other [--older] [--unchecked] --json`, `boot-other --cancel --json` | Restart into B, Start the older B; take a pick back |
@@ -176,7 +177,7 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
 
 - `recab` speaks the commands above in recab's JSON and reads no disk. Its state
   is the file `RECAB_STANDIN_STATE`, made from `RECAB_STANDIN_SCENARIO` the first
-  time. The scenarios and the settings that slow it or hold it part way
+  time. Every pair of states is a scenario ("held_back+should_not_start"). The others and the settings that slow it or hold it part way
   (`RECAB_STANDIN_SPEED`, `RECAB_STANDIN_HOLD`, and `RECAB_STANDIN_GO`, the file that lets it on:
   the picture run needs that one named) are listed at its top.
 - `root-helper` stands in for `pkexec`: it runs only the exact command forms the
@@ -190,7 +191,8 @@ RECAB_STANDIN_SCENARIO=fork RECAB_STANDIN_STATE=$S/state.json \
 
 `recab-gui --look levitate|acorn --shots FOLDER` walks the states against the
 stand-ins, saves each at 1100 x 700 and at 800 x 600, checks what the window
-says, that no text is cut off and that every button can be reached with Tab, and
+says, that no text is cut off and that every button can be reached with Tab. Every pair of the two states is
+compared with its headline, its main button and what is not offered; the states are also saved at 760 x 640. It
 exits 1 with "not as expected: ..." lines if something failed. It refuses to
 start unless the stand-ins (also `RECUPDATE_*` and `RECFIREWALL_*`) and scratch `HOME` and `XDG_*`
 folders are named in the environment.
@@ -200,6 +202,7 @@ folders are named in the environment.
 | File | What |
 |---|---|
 | `src/status.*` | recab's JSON as structs |
+| `src/states.*` | the two states, and the one table of what the page says for them |
 | `src/client.*` | the only place that runs `recab` and the restart |
 | `src/widgets.*` | the two bands, the marks, the bar, the restart screen |
 | `src/pages.*` | the pages |
