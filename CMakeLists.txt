@@ -15,6 +15,7 @@ add_subdirectory(recipe)
 add_subdirectory(recab)
 add_subdirectory(disk)
 add_subdirectory(updater)
+add_subdirectory(secret)
 
 # The licence of the four apps and the notice that they use Qt under the
 # LGPL-3.0, installed once for all four.
