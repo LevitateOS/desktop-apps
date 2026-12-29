@@ -60,6 +60,7 @@ public:
     void refresh();
     // Fetches the sources' lists again (one, by its `key`, or all), then reads the catalog.
     void fetchSources(const QString &key = QString());
+    void lookForSystemUpdates();
     void addSource(const QString &addressOrFolder);
     // From every list that holds it: the computer's first, which can ask for the password.
     void removeSource(const QString &key, bool askFirst = true);

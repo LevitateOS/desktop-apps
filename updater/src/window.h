@@ -63,7 +63,6 @@ private:
     BeforePage *before_;
     std::function<void()> go_;
     bool read_ = false, installing_ = false;
-    QString restartFor_;      // installed in this session, waits for a restart
     bool installedBefore_ = false;
     QPointer<QMessageBox> closeBox_;
     bool closing_ = false, closeAfterStop_ = false;

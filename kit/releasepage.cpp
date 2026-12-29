@@ -59,16 +59,16 @@ void ReleasePage::draw()
     column->addWidget(card_);
 
     const ReleaseState &s = check_.state();
-    if (s.kind == ReleaseState::Available) {
+    if (s.installable()) {
         auto *panel = new Panel;
         panel->setMaximumWidth(560);
         panel->column()->addWidget(strong(tr("Where it is installed from")));
         panel->column()->addWidget(text(ab ? tr("Release %1 is installed from the Recab app. It puts the release into the other root, "
                                                 "and the next start uses that root. The root you are using is not changed.")
-                                                 .arg(s.version)
+                                                 .arg(s.version.isEmpty() ? s.installedVersion : s.version)
                                            : tr("Release %1 is installed from the Updater. This system has one root, so the Updater "
                                                 "changes it in place and asks for a restart at the end.")
-                                                 .arg(s.version),
+                                                 .arg(s.version.isEmpty() ? s.installedVersion : s.version),
                                         true));
         auto *go = new QPushButton(ab ? tr("Open Recab") : tr("Open Updater"));
         go->setDefault(true);

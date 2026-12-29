@@ -6,6 +6,9 @@ It answers the two commands the pages use, in the shapes of
 tools/recupdate/docs and section 10 of
 https://github.com/LevitateOS/LevitateOS/blob/master/docs/release-engineering.md:
 
+  check --offline --json
+                   available.json in RECUPDATE_STATE_DIR when there is one,
+                   else what `check --json` answers, without failing
   check --json     the daily check's answer: the installed release from
                    RECUPDATE_RELEASE_FILE, and what RECUPDATE_STANDIN_SCENARIO
                    says is available (exit 1 with the reason on stderr when the
@@ -22,12 +25,17 @@ Nothing is downloaded, verified or written. RECUPDATE_STANDIN_SCENARIO:
   up-to-date     nothing is available
   interrupted    as available, and an earlier apply of it did not finish
   channel-error  the channel could not be verified
+  not-reached    the last look got no answer
+  installing     an apply runs
+  cut-off-boot   the files are in, the boot entry is not written
+  restart-due    installed, and not restarted since
+  unknown-words  words this stand-in's readers do not know
   check-fails    `check` exits 1 with the reason on stderr
   apply-fails    `apply` fails at step 3 (the release was recorded)
   apply-stops    `apply` stops after step 2, as if the machine had gone away
 
 RECUPDATE_STANDIN_SPEED  seconds each step stays alive (default 0.4)
-RECUPDATE_STATE_DIR      where available.json is (as the real command; unused)
+RECUPDATE_STATE_DIR      where available.json is (as the real command)
 RECUPDATE_RELEASE_FILE   the release the system runs (as the real command)
 
 The real `check` writes available.json only through `notice`; this does not.
@@ -81,7 +89,8 @@ def report():
         "revocations": "checked",
         "revocation_list": {"date": "2026-12-01", "notes": []},
     }
-    if SCENARIO in ("available", "interrupted", "apply-fails", "apply-stops"):
+    if SCENARIO in ("available", "interrupted", "apply-fails", "apply-stops", "installing",
+                    "cut-off-boot"):
         answer["available"] = dict(AVAILABLE)
     if SCENARIO == "partly":
         answer["available"] = dict(AVAILABLE, version=now["version"], serial=now["serial"],
@@ -91,10 +100,31 @@ def report():
     if SCENARIO == "channel-error":
         answer["available"] = None
         answer["channel"] = {"error": "the signature does not verify"}
+    if SCENARIO == "not-reached":
+        answer["attempted_at"] = checked_at()
+
+    computer = {"interrupted": "cut_off_files", "partly": "partly_installed",
+                "installing": "installing", "cut-off-boot": "cut_off_boot",
+                "restart-due": "restart_due"}.get(SCENARIO, "settled")
+    channel = {"channel-error": "refused", "not-reached": "not_reached",
+               "partly": "nothing_newer", "up-to-date": "nothing_newer",
+               "restart-due": "nothing_newer"}.get(SCENARIO, "newer")
+    if SCENARIO == "unknown-words":
+        computer, channel = "new_word", "other_word"
+    answer["computer_state"] = computer
+    answer["channel_state"] = channel
     return answer
 
 
 def check_only(args):
+    if "--offline" in args:
+        try:
+            with open(os.path.join(os.environ.get("RECUPDATE_STATE_DIR", "/var/lib/recupdate"),
+                                   "available.json")) as f:
+                print(f.read().strip())
+        except OSError:
+            print(json.dumps(report()))
+        return 0
     if SCENARIO == "check-fails":
         print("recupdate: cannot reach the update channel: Connection timed out", file=sys.stderr)
         return 1
@@ -106,6 +136,9 @@ def check_only(args):
             print("Release %s is available." % answer["available"]["version"])
         else:
             print("This system runs the newest release.")
+    if answer["channel_state"] in ("refused", "not_reached"):
+        print("recupdate: the update channel was %s" % answer["channel_state"], file=sys.stderr)
+        return 1
     return 0
 
 

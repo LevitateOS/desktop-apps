@@ -12,7 +12,7 @@ using namespace blood;
 void ReleasePage::drawBlood(QVBoxLayout *column, bool ab)
 {
     const ReleaseState &s = check_.state();
-    const bool available = s.kind == ReleaseState::Available;
+    const bool available = s.installable();
     ClickLabel *leave = linkLabel(tr("Back"));
     leave->setAccessibleName(tr("Back"));
     connect(leave, &ClickLabel::clicked, this, &ReleasePage::back);
@@ -33,10 +33,10 @@ void ReleasePage::drawBlood(QVBoxLayout *column, bool ab)
         QVBoxLayout *from = section(page, tr("Where it is installed from"));
         from->addWidget(sentence(ab ? tr("Release %1 is installed from the Recab app. It puts the release into the other root, "
                                          "and the next start uses that root. The root you are using is not changed.")
-                                          .arg(s.version)
+                                          .arg(s.version.isEmpty() ? s.installedVersion : s.version)
                                     : tr("Release %1 is installed from the Updater. This system has one root, so the Updater "
                                          "changes it in place and asks for a restart at the end.")
-                                          .arg(s.version)));
+                                          .arg(s.version.isEmpty() ? s.installedVersion : s.version)));
         QPushButton *go = button(ab ? tr("Open Recab") : tr("Open Updater"), Kind::Main, 48);
         go->setDefault(true);
         connect(go, &QPushButton::clicked, this, [this, ab] { emit startApp(ab ? Frame::Recab : Frame::Updater); });

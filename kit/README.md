@@ -17,7 +17,7 @@ only: no stylesheet.
 | `help.*` | the Help page, owned by the frame, and `helpText(app)`: the words of Help for each app (below) |
 | `firstrun.*` | the page before the app's own the first time, owned by the frame (below) |
 | `helpstory.*` | the checks of the stories about Help and the first page, the same in the apps that have them; only the picture modes use it; not compiled with `-DLEVITATE_STORIES=OFF` (as are `guardPictureMode` and `guardRefuses` in `look.*`) |
-| `release.*` | `ReleaseCheck` (`recupdate check --json`, and the files the daily check and the release left) and `ReleaseCard`: checking, up to date, a newer release, or the failure; the apps' "Check for updates". With up to date or a newer release it also names the single programs whose own update waits (`app_updates`), and says to run `recupdate app-updates` first for those not fetched yet. A turned-off daily check (`"automatic": false`) adds "Automatic checks are off" with the line that turns it back on, and the old file's release is said to have been found by the automatic check before it was turned off |
+| `release.*` | `ReleaseCheck` (`recupdate check --json` and `check --offline --json`) and `ReleaseCard`: checking, up to date, a newer release, or the failure; the apps' "Check for updates". With up to date or a newer release it also names the single programs whose own update waits (`app_updates`), and says to run `recupdate app-updates` first for those not fetched yet. A turned-off daily check (`"automatic": false`) adds "Automatic checks are off" with the line that turns it back on, and the old file's release is said to have been found by the automatic check before it was turned off |
 | `releasepage.*` | the page of "Check for updates" that the frame owns, with the button that starts the app that installs |
 | `install.*` | `InstallPage`: the steps and progress of `recab update --json` / `recupdate apply --json` as the JSON lines come (`note` lines under the steps), then the result; an up-to-date answer (`done` with `up_to_date`) gets its own words, and the app can add lines and result buttons (`addLine`, `addAction`) |
 | `firewall.*` | the "Firewall" page of the Recab app and the Updater (below) |
@@ -162,12 +162,12 @@ connect(before_, &BeforePage::linkClicked, ...);
 
 ## Check for updates
 
-`ReleaseCheck` runs `recupdate check --json` (`RECUPDATE_BIN`) as the person; `readFile()` reads, in a
-thread of its own, `RECUPDATE_STATE_DIR/available.json` (the daily check's answer, shown without
-network) and `RECUPDATE_RELEASE_FILE` (the installed release) and emits `fileRead()`. `ReleaseCard` shows
-the answer and takes one action button for the app that installs (`setAction("Install %1 ...")`); when
-`available.unfinished` names programs, the installed release is only partly installed: the card names them
-and the button is "Finish the update". The
+`ReleaseCheck` runs `recupdate check --json` (`RECUPDATE_BIN`) as the person; `readFile()` runs `check
+--offline --json` (no network), reads `RECUPDATE_RELEASE_FILE` (the installed release) and emits `fileRead()`,
+and runs by itself when something is written in `RECUPDATE_STATE_DIR`. `ReleaseCard` shows what recupdate's
+`computer_state` and `channel_state` say, the computer first, and takes one action button for the app that
+installs (`setAction("Install %1 ...")`); while an update is unfinished or the release partly installed the button
+is "Finish the update". The
 frame has the button and the page for Recipe and Recdirstat (`Frame::showRelease`); an app's F5 handler
 calls `Frame::refreshRelease()`. In the Recab window the same button emits `updatesAsked` and the window
 shows a page of its own, because it installs the release itself. `releaseInstaller()` says which app installs (`LEVITATE_AB`, else whether recab's root

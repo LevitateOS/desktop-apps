@@ -10,10 +10,8 @@ class MainPage : public Page {
     Q_OBJECT
 public:
     using Page::Page;
-    // The first screen. `restartFor` is the release installed in this session that
-    // waits for a restart (empty: none). `installedBefore`: an install finished on
-    // this system through this app before, so the one-root sentence is not said again here.
-    void show(ReleaseCheck *check, const QString &restartFor, bool installedBefore);
+    // The first screen. `installedBefore`: an install finished on this computer before.
+    void show(ReleaseCheck *check, bool installedBefore);
     // The restart did not work.
     void showProblem(const QString &title, const QString &reason);
     // For a check: every label and button of the page.
@@ -22,7 +20,6 @@ public:
 
 signals:
     void install();
-    void finish();
     void restartNow();
     void back();
 

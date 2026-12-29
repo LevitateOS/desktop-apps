@@ -528,11 +528,15 @@ recipe, installs it into a test store, pictures each point and removes it again
 At the right end of the status line there is a "Check for updates" button (kit `frame.*`, `release.*`,
 `releasepage.*`). It opens a page of the frame's own, like Help, that runs `recupdate check --json`
 as the person and says: checking, up to date (with the installed release), a newer release (version,
-date, download size, a link to what is new), or the failure with "Copy for agent". What the daily
-check wrote (`/var/lib/recupdate/available.json`) is read at start, so a release it found shows
-without the network. It installs nothing: when a release is available it says where it is installed
+date, download size, a link to what is new), or what else recupdate's `computer_state` and
+`channel_state` say. It asks `recupdate check --offline --json` at start, so a release the daily
+check found shows without the network. It installs nothing: when a release is available it says where it is installed
 from and has a button that starts that app, "Open Recab" on an A/B system (recab's marker `/usr/lib/recab/immutable` or record `/var/lib/recab/installation.json` exists)
-and "Open Updater" on a mutable one. F5 and coming back to the window read the file again.
+and "Open Updater" on a mutable one. F5 and coming back to the window ask again.
+
+On the Installed page, **Look for system updates** runs `recipe refresh system` through the root helper (it
+asks for the administrator password): the signed list of the system's programs is fetched, and the programs
+with an update show as marks.
 
 | Setting | What | Default |
 |---|---|---|

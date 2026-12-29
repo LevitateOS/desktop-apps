@@ -1784,6 +1784,9 @@ def main(args):
         if "--include-storage" in args:
             answer["storage"] = storage()
         print(json.dumps(answer))
+    elif command == "refresh" and words[1:] == ["system"]:
+        stop_here("refresh", "refresh")
+        breaks("refresh")
     elif command == "refresh":
         refresh(words[1] if len(words) > 1 else "")
     elif command == "source" and words[1:2] == ["add"] and len(words) == 3:

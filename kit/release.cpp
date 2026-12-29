@@ -17,13 +17,9 @@
 #include <QMetaObject>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QThread>
 #include <QUrl>
 #include <QVBoxLayout>
 
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
 
 namespace {
 
@@ -92,6 +88,10 @@ QString ReleaseState::unfinishedWords() const
 ReleaseCheck::ReleaseCheck(QObject *parent)
     : QObject(parent)
 {
+    // recupdate replaces its files here when an update begins and when it ends.
+    if (QFileInfo(stateDir()).isDir())
+        watcher_.addPath(stateDir());
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, &ReleaseCheck::readFile);
 }
 
 QString ReleaseCheck::program()
@@ -99,9 +99,9 @@ QString ReleaseCheck::program()
     return toolPath("RECUPDATE_BIN", {"/usr/bin/recupdate", "/usr/local/bin/recupdate"});
 }
 
-QString ReleaseCheck::filePath()
+QString ReleaseCheck::stateDir()
 {
-    return QDir(qEnvironmentVariable("RECUPDATE_STATE_DIR", "/var/lib/recupdate")).filePath("available.json");
+    return qEnvironmentVariable("RECUPDATE_STATE_DIR", "/var/lib/recupdate");
 }
 
 QString ReleaseCheck::releaseFilePath()
@@ -132,39 +132,32 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
     s.automatic = o["automatic"].toBool(true);
     s.supportEnd = o["support_end"].toString();
     s.supportState = o["support_state"].toString();
-    const QJsonValue interrupted = o["interrupted"];
-    if (interrupted.isObject()) {
-        s.interruptedVersion = interrupted.toObject()["version"].toString();
-        s.interruptedSerial = qint64(interrupted.toObject()["serial"].toDouble());
-        s.interrupted = true;
-    }
+    s.interruptedVersion = o["interrupted"].toObject()["version"].toString();
+    s.attemptedAt = QDateTime::fromString(o["attempted_at"].toString(), Qt::ISODate);
+
+    static const QStringList computers{"settled", "installing", "cut_off_files", "cut_off_boot", "partly_installed", "restart_due"};
+    s.computerWord = o["computer_state"].toString();
+    const int computer = int(computers.indexOf(s.computerWord));
+    s.computer = computer < 0 ? ReleaseState::UnknownComputer : ReleaseState::Computer(computer);
+
+    s.channelWord = o["channel_state"].toString();
+    s.kind = s.channelWord == QLatin1String("refused")         ? ReleaseState::Refused
+           : s.channelWord == QLatin1String("not_reached")     ? ReleaseState::NotReached
+           : s.channelWord == QLatin1String("not_checked")     ? ReleaseState::NotChecked
+           : s.channelWord == QLatin1String("newer")           ? ReleaseState::Available
+           : s.channelWord == QLatin1String("nothing_newer")   ? ReleaseState::UpToDate
+                                                               : ReleaseState::UnknownChannel;
     const QJsonObject channel = o["channel"].toObject();
-    if (channel["error"].isString()) {
-        // The channel downloaded and was refused: no release can be trusted from it.
-        s.kind = ReleaseState::Failed;
-        s.error = QObject::tr("The update channel could not be verified: %1. Updates are not shown until this is solved; see %2")
-                      .arg(channel["error"].toString(), channelHelp(s.os));
-        return s;
-    }
+    s.error = channel["error"].toString();
     s.staleMessage = channel["stale"].toObject()["message"].toString();
-    for (const QJsonValue &value : o["app_updates"].toArray()) {
-        const QJsonObject app = value.toObject();
-        (app["stored"].toBool() ? s.appsReady : s.appsToFetch) << app["name"].toString();
-    }
-    const QJsonValue available = o["available"];
-    if (available.isObject()) {
-        const QJsonObject a = available.toObject();
-        s.kind = ReleaseState::Available;
-        s.version = a["version"].toString();
-        s.serial = qint64(a["serial"].toDouble());
-        s.date = a["date"].toString();
-        s.notes = a["notes"].toString();
-        s.downloadBytes = qint64(a["download_bytes"].toDouble());
-        for (const QJsonValue &name : a["unfinished"].toArray())
-            s.unfinished << name.toString();
-    } else {
-        s.kind = ReleaseState::UpToDate;
-    }
+    const QJsonObject a = o["available"].toObject();
+    s.version = a["version"].toString();
+    s.serial = qint64(a["serial"].toDouble());
+    s.date = a["date"].toString();
+    s.notes = a["notes"].toString();
+    s.downloadBytes = qint64(a["download_bytes"].toDouble());
+    for (const QJsonValue &name : a["unfinished"].toArray())
+        s.unfinished << name.toString();
     return s;
 }
 
@@ -172,12 +165,14 @@ void ReleaseCheck::check()
 {
     if (run_)
         return;
-    // A check says nothing about an unfinished update until it answers: what is known stays.
+    // A check says nothing about this computer until it answers: what is known stays.
     ReleaseState checking;
     checking.kind = ReleaseState::Checking;
-    checking.interrupted = state_.interrupted;
+    checking.computer = state_.computer;
+    checking.computerWord = state_.computerWord;
     checking.interruptedVersion = state_.interruptedVersion;
-    checking.interruptedSerial = state_.interruptedSerial;
+    checking.installedVersion = state_.installedVersion;
+    checking.unfinished = state_.unfinished;
     state_ = checking;
     run_ = new Run(program(), {"check", "--json"}, this);
     run_->setTimeLimit(120);
@@ -185,28 +180,32 @@ void ReleaseCheck::check()
         Run *run = run_;
         run_ = nullptr;
         run->deleteLater();
+        // It prints its report also when the channel was refused or not reached, and then
+        // ends with the error.
         QString problem;
-        ReleaseState next;
-        if (ok) {
-            next = parse(run->answer(), &problem);
-        } else {
-            const QString said = run->problem();
-            problem = tr("`%1 check --json` failed: %2")
-                          .arg(program(), said.isEmpty() ? tr("it stopped without saying why.") : said);
-        }
+        ReleaseState next = parse(run->answer(), &problem);
         if (!problem.isEmpty()) {
+            if (!ok) {
+                const QString said = run->problem();
+                problem = tr("`%1 check --json` failed: %2")
+                              .arg(program(), said.isEmpty() ? tr("it stopped without saying why.") : said);
+            }
             next = ReleaseState();
             next.kind = ReleaseState::Failed;
             next.error = problem;
-            // A failed command says nothing about the switch; keep what the daily check's
-            // file said so the card still shows "Automatic checks are off" when it is.
+            // A failed command says nothing about the switch or this computer; keep what was known.
             next.automatic = cached_.automatic;
-            next.interrupted = state_.interrupted;
+            next.computer = state_.computer;
+            next.computerWord = state_.computerWord;
             next.interruptedVersion = state_.interruptedVersion;
-            next.interruptedSerial = state_.interruptedSerial;
+            next.installedVersion = state_.installedVersion;
+            next.unfinished = state_.unfinished;
         }
         state_ = next;
+        askedAt_ = QDateTime::currentDateTimeUtc();
         emit changed();
+        if (readAgain_)
+            readFile();
     });
     emit changed();
     run_->start();
@@ -214,40 +213,34 @@ void ReleaseCheck::check()
 
 void ReleaseCheck::readFile()
 {
-    if (run_)
+    // While a command runs, what it answers may be from before: ask once more after it.
+    if (run_ || reading_) {
+        readAgain_ = true;
         return;
-    const QString available = filePath(), release = releaseFilePath();
-    QPointer<ReleaseCheck> self(this);
-    // The files are small, but a state is never read on the window's thread.
-    QThread *thread = QThread::create([self, available, release] {
-        auto read = [](const QString &path) {
-            QFile file(path);
-            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-        };
-        const QByteArray a = read(available), r = read(release);
-        // An apply holds this lock while it runs: what it has not finished yet is not cut off. A lock
-        // file that is missing or cannot be read counts as free, and the lock taken to see it is let go at once.
-        const int lock = ::open("/run/lock/recupdate-apply.lock", O_RDONLY | O_CLOEXEC);
-        const bool applying = lock >= 0 && ::flock(lock, LOCK_SH | LOCK_NB) != 0;
-        if (lock >= 0)
-            ::close(lock);
-        QMetaObject::invokeMethod(self.data(), [self, a, r, applying] {
-            if (self)
-                self->useFiles(a, r, applying);
-        }, Qt::QueuedConnection);
+    }
+    readAgain_ = false;
+    reading_ = new Run(program(), {"check", "--offline", "--json"}, this);
+    reading_->setTimeLimit(60);
+    connect(reading_, &Run::finished, this, [this](bool ok) {
+        Run *run = reading_;
+        reading_ = nullptr;
+        run->deleteLater();
+        if (run_ || readAgain_) {
+            readFile();
+            return;
+        }
+        useOffline(ok, run->answer(), run->problem());
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    reading_->start();
 }
 
-// What the files said: the installed release (the manifest the system was built
-// from), and the daily check's answer, used when nothing is known or it is newer than what is.
-void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &releaseJson, bool applying)
+// The installed release (the manifest the system was built from), and what recupdate
+// says without the network. What the person has just asked of the channel stays.
+void ReleaseCheck::useOffline(bool ok, const QByteArray &answer, const QString &problem)
 {
-    if (run_)
-        return;
+    QFile file(releaseFilePath());
+    const QJsonObject manifest = QJsonDocument::fromJson(file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray()).object();
     bool different = false;
-    const QJsonObject manifest = QJsonDocument::fromJson(releaseJson).object();
     if (!manifest["version"].toString().isEmpty()) {
         ReleaseState now;
         now.os = manifest["os"].toString();
@@ -258,41 +251,38 @@ void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &r
                   || now.installedSerial != installed_.installedSerial;
         installed_ = now;
     }
-    QString problem;
-    ReleaseState file = parse(availableJson, &problem);
-    if (applying) {
-        file.interrupted = false;
-        file.interruptedVersion.clear();
-        file.interruptedSerial = 0;
-    }
-    if (!availableJson.isEmpty() && problem.isEmpty()) { // a damaged or unfinished file says nothing; the person can check
-        file.fromFile = true;
-        // A release the system runs already is not news: the file may be older than the last update.
-        // One that is only partly installed is.
-        const bool partly = !file.unfinished.isEmpty() && file.serial == installed_.installedSerial;
-        if (file.kind == ReleaseState::Available && installed_.installedSerial > 0 && file.serial <= installed_.installedSerial && !partly) {
-            file.kind = ReleaseState::UpToDate;
-            file.version.clear();
-            file.date.clear();
-            file.notes.clear();
-            file.unfinished.clear();
-            file.serial = file.downloadBytes = 0;
-            file.installedVersion = installed_.installedVersion;
-            file.installedSerial = installed_.installedSerial;
+    QString unread;
+    ReleaseState read = parse(answer, &unread);
+    if (!ok || !unread.isEmpty()) {
+        ReleaseState failed;
+        failed.kind = ReleaseState::Failed;
+        failed.computer = ReleaseState::UnknownComputer;
+        failed.error = tr("`%1 check --offline --json` failed: %2")
+                           .arg(program(), ok ? unread : problem.isEmpty() ? tr("it stopped without saying why.") : problem);
+        state_ = failed;
+        different = true;
+    } else {
+        read.fromFile = true;
+        cached_ = read;
+        const bool asked = askedAt_.isValid() && state_.kind != ReleaseState::Failed
+                        && state_.installedSerial == read.installedSerial && !(read.checkedAt > askedAt_)
+                        && !(read.attemptedAt > askedAt_);
+        if (asked) {
+            // The computer is as recupdate says now; the channel as the person was last told.
+            ReleaseState now = state_;
+            now.computer = read.computer;
+            now.computerWord = read.computerWord;
+            now.interruptedVersion = read.interruptedVersion;
+            now.unfinished = read.unfinished;
+            if (!read.unfinished.isEmpty()) {
+                now.version = read.version;
+                now.serial = read.serial;
+            }
+            state_ = now;
+        } else {
+            state_ = read;
         }
-        cached_ = file;
-        const bool known = state_.kind == ReleaseState::UpToDate || state_.kind == ReleaseState::Available;
-        const bool older = known && state_.checkedAt.isValid() && file.checkedAt.isValid() && file.checkedAt <= state_.checkedAt;
-        if (!older && (known || state_.kind == ReleaseState::NotChecked || state_.kind == ReleaseState::Failed)) {
-            state_ = file;
-            different = true;
-        } else if (file.interrupted && !state_.interrupted) {
-            // An apply that stopped leaves the time of the last check: take that it stopped, keep the rest.
-            state_.interrupted = true;
-            state_.interruptedVersion = file.interruptedVersion;
-            state_.interruptedSerial = file.interruptedSerial;
-            different = true;
-        }
+        different = true;
     }
     if (different)
         emit changed();
@@ -301,7 +291,8 @@ void ReleaseCheck::useFiles(const QByteArray &availableJson, const QByteArray &r
 
 QString ReleaseCheck::forAgent() const
 {
-    return tr("%1 check --json\n\n%2").arg(program(), state_.error);
+    return tr("%1 check --json\n\ncomputer_state: %2\nchannel_state: %3\n%4")
+        .arg(program(), state_.computerWord, state_.channelWord, state_.error);
 }
 
 // ---------------------------------------------------------------- Card
@@ -366,16 +357,49 @@ void ReleaseCard::draw()
     inside->setSpacing(8);
 
     const ReleaseState &s = model_->state();
-    const bool installedHere = s.kind == ReleaseState::Available && !doneVersion_.isEmpty() && s.version == doneVersion_;
+    const bool installedHere = s.newerFound() && !s.toFinish() && !doneVersion_.isEmpty() && s.version == doneVersion_;
+    const QString installed = s.installedVersion.isEmpty() ? model_->installed().installedWords() : s.installedWords();
+    const auto say = [this, inside](const QString &title, const QString &words) {
+        inside->addWidget(strong(title));
+        if (!words.isEmpty())
+            inside->addWidget(text(words, true));
+    };
+
+    // This computer first.
+    switch (s.computer) {
+    case ReleaseState::Settled:
+        break;
+    case ReleaseState::Installing:
+        say(tr("Installing an update"), tr("The update is being installed. Leave the computer on."));
+        break;
+    case ReleaseState::CutOffFiles:
+        say(tr("An update did not finish"), tr("Some files of this system are new and some are old. Finish the update."));
+        break;
+    case ReleaseState::CutOffBoot:
+        say(tr("An update did not finish"),
+            tr("The new files are installed, but the computer still starts with the kernel from before. Finish the update."));
+        break;
+    case ReleaseState::PartlyInstalled: {
+        const QString version = s.version.isEmpty() ? s.installedVersion : s.version;
+        say(tr("Release %1 is partly installed").arg(version),
+            tr("The system itself is updated; some programs still have to be. Finish the update.")
+                + (s.unfinished.isEmpty() ? QString() : QLatin1Char(' ') + s.unfinishedWords()));
+        break;
+    }
+    case ReleaseState::RestartDue:
+        say(tr("Restart to finish"), tr("The update is installed. Restart the computer, so that the updated kernel and services run."));
+        break;
+    case ReleaseState::UnknownComputer:
+        if (s.kind != ReleaseState::Failed && s.kind != ReleaseState::Checking && s.kind != ReleaseState::NotChecked)
+            say(tr("The state of this computer is unknown"),
+                tr("recupdate answered \"%1\", which this app does not know. Whether this system is up to date is not known.")
+                    .arg(s.computerWord));
+        break;
+    }
 
     switch (s.kind) {
     case ReleaseState::NotChecked:
-        inside->addWidget(strong(tr("Not checked yet")));
-        inside->addWidget(text(model_->installed().installedVersion.isEmpty()
-                                   ? tr("Nothing has asked whether a newer release exists.")
-                                   : tr("This system runs %1. Nothing has asked whether a newer release exists.")
-                                         .arg(model_->installed().installedWords()),
-                               true));
+        say(tr("Not looked yet"), tr("Nobody has looked for updates yet."));
         break;
     case ReleaseState::Checking: {
         inside->addWidget(strong(tr("Checking for updates…")));
@@ -383,18 +407,12 @@ void ReleaseCard::draw()
         break;
     }
     case ReleaseState::UpToDate:
-        inside->addWidget(strong(tr("Up to date")));
-        inside->addWidget(text(tr("This system runs %1, the newest release.").arg(s.installedWords()), true));
+        if (s.whole())
+            say(tr("Up to date"), tr("This system runs %1, the newest release.").arg(installed));
         break;
     case ReleaseState::Available: {
-        const bool partly = !s.unfinished.isEmpty();
-        inside->addWidget(strong(partly ? tr("Release %1 is partly installed").arg(s.version)
-                                        : tr("Release %1 is available").arg(s.version)));
-        QStringList facts;
-        if (partly)
-            facts << tr("The system itself is updated.") << s.unfinishedWords();
-        else
-            facts << tr("This system runs %1.").arg(s.installedWords());
+        inside->addWidget(strong(tr("Release %1 is available").arg(s.version)));
+        QStringList facts{tr("This system runs %1.").arg(installed)};
         if (!s.date.isEmpty())
             facts << tr("Released %1.").arg(dayWords(s.date));
         if (s.downloadBytes > 0)
@@ -407,31 +425,35 @@ void ReleaseCard::draw()
             link->setTextInteractionFlags(Qt::TextBrowserInteraction);
             inside->addWidget(link);
         }
-        if (!note_.isEmpty())
-            inside->addWidget(text(note_, true));
-        if (installedHere)
-            inside->addWidget(strong(doneNote_));
         break;
     }
-    case ReleaseState::Failed:
-        inside->addWidget(strong(tr("The check did not work")));
-        if (s.error.contains(channelHelp(s.os))) {
-            auto *said = new QLabel(linkedText(s.error, s.os));
-            said->setWordWrap(true);
-            said->setTextFormat(Qt::RichText);
-            said->setOpenExternalLinks(true);
-            said->setTextInteractionFlags(Qt::TextBrowserInteraction);
-            inside->addWidget(said);
-        } else {
-            inside->addWidget(text(s.error, true));
-        }
+    case ReleaseState::NotReached:
+        say(tr("Could not look for updates"),
+            tr("The last look for updates did not work. Check the network and try again.")
+                + (s.newerFound() ? QLatin1Char(' ') + tr("Release %1 was found before that.").arg(s.version) : QString()));
+        break;
+    case ReleaseState::Refused: {
+        say(tr("Updates cannot be trusted"), tr("The list of updates was refused, so no update is shown."));
+        auto *said = new QLabel(linkedText(tr("%1. See %2").arg(s.error, channelHelp(s.os)), s.os));
+        said->setWordWrap(true);
+        said->setTextFormat(Qt::RichText);
+        said->setOpenExternalLinks(true);
+        said->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        inside->addWidget(said);
+        break;
+    }
+    case ReleaseState::UnknownChannel:
+        say(tr("Unknown answer about updates"),
+            tr("recupdate answered \"%1\", which this app does not know. Whether a newer release exists is not known.")
+                .arg(s.channelWord));
+        break;
+    case ReleaseState::Failed: {
+        say(tr("The check did not work"), s.error);
         // What the automatic check found earlier still holds without the network. When the
         // person turned the automatic check off, the file's release was still found by that
         // check, before the switch: say so rather than hide it.
         const ReleaseState &cached = model_->cached();
-        if (cached.kind == ReleaseState::Available && !cached.unfinished.isEmpty()) {
-            inside->addWidget(text(tr("Release %1 is partly installed. %2").arg(cached.version, cached.unfinishedWords()), true));
-        } else if (cached.kind == ReleaseState::Available) {
+        if (cached.newerFound()) {
             const QString at = cached.checkedAt.isValid() ? tr(" on %1").arg(whenWords(cached.checkedAt)) : QString();
             inside->addWidget(dim(text(cached.automatic
                                            ? tr("The automatic check%1 found release %2.").arg(at, cached.version)
@@ -441,18 +463,15 @@ void ReleaseCard::draw()
         }
         break;
     }
-    if (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available) {
-        if (!s.appsReady.isEmpty())
-            inside->addWidget(text(tr("Single programs have updates of their own: %1. Install them in the Recipe app.")
-                                       .arg(s.appsReady.join(QStringLiteral(", "))),
-                                   true));
-        if (!s.appsToFetch.isEmpty())
-            inside->addWidget(text(tr("Single programs have updates of their own: %1. Run \"recupdate app-updates\" as root; "
-                                      "then the Recipe app offers them.")
-                                       .arg(s.appsToFetch.join(QStringLiteral(", "))),
-                                   true));
     }
-    if (!s.staleMessage.isEmpty() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available)) {
+    if (s.newerFound()) {
+        if (!note_.isEmpty())
+            inside->addWidget(text(note_, true));
+        if (installedHere)
+            inside->addWidget(strong(doneNote_));
+    }
+    const bool answered = s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available || s.kind == ReleaseState::NotReached;
+    if (!s.staleMessage.isEmpty() && answered) {
         auto *warning = new QLabel(QStringLiteral("<b>%1</b> %2").arg(tr("The update channel may be out of date."), linkedText(s.staleMessage, s.os)));
         warning->setWordWrap(true);
         warning->setTextFormat(Qt::RichText);
@@ -479,31 +498,41 @@ void ReleaseCard::draw()
     }
     // A file the daily check wrote. With the automatic check off the last file may still name
     // a release: it was found by that check, before the switch, so say so.
-    if (s.fromFile && s.checkedAt.isValid() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available))
+    if (s.fromFile && s.checkedAt.isValid() && answered)
         inside->addWidget(dim(text(s.automatic
                                        ? tr("Found by the automatic check on %1.").arg(whenWords(s.checkedAt))
                                        : tr("Found by the automatic check on %1, before automatic checks were turned off.").arg(whenWords(s.checkedAt)),
                                    true)));
-    else if (!s.fromFile && s.checkedAt.isValid() && (s.kind == ReleaseState::UpToDate || s.kind == ReleaseState::Available))
-        inside->addWidget(dim(text(tr("Checked %1.").arg(whenWords(s.checkedAt)), true)));
+    else if (!s.fromFile && s.checkedAt.isValid() && answered)
+        inside->addWidget(dim(text((s.kind == ReleaseState::NotReached ? tr("The channel last answered %1.") : tr("Checked %1."))
+                                       .arg(whenWords(s.checkedAt)),
+                                   true)));
 
+    const bool failed = s.kind == ReleaseState::Failed || s.kind == ReleaseState::Refused || s.kind == ReleaseState::NotReached
+        || s.kind == ReleaseState::UnknownChannel || s.computer == ReleaseState::UnknownComputer;
     auto *buttons = new QHBoxLayout;
-    check_ = new QPushButton(s.kind == ReleaseState::Failed ? tr("Check again") : tr("Check for updates"));
+    check_ = new QPushButton(failed && s.kind != ReleaseState::Checking ? tr("Check again") : tr("Check for updates"));
     check_->setEnabled(s.kind != ReleaseState::Checking && !busy_);
     connect(check_, &QPushButton::clicked, model_, &ReleaseCheck::check);
     buttons->addWidget(check_);
-    if (s.kind == ReleaseState::Available && !actionWords_.isEmpty() && !installedHere) {
-        action_ = new QPushButton(!s.unfinished.isEmpty()                        ? tr("Finish the update")
-                                  : actionWords_.contains(QLatin1String("%1")) ? actionWords_.arg(s.version)
-                                                                               : actionWords_);
-        action_->setDefault(true);
+    const auto main = [this, buttons](const QString &words) {
+        auto *button = new QPushButton(words);
+        button->setDefault(true);
         if (bloodLook())
-            blood::setKind(action_, blood::Kind::Main);
-        action_->setEnabled(!busy_);
+            blood::setKind(button, blood::Kind::Main);
+        button->setEnabled(!busy_);
+        buttons->addWidget(button);
+        return button;
+    };
+    if (s.installable() && !actionWords_.isEmpty() && !installedHere) {
+        action_ = main(s.toFinish()                             ? tr("Finish the update")
+                       : actionWords_.contains(QLatin1String("%1")) ? actionWords_.arg(s.version)
+                                                                    : actionWords_);
         connect(action_, &QPushButton::clicked, this, &ReleaseCard::actionClicked);
-        buttons->addWidget(action_);
+    } else if (s.computer == ReleaseState::RestartDue && restartOffered_) {
+        connect(main(tr("Restart now")), &QPushButton::clicked, this, &ReleaseCard::restartAsked);
     }
-    if (s.kind == ReleaseState::Failed)
+    if (failed)
         buttons->addWidget(copyForAgentButton([this] { return model_->forAgent(); }));
     buttons->addStretch();
     inside->addLayout(buttons);

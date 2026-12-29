@@ -8,7 +8,6 @@
 #include "words.h"
 
 #include <QCloseEvent>
-#include <QFile>
 #include <QLocale>
 #include <QMessageBox>
 #include <QSettings>
@@ -17,17 +16,6 @@
 #include <QTime>
 #include <QToolButton>
 
-namespace {
-
-// Names the current start of the computer: another one after every restart.
-QString bootId()
-{
-    QFile file(QStringLiteral("/proc/sys/kernel/random/boot_id"));
-    return file.open(QIODevice::ReadOnly) ? QString::fromLatin1(file.readAll()).trimmed() : QString();
-}
-
-} // namespace
-
 Window::Window(QWidget *parent)
     : QMainWindow(parent)
 {
@@ -35,9 +23,6 @@ Window::Window(QWidget *parent)
     // Whether an install finished through this app before: kept per person.
     const QSettings kept(QStringLiteral("LevitateOS"), QStringLiteral("updater"));
     installedBefore_ = kept.value("installed").toBool();
-    // A restart still owed by an install in an earlier window, while the computer has not restarted.
-    if (kept.value("restartBoot").toString() == bootId())
-        restartFor_ = kept.value("restartFor").toString();
 
     updates_ = new ReleaseCheck(this);
     stack_ = new QStackedWidget;
@@ -80,22 +65,15 @@ Window::Window(QWidget *parent)
     }
 
     connect(main_, &MainPage::install, this, [this] { install(); });
-    connect(main_, &MainPage::finish, this, [this] { finishInterrupted(); });
     connect(main_, &MainPage::restartNow, this, [this] { restart(); });
     connect(main_, &MainPage::back, this, &Window::showMain);
     connect(install_, &InstallPage::back, this, &Window::showMain);
     connect(install_, &InstallPage::restartNow, this, [this] { restart(); });
-    connect(install_, &InstallPage::ended, this, [this](bool ok, bool restartNeeded, const QString &version) {
+    connect(install_, &InstallPage::ended, this, [this](bool ok, bool, const QString &) {
         installing_ = false;
         if (ok) {
             installedBefore_ = true;
             QSettings(QStringLiteral("LevitateOS"), QStringLiteral("updater")).setValue("installed", true);
-            if (restartNeeded) {
-                restartFor_ = version;
-                QSettings kept(QStringLiteral("LevitateOS"), QStringLiteral("updater"));
-                kept.setValue("restartFor", version);
-                kept.setValue("restartBoot", bootId());
-            }
             updates_->forget();
         }
         if (closeAfterStop_) {
@@ -120,13 +98,13 @@ Window::Window(QWidget *parent)
     // What the page shows is drawn from the answer, whenever the answer changes.
     connect(updates_, &ReleaseCheck::changed, this, [this] {
         if (read_ && stack_->currentWidget() == main_)
-            main_->show(updates_, restartFor_, installedBefore_);
+            main_->show(updates_, installedBefore_);
     });
     connect(updates_, &ReleaseCheck::fileRead, this, [this] {
         read_ = true;
         say(tr("Read at %1").arg(QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
         if (stack_->currentWidget() == main_)
-            main_->show(updates_, restartFor_, installedBefore_);
+            main_->show(updates_, installedBefore_);
     });
 
     // F5, and coming back to the window after a while.
@@ -170,7 +148,7 @@ void Window::say(const QString &words)
 
 void Window::showMain()
 {
-    main_->show(updates_, restartFor_, installedBefore_);
+    main_->show(updates_, installedBefore_);
     stack_->setCurrentWidget(main_);
 }
 
@@ -201,10 +179,14 @@ BeforePage::Content Window::installContent(const QString &title, const QString &
 void Window::install(bool askFirst)
 {
     const ReleaseState &release = updates_->state();
-    if (installing_ || release.kind != ReleaseState::Available)
+    if (release.cutOff()) {
+        finishInterrupted(askFirst);
         return;
-    const QString version = release.version;
-    const bool partly = !release.unfinished.isEmpty();
+    }
+    if (installing_ || !release.installable())
+        return;
+    const bool partly = release.computer == ReleaseState::PartlyInstalled;
+    const QString version = partly && release.version.isEmpty() ? release.installedVersion : release.version;
     const QString first =
         partly ? tr("The system itself is release %1 already. %2 What is missing is downloaded while installing and needs the network.")
                      .arg(version, release.unfinishedWords())
@@ -227,9 +209,9 @@ void Window::install(bool askFirst)
 void Window::finishInterrupted(bool askFirst)
 {
     const ReleaseState &release = updates_->state();
-    if (installing_ || !release.interrupted)
+    if (installing_ || !release.cutOff())
         return;
-    const QString version = release.interruptedVersion;
+    const QString version = release.interruptedVersion.isEmpty() ? release.installedVersion : release.interruptedVersion;
     if (!askFirst) {
         applyNow(version, true);
         return;
@@ -251,7 +233,7 @@ void Window::applyNow(const QString &version, bool resuming)
     words.failedNote = tr("Some files of this system may be new and some old. Run the update again to finish it: "
                           "it carries on from where it stopped. The first screen offers it.");
     // Files change from step 3 of `recupdate apply` on; finishing an update, they may have before.
-    words.failedNoteFromStep = resuming || updates_->state().interrupted ? 0 : 3;
+    words.failedNoteFromStep = resuming || updates_->state().cutOff() ? 0 : 3;
     words.declined = tr("No password was given, so nothing was changed.");
     installing_ = true;
     install_->follow(client_.apply(), words);

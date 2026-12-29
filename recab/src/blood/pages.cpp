@@ -132,7 +132,7 @@ void UpdatesPage::drawBlood(QVBoxLayout *column, const QString &other, const QSt
                             bool busy)
 {
     const ReleaseState &release = check_->state();
-    const bool available = release.kind == ReleaseState::Available;
+    const bool available = release.installable();
     QPushButton *leave = actButton({tr("Back"), [this] { emit back(); }}, Kind::Quiet);
     column->addLayout(buttonRow({leave}));
 
@@ -167,7 +167,7 @@ void UpdatesPage::drawBlood(QVBoxLayout *column, const QString &other, const QSt
     }
     list->addStretch();
     column->addWidget(stage, 1);
-    if (release.kind == ReleaseState::UpToDate && !release.installedVersion.isEmpty())
+    if (release.kind == ReleaseState::UpToDate && release.whole() && !release.installedVersion.isEmpty())
         column->addLayout(buttonRow({actButton({tr("Reinstall %1").arg(release.installedVersion), [this] { emit reinstall(); },
                                                 false, !busy},
                                                Kind::Line, 48)}));

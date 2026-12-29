@@ -344,6 +344,8 @@ signals:
     void openRelease();
     // "Check for updates": asks upstream for every installed program's newest version.
     void checkUpstream();
+    // "Look for system updates": the system's programs, as root.
+    void lookForSystemUpdates();
     // "Update all": the programs of each place that can be updated, some left out.
     void updateAll(const QStringList &forEveryone, const QStringList &forMe);
 private:

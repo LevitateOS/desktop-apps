@@ -245,6 +245,12 @@ void InstalledPage::drawBlood(QVBoxLayout *column, const Catalog &catalog, const
     check->setToolTip(tr("Asks upstream, over the network, for each program's newest version. Nothing is installed."));
     connect(check, &QPushButton::clicked, this, &InstalledPage::checkUpstream);
     asks->addWidget(check);
+    if (catalog.twoPlaces) {
+        QPushButton *system = blood::button(tr("Look for system updates"));
+        system->setToolTip(tr("Asks, over the network, for newer versions of the system's programs. It asks for the administrator password. Nothing is installed."));
+        connect(system, &QPushButton::clicked, this, &InstalledPage::lookForSystemUpdates);
+        asks->addWidget(system);
+    }
     asks->addStretch();
     auto *low = new QVBoxLayout;
     low->addStretch();

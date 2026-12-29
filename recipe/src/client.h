@@ -79,6 +79,8 @@ public:
     // Sources, of the person's list or the computer's. Fetching a source's list again is a person's own
     // business; adding one, and removing one from the computer's list, changes the system's and needs root.
     Run *refresh(const QString &source, Place place);
+    // `recipe refresh system`, as root: asks for the signed list of the system's programs.
+    Run *lookForSystemUpdates();
     Run *addSource(const QString &addressOrFolder);
     Run *removeSource(const QString &name, Place place);
 

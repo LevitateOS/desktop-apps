@@ -3543,8 +3543,13 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
     check->setToolTip(tr("Asks upstream, over the network, for each program's newest version. Nothing is installed."));
     connect(check, &QPushButton::clicked, this, &InstalledPage::checkUpstream);
     side->addWidget(check, 0, Qt::AlignRight);
-    if (catalog.twoPlaces)
+    if (catalog.twoPlaces) {
         side->addWidget(dim(text(tr("Asks about software \u201cFor me\u201d only."))), 0, Qt::AlignRight);
+        auto *system = new QPushButton(tr("Look for system updates"));
+        system->setToolTip(tr("Asks, over the network, for newer versions of the system's programs. It asks for the administrator password. Nothing is installed."));
+        connect(system, &QPushButton::clicked, this, &InstalledPage::lookForSystemUpdates);
+        side->addWidget(system, 0, Qt::AlignRight);
+    }
     side->addStretch();
     headerRow->addLayout(side);
     page->addLayout(headerRow);

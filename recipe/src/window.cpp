@@ -101,6 +101,7 @@ Window::Window(QWidget *parent)
     });
     connect(browse_, &BrowsePage::retry, this, [this] { reload([this] { showBrowse(); }); });
     connect(sources_, &SourcesPage::refresh, this, &Window::fetchSources);
+    connect(installed_, &InstalledPage::lookForSystemUpdates, this, &Window::lookForSystemUpdates);
     connect(sources_, &SourcesPage::add, this, &Window::addSource);
     connect(sources_, &SourcesPage::viewFile, this, [this](const QString &path) { viewFile(path, QString()); });
     connect(sources_, &SourcesPage::remove, this, [this](const QString &name) { removeSource(name); });
@@ -662,6 +663,20 @@ void Window::fetchSources(const QString &key)
     const std::function<Run *()> forMe = [this, name] { return client_.refresh(name, Place::Me); };
     const std::function<Run *()> forEveryone = [this, name] { return client_.refresh(name, Place::Computer); };
     change(words, mine ? forMe : forEveryone, mine && others ? forEveryone : nullptr);
+}
+
+// Only when the person presses it: it asks for the administrator password.
+void Window::lookForSystemUpdates()
+{
+    ChangePage::Words words;
+    words.title = tr("Looking for updates to the system's programs");
+    words.subtitle = tr("Recipe asks for the list of the system's programs, over the network. Nothing is installed.");
+    words.doing = tr("Asking Recipe to look…");
+    words.stopNote = tr("It cannot be stopped once begun.");
+    words.failed = tr("Looking for updates did not finish");
+    words.left = tr("Whether the system's programs have newer versions is not known.");
+    words.done = tr("Looked for updates to the system's programs");
+    change(words, [this] { return client_.lookForSystemUpdates(); });
 }
 
 void Window::addSource(const QString &addressOrFolder)

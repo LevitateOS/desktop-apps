@@ -661,7 +661,7 @@ void UpdatesPage::show(const QString &other, const QString &doneVersion, const Q
     const ReleaseState &release = check_->state();
     column->addStretch();
     QList<Act> actions{{tr("Back"), [this] { emit back(); }}};
-    if (release.kind == ReleaseState::UpToDate && !release.installedVersion.isEmpty())
+    if (release.kind == ReleaseState::UpToDate && release.whole() && !release.installedVersion.isEmpty())
         actions << Act{tr("Reinstall %1").arg(release.installedVersion), [this] { emit reinstall(); }, false, !busy};
     column->addLayout(actionRow(actions));
     QPushButton *main = card_->actionButton() ? card_->actionButton() : card_->checkButton();

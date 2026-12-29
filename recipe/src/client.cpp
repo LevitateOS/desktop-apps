@@ -642,6 +642,11 @@ Run *RecipeClient::refresh(const QString &source, Place place)
     return run;
 }
 
+Run *RecipeClient::lookForSystemUpdates()
+{
+    return change({"refresh", "system"}, Place::Computer);
+}
+
 Run *RecipeClient::addSource(const QString &addressOrFolder)
 {
     QString where = addressOrFolder.trimmed();
