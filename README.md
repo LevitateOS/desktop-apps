@@ -35,6 +35,10 @@ On BLOODLOSS the apps have a look of their own: add `-DLEVITATE_BLOODLOSS=ON` (s
 
 Each folder has a README with its settings and source files. To try a window without touching your computer, use the stand-ins in its `fixtures/` folder (the Updater also uses those in `kit/fixtures/`): small programs that answer like the real tools. With `LEVITATE_STORIES` on (the default) an app also has `--shots FOLDER`, which walks its pages and saves pictures; use it only with the settings its README gives. Shared parts are in [`kit/`](kit/).
 
+## Package
+
+[recab/recab-gui.rhai](recab/recab-gui.rhai) and [updater/updater-gui.rhai](updater/updater-gui.rhai) are the Recipe packages of those two apps. Their source is the desktop apps' prebuilt archive of the system's C library (`prebuilt publish desktop-apps`), whose tree is laid out as it is installed; each recipe takes its app's program, polkit action, menu entry and icon, and the licences and Qt notice.
+
 ## License
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever you prefer. The programs link Qt 6 (LGPL-3.0-only) dynamically, from the system's own Qt; see [`NOTICE`](NOTICE).
