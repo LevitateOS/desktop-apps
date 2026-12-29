@@ -1,9 +1,9 @@
-# The BloodLoss look for one app: `levitate_blood(TARGET)`. With the option off
+# The BLOODLOSS look for one app: `levitate_blood(TARGET)`. With the option off
 # (the default) nothing of it is compiled or linked, and `bloodLook()` is false
 # at compile time. An app adds the pages it draws itself for this look after it:
 #
 #   levitate_blood(recipe-gui src/blood/browse.cpp)
-option(LEVITATE_BLOODLOSS "Compile the BloodLoss look, taken on BloodLoss and with --look blood" OFF)
+option(LEVITATE_BLOODLOSS "Compile the BLOODLOSS look, taken on BLOODLOSS and with --look blood" OFF)
 
 set(LEVITATE_BLOOD_DIR ${CMAKE_CURRENT_LIST_DIR})
 

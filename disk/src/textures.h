@@ -1,4 +1,4 @@
-// The fills the BloodLoss look tells kinds and states apart by, where the
+// The fills the BLOODLOSS look tells kinds and states apart by, where the
 // usual looks use colour. Only the names are here; blood/pieces.cpp draws them.
 #pragma once
 

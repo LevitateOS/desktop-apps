@@ -50,7 +50,7 @@ bool sharedKey(const QString &key)
 class RailButton : public QAbstractButton {
     Q_OBJECT
 public:
-    // `icon`: a line icon in front of the words, in the BloodLoss look.
+    // `icon`: a line icon in front of the words, in the BLOODLOSS look.
     RailButton(const QString &title, const QString &icon, QWidget *parent = nullptr)
         : QAbstractButton(parent)
         , icon_(icon)

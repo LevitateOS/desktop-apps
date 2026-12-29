@@ -33,7 +33,7 @@ signals:
 
 private:
     void draw();
-    // The same page in the BloodLoss look (blood/pages/).
+    // The same page in the BLOODLOSS look (blood/pages/).
     void drawBlood(QVBoxLayout *column);
 
     Frame::App app_;

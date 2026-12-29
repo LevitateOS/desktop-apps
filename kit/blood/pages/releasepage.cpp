@@ -1,4 +1,4 @@
-// "Check for updates" in the BloodLoss look: the parcel and the headline, what the check
+// "Check for updates" in the BLOODLOSS look: the parcel and the headline, what the check
 // found, and the app that installs it.
 #include "../../releasepage.h"
 #include "../../parts.h"

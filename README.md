@@ -29,7 +29,7 @@ sudo cmake --install build --prefix /usr/local
 
 One app alone: `cmake -S recipe -B build/recipe -G Ninja && cmake --build build/recipe`.
 
-On BloodLoss the apps have a look of their own: add `-DLEVITATE_BLOODLOSS=ON` (see [`kit/`](kit/README.md#the-bloodloss-look)).
+On BLOODLOSS the apps have a look of their own: add `-DLEVITATE_BLOODLOSS=ON` (see [`kit/`](kit/README.md#the-bloodloss-look)).
 
 ## Work on the apps
 

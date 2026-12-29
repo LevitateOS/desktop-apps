@@ -56,7 +56,7 @@ target_compile_options(recab-gui PRIVATE -Wall -Wextra)
 set_source_files_properties(src/states.cpp PROPERTIES COMPILE_OPTIONS "-Werror=switch")
 target_link_libraries(recab-gui PRIVATE Qt6::Widgets Qt6::Svg)
 
-# The BloodLoss look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
+# The BLOODLOSS look (../kit/blood), off unless -DLEVITATE_BLOODLOSS=ON.
 include(../kit/blood/blood.cmake)
 levitate_blood(recab-gui src/blood/shared.cpp src/blood/home.cpp src/blood/pages.cpp)
 

@@ -1,4 +1,4 @@
-// What pages of the BloodLoss look are made of. All of it is in the namespace
+// What pages of the BLOODLOSS look are made of. All of it is in the namespace
 // `blood`; ../README.md has a line on each and an example.
 #pragma once
 

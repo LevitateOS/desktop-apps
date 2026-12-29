@@ -1,4 +1,4 @@
-// What the pages of the BloodLoss look of this app share.
+// What the pages of the BLOODLOSS look of this app share.
 #pragma once
 
 #include "../states.h"

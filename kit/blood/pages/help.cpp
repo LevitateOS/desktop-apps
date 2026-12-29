@@ -1,4 +1,4 @@
-// Help in the BloodLoss look: what the app is for, then rows that lead to its pages.
+// Help in the BLOODLOSS look: what the app is for, then rows that lead to its pages.
 #include "../../help.h"
 #include "../../parts.h"
 #include "../blocks.h"

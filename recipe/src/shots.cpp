@@ -85,7 +85,7 @@ void clickButton(QWidget *inside, const QString &words)
             button->click();
 }
 
-// The place on Installed for one program: the page, whose panel is about the chosen row. In the BloodLoss look
+// The place on Installed for one program: the page, whose panel is about the chosen row. In the BLOODLOSS look
 // every program has its buttons on it, so there it is the program's own card or row.
 QWidget *onInstalled(Window &window, const QString &name, int place = -1)
 {
@@ -110,7 +110,7 @@ QStringList buttonTexts(QWidget &inside)
 QComboBox *scopeBox(Window &window)
 {
     for (QComboBox *box : window.recipePage()->findChildren<QComboBox *>())
-        // Behind the choice boxes of the BloodLoss look it is not shown itself.
+        // Behind the choice boxes of the BLOODLOSS look it is not shown itself.
         if ((box->isVisible() || (box->property("behindChoices").toBool() && box->parentWidget()->isVisible())) && box->toolTip() == QLatin1String("Where Install puts it"))
             return box;
     return nullptr;
@@ -244,7 +244,7 @@ QString wordsOn(QWidget &window)
     for (const QAbstractButton *button : window.findChildren<QAbstractButton *>())
         if (button->isVisible()) {
             words << button->text();
-            // What a chosen box of the BloodLoss look says under its name.
+            // What a chosen box of the BLOODLOSS look says under its name.
             if (const auto *box = qobject_cast<const QRadioButton *>(button); box && box->isChecked())
                 words << box->accessibleDescription();
         }
@@ -1388,7 +1388,7 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
 }
 
 
-// The same in the BloodLoss look, where each program is a row of its own that takes the keyboard.
+// The same in the BLOODLOSS look, where each program is a row of its own that takes the keyboard.
 void longCardsShots(InstalledPage &page, int count, const Save &save, const Expect &expect, Window &window)
 {
     QScrollArea *scroll = page.findChild<QScrollArea *>();

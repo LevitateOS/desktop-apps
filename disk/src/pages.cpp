@@ -314,7 +314,7 @@ void MessPage::show(std::shared_ptr<Node> tree, const QList<Finding> &found, con
     for (int c = Kind; c < Columns; ++c)
         list_->header()->setSectionResizeMode(c, c == Share ? QHeaderView::Fixed : QHeaderView::ResizeToContents);
     list_->viewport()->installEventFilter(this); // for the width of the bars
-    QVBoxLayout *middle = nullptr; // the BloodLoss look's one scrolled part
+    QVBoxLayout *middle = nullptr; // the BLOODLOSS look's one scrolled part
     if (bloodLook()) {
         middle = blood::scrolled(column, 8);
         middle_ = middle;
@@ -687,7 +687,7 @@ bool MessPage::eventFilter(QObject *watched, QEvent *event)
     return Page::eventFilter(watched, event);
 }
 
-// In a narrow window the buttons of the BloodLoss look stand under the headline.
+// In a narrow window the buttons of the BLOODLOSS look stand under the headline.
 void MessPage::fitHeadline()
 {
     if (!headline_)
@@ -714,7 +714,7 @@ void MessPage::fitList()
         list_->setFixedHeight(diskblood::squaresHeight(list_));
 }
 
-// What one square of the BloodLoss look stands for, at the width the squares have.
+// What one square of the BLOODLOSS look stands for, at the width the squares have.
 void MessPage::fitSquares()
 {
     if (bloodLook()) { // with the option off, nothing of the look is linked

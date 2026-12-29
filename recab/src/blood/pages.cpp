@@ -1,5 +1,5 @@
 // Settings of both, updates, what a command wrote, the warning and the screen of a restart
-// in the BloodLoss look. What is said and done is as in the files beside them.
+// in the BLOODLOSS look. What is said and done is as in the files beside them.
 #include "../dialog.h"
 #include "../pages.h"
 #include "../widgets.h"

@@ -20,7 +20,7 @@ namespace {
 
 constexpr int kind = QTextFormat::UserProperty;
 
-// The code with the number of each line beside it, for the BloodLoss look.
+// The code with the number of each line beside it, for the BLOODLOSS look.
 class NumberedCode : public QPlainTextEdit {
 public:
     NumberedCode()

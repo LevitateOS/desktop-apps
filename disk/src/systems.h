@@ -114,7 +114,7 @@ private:
     void point(Node *node, bool inList = true);
 
     void forget();
-    // The BloodLoss look (blood/systems.cpp): the two sides as they are read, and a failure.
+    // The BLOODLOSS look (blood/systems.cpp): the two sides as they are read, and a failure.
     QLayout *bloodSides(const SystemsState &state, SideFrame *frames[2]);
     void drawBloodFailure(QVBoxLayout *column, const SystemsState &state, const QString &why);
 

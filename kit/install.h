@@ -69,7 +69,7 @@ private:
     void finish(bool ok, const QString &reason, const QString &version, bool restartNeeded);
     void addStep(int n, int of, const QString &words);
     void makeStop();
-    // The same page in the BloodLoss look (blood/pages/).
+    // The same page in the BLOODLOSS look (blood/pages/).
     void followBlood();
     void finishBlood(bool ok, const QString &title, const QString &said, bool restart);
     void showStoppability();
@@ -81,7 +81,7 @@ private:
     QProgressBar *bar_ = nullptr;
     QLabel *where_ = nullptr, *amount_ = nullptr, *stopNote_ = nullptr;
     QPushButton *stop_ = nullptr;
-    QWidget *output_ = nullptr; // the box of the command's lines, in the BloodLoss look
+    QWidget *output_ = nullptr; // the box of the command's lines, in the BLOODLOSS look
     QList<StepMark *> marks_;
     QStringList stepWords_, lines_;
     QString reason_;

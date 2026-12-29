@@ -43,7 +43,7 @@
 
 namespace {
 
-// A named group on a program's page: a framed panel, in the BloodLoss look a name over a line.
+// A named group on a program's page: a framed panel, in the BLOODLOSS look a name over a line.
 QVBoxLayout *group(QVBoxLayout *into, const QString &title)
 {
     if (bloodLook()) {
@@ -57,7 +57,7 @@ QVBoxLayout *group(QVBoxLayout *into, const QString &title)
     return panel->column();
 }
 
-// A run's output, in the BloodLoss look in a box with its word; and whether it shows.
+// A run's output, in the BLOODLOSS look in a box with its word; and whether it shows.
 void addOutput(QVBoxLayout *into, QLabel *title, QPlainTextEdit *view)
 {
     if (bloodLook()) {
@@ -376,7 +376,7 @@ public:
     }
 
 protected:
-    // The lines of the BloodLoss look: above and below, and between the values.
+    // The lines of the BLOODLOSS look: above and below, and between the values.
     void paintEvent(QPaintEvent *event) override
     {
         QWidget::paintEvent(event);
@@ -1156,7 +1156,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     auto *body = new QVBoxLayout(inner);
     body->setContentsMargins(0, 0, 2, 0);
     body->setSpacing(14);
-    // In the BloodLoss look the page and "One step at a time" take turns.
+    // In the BLOODLOSS look the page and "One step at a time" take turns.
     QWidget *whole = nullptr;
     if (bloodLook()) {
         body->setContentsMargins(0, 0, 0, 0);
@@ -1207,7 +1207,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
     auto *actions = new QVBoxLayout;
     actions->setSpacing(6);
     QLayout *buttons = bloodLook() ? static_cast<QLayout *>(new blood::Flow) : new QHBoxLayout;
-    QWidget *choices = nullptr; // the places as boxes, in the BloodLoss look
+    QWidget *choices = nullptr; // the places as boxes, in the BLOODLOSS look
     // What it does for each place that holds it; with two, the button says which.
     auto named = [&](const QString &text, Place place) {
         return several || (catalog.twoPlaces && place == Place::Other) ? tr("%1 %2").arg(text, where(place)) : text;

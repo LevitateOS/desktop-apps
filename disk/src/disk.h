@@ -114,7 +114,7 @@ signals:
     void showBrowse();
     void showSystems();
 private:
-    // The BloodLoss look (blood/disk.cpp); `said` is the sentence under the heading.
+    // The BLOODLOSS look (blood/disk.cpp); `said` is the sentence under the heading.
     void drawBlood(QVBoxLayout *column, const QString &said);
     QString heading_;
     DiskInfo shown_;

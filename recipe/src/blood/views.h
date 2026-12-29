@@ -1,4 +1,4 @@
-// What the pages of this app lay out in the BloodLoss look, beside the building blocks of
+// What the pages of this app lay out in the BLOODLOSS look, beside the building blocks of
 // ../../../kit/blood: used only behind `if (bloodLook())`.
 #pragma once
 

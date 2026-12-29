@@ -1,4 +1,4 @@
-// A running release install in the BloodLoss look: the pulse, the steps under it, what the
+// A running release install in the BLOODLOSS look: the pulse, the steps under it, what the
 // command says, and Stop at the bottom.
 #include "../../install.h"
 #include "../../parts.h"

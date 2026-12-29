@@ -1,4 +1,4 @@
-// The page of the first time, in the BloodLoss look.
+// The page of the first time, in the BLOODLOSS look.
 #include "../../firstrun.h"
 #include "../../help.h"
 #include "../../parts.h"

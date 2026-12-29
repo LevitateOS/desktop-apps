@@ -1,4 +1,4 @@
-// Installed in the BloodLoss look: the person's own programs as cards, the system's as rows, with
+// Installed in the BLOODLOSS look: the person's own programs as cards, the system's as rows, with
 // what can be done on each. Pressing one opens the rest of what is known about it. What is said,
 // and what every button does, is as in ../pages.cpp.
 #include "../pages.h"

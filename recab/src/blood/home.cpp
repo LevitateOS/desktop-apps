@@ -1,4 +1,4 @@
-// A and B in the BloodLoss look: one tall line, the two hearts with what is true of each and
+// A and B in the BLOODLOSS look: one tall line, the two hearts with what is true of each and
 // the pulse with a bone beat for every change, then the list. What is said, and every
 // button, is what ../window.cpp puts into the model.
 #include "../pages.h"

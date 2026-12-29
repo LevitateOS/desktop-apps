@@ -58,7 +58,7 @@ public:
     }
 };
 
-// The mark of a kind: its colour, or in the BloodLoss look its texture.
+// The mark of a kind: its colour, or in the BLOODLOSS look its texture.
 QIcon swatch(int kind)
 {
     if (bloodLook())

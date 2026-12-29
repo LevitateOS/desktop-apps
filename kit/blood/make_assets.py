@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Make kit/blood/fonts: the letters of the BloodLoss look, small enough to sit in a program.
+"""Make kit/blood/fonts: the letters of the BLOODLOSS look, small enough to sit in a program.
 
-    make_assets.py BLOOD     (BLOOD: a checkout of the BloodLoss sources, `blood/` in LevitateOS)
+    make_assets.py BLOOD     (BLOOD: a checkout of the BLOODLOSS sources, `blood/` in LevitateOS)
 
 Reads BLOOD/login/assets/bloodloss/fonts. Needs fontTools. Run it when those
 fonts change and commit what it writes. The families have names of their own, so

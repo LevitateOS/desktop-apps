@@ -51,7 +51,7 @@ const QList<ChangeKind> &changeKinds()
     return kinds;
 }
 
-// The fill that marks a kind of difference in the BloodLoss look, in the order of changeKinds().
+// The fill that marks a kind of difference in the BLOODLOSS look, in the order of changeKinds().
 Texture textureOfChange(int kind)
 {
     constexpr Texture textures[] = {Texture::Rows, Texture::Columns, Texture::Solid, Texture::Slash};
@@ -694,7 +694,7 @@ void SystemsPage::show(const Comparison &c, const QDateTime &when, bool stale, c
         title = bloodLook() ? tr("%1% the same").arg(QLocale().toString(percent, 'f', 1))
                             : tr("The two roots are %1% the same").arg(QLocale().toString(percent, 'f', 1));
     }
-    QHBoxLayout *beside = nullptr; // the BloodLoss look's buttons, on the headline's line
+    QHBoxLayout *beside = nullptr; // the BLOODLOSS look's buttons, on the headline's line
     if (bloodLook()) {
         beside = new QHBoxLayout;
         beside->setSpacing(12);

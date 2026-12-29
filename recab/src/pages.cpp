@@ -189,7 +189,7 @@ QString wordsIn(const QWidget *widget)
             all << label->text();
         else if (auto *button = qobject_cast<QAbstractButton *>(child)) {
             all << button->text();
-            // A choice of the BloodLoss look draws what it says about itself.
+            // A choice of the BLOODLOSS look draws what it says about itself.
             if (bloodLook())
                 all << button->accessibleDescription();
         }

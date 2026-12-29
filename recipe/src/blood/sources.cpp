@@ -1,4 +1,4 @@
-// Sources in the BloodLoss look: a row for each, the ways to add one, and in a box how one's
+// Sources in the BLOODLOSS look: a row for each, the ways to add one, and in a box how one's
 // own agent writes a recipe. What is listed, and every button, is as in ../sources.cpp.
 #include "../sources.h"
 

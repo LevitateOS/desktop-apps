@@ -1,4 +1,4 @@
-// The openings of the firewall as doors, in the BloodLoss look: an open one for each
+// The openings of the firewall as doors, in the BLOODLOSS look: an open one for each
 // opening, a closed one for each program that waits behind the wall.
 #include "../../firewall.h"
 #include "../../parts.h"

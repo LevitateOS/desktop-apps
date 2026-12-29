@@ -97,7 +97,7 @@ private:
     QWidget *action(const Recipe &recipe, bool turned);
     // The request for the person's own agent to write a recipe: `issue`, and what this window knows of `search`.
     QString request(const Catalog &catalog, const QString &search, const QString &issue) const;
-    // The BloodLoss look (blood/browse.cpp): the header, and the list as cells with a picture each.
+    // The BLOODLOSS look (blood/browse.cpp): the header, and the list as cells with a picture each.
     void dressTop();
     void showCells(const Catalog &catalog, const QString &category, const QString &search, const QString &origin,
                    const QList<Line> &lines);
@@ -111,7 +111,7 @@ private:
     QScrollArea *list_ = nullptr;
     QList<Row> rows_;
     QWidget *message_ = nullptr;
-    QWidget *cells_ = nullptr, *notHere_ = nullptr; // of the BloodLoss look
+    QWidget *cells_ = nullptr, *notHere_ = nullptr; // of the BLOODLOSS look
     QString wanted_;                                // the request its "Copy for agent" copies
     Catalog catalog_;
     QString origin_;
@@ -233,7 +233,7 @@ private:
     void recordPhase(const QStringList &names, bool stopped, const QString &problem);
     // Programs whose run never began: named with why.
     void recordNotStarted(const QStringList &names, const QString &why);
-    // The BloodLoss look (blood/run.cpp) of a run that did not finish: stopped by the person, or
+    // The BLOODLOSS look (blood/run.cpp) of a run that did not finish: stopped by the person, or
     // broken (the drop, the facts, `buttons`).
     void drawStopped(const QString &what, const QString &kept, const QString &name);
     // `facts` are rows of a word and what it is; `last` are the long ones, with paths, under them.
@@ -245,7 +245,7 @@ private:
     Place place_ = Place::Computer;
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr;
-    // The BloodLoss look: the page around what scrolls, for buttons that stay in sight, and what the
+    // The BLOODLOSS look: the page around what scrolls, for buttons that stay in sight, and what the
     // program is, under the headline while it runs.
     QVBoxLayout *whole_ = nullptr;
     QWidget *head_ = nullptr;
@@ -306,7 +306,7 @@ private:
     Words words_;
     Run *run_ = nullptr;
     QVBoxLayout *column_ = nullptr;
-    QVBoxLayout *whole_ = nullptr; // the page around what scrolls, in the BloodLoss look
+    QVBoxLayout *whole_ = nullptr; // the page around what scrolls, in the BLOODLOSS look
     QWidget *progress_ = nullptr;
     OutputView *output_ = nullptr;
     QLabel *outputTitle_ = nullptr;
@@ -347,7 +347,7 @@ signals:
     // "Update all": the programs of each place that can be updated, some left out.
     void updateAll(const QStringList &forEveryone, const QStringList &forMe);
 private:
-    // The BloodLoss look (blood/installed.cpp): cards and rows with their buttons on them; pressing one
+    // The BLOODLOSS look (blood/installed.cpp): cards and rows with their buttons on them; pressing one
     // opens what the panel under the list says in the other look.
     void drawBlood(QVBoxLayout *column, const Catalog &catalog, const QString &selectedName, int selectedPlace);
 };

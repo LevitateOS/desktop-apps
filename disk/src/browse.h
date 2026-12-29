@@ -70,7 +70,7 @@ private:
     void drawPath();
     void drawStrip();
     void drawLegend();
-    // The BloodLoss look gives the list the room the window has.
+    // The BLOODLOSS look gives the list the room the window has.
     void fitList();
     Node *resolve(const QString &path) const;
 
@@ -86,8 +86,8 @@ private:
     QPushButton *up_ = nullptr;
     QTabBar *views_ = nullptr;
     QLabel *legend_ = nullptr;
-    QWidget *keys_ = nullptr; // the legend of the BloodLoss look
-    QVBoxLayout *narrowed_ = nullptr; // the BloodLoss look's column, whose margins go with the width
+    QWidget *keys_ = nullptr; // the legend of the BLOODLOSS look
+    QVBoxLayout *narrowed_ = nullptr; // the BLOODLOSS look's column, whose margins go with the width
     QLabel *path_ = nullptr, *what_ = nullptr, *note_ = nullptr, *stripText_ = nullptr;
     QLineEdit *searchBox_ = nullptr;
     QTreeWidget *rows_ = nullptr;

@@ -63,7 +63,7 @@ signals:
     void linkClicked();
 
 private:
-    // The same page in the BloodLoss look (blood/pages/).
+    // The same page in the BLOODLOSS look (blood/pages/).
     void showBlood(QVBoxLayout *column);
     Content content_;
     // Weak: the page's body is deleted after it is replaced.

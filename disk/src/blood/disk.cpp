@@ -1,4 +1,4 @@
-// "The disk" in the BloodLoss look: the free space in large letters, one bar
+// "The disk" in the BLOODLOSS look: the free space in large letters, one bar
 // whose parts differ by texture, the leftovers, and every partition of the disk.
 #include "../disk.h"
 

@@ -70,7 +70,7 @@ struct StatePage {
     std::optional<Do> main;
     QList<Do> also;
     bool red = false;       // the main button is the restart into a root that lacks nothing
-    bool failure = false;   // something went wrong here (the drop of the BloodLoss look)
+    bool failure = false;   // something went wrong here (the drop of the BLOODLOSS look)
     bool writing = false;   // the other one is written now: the pulse is the progress
     bool listed = false;    // the list of changes stands under it
     bool together = false;  // the two have the same system

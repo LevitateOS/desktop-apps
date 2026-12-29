@@ -1,5 +1,5 @@
-// The BloodLoss look: whether it is on, its colours, letters and words. The
-// widgets pages are made of are in blocks.h. See "The BloodLoss look" in
+// The BLOODLOSS look: whether it is on, its colours, letters and words. The
+// widgets pages are made of are in blocks.h. See "The BLOODLOSS look" in
 // ../README.md for how a page uses it.
 #pragma once
 
@@ -8,7 +8,7 @@
 #include <QPixmap>
 #include <QString>
 
-// True when the program wears the BloodLoss look. Without the option
+// True when the program wears the BLOODLOSS look. Without the option
 // LEVITATE_BLOODLOSS it is false at compile time: what stands behind
 // `if (bloodLook())` is checked by the compiler and then left out, so its
 // sources need not be there.

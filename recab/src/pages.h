@@ -27,7 +27,7 @@ struct Act {
     bool def = false;
     bool enabled = true;
     QString tip = {};
-    // In the BloodLoss look: how the button is drawn. Auto: bone for `def`, else a line.
+    // In the BLOODLOSS look: how the button is drawn. Auto: bone for `def`, else a line.
     enum Tone { Auto, Main, Bone, Line, Quiet };
     Tone tone = Auto;
 };
@@ -74,7 +74,7 @@ struct HomeModel {
     int percent = -1;
     QStringList copyNotes;
     QList<Act> actions;
-    // Something went wrong: the drop of the BloodLoss look.
+    // Something went wrong: the drop of the BLOODLOSS look.
     bool failure = false;
     // This window writes: what it says while it runs has its box.
     bool output = false;
@@ -101,7 +101,7 @@ public:
 
 private:
     void rows(QVBoxLayout *list, const HomeModel &model);
-    // The BloodLoss look (blood/home.cpp).
+    // The BLOODLOSS look (blood/home.cpp).
     void drawBlood(QVBoxLayout *column, const HomeModel &model);
     void bloodProblem(QVBoxLayout *column, const QString &problem, const QString &details, bool asAdministrator,
                       const std::function<void()> &again);
@@ -170,7 +170,7 @@ class OutputPage : public Page {
 public:
     explicit OutputPage(QWidget *parent = nullptr);
     // `failed`: the title and reason are said as what went wrong. `stopped`: the person
-    // stopped it, which the BloodLoss look does not draw as a failure.
+    // stopped it, which the BLOODLOSS look does not draw as a failure.
     void show(const QString &title, const QString &words, const QStringList &output, bool failed, bool stopped = false);
     // One more button before "Back" (a choice recab's answer opens).
     QPushButton *offer(const QString &words);
@@ -185,7 +185,7 @@ signals:
 private:
     void drawBlood(QVBoxLayout *column, const QString &title, const QString &words, bool failed);
     QHBoxLayout *buttons_ = nullptr;
-    QWidget *offers_ = nullptr; // where the BloodLoss look puts the offered choices
+    QWidget *offers_ = nullptr; // where the BLOODLOSS look puts the offered choices
     QString words_, output_;
 };
 

@@ -1,4 +1,4 @@
-// What the pages of this app are made of in the BloodLoss look, beyond the
+// What the pages of this app are made of in the BLOODLOSS look, beyond the
 // blocks of the kit: textures, their legend, the size squares and share bars of
 // the lists, and the page shown while something is read.
 #pragma once

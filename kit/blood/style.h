@@ -1,5 +1,5 @@
 // How buttons, fields, boxes, tabs, lists, bars, menus and tooltips are drawn
-// in the BloodLoss look. Installed by blood::apply().
+// in the BLOODLOSS look. Installed by blood::apply().
 #pragma once
 
 #include <QProxyStyle>

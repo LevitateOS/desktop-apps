@@ -1,4 +1,4 @@
-// The map in the BloodLoss look: textures for the kinds, names on black (or on
+// The map in the BLOODLOSS look: textures for the kinds, names on black (or on
 // bone). The blocks are drawn once into a picture and kept until the layout, the
 // size or the scale changes; only the chosen place is drawn over it each time.
 #include "../map.h"

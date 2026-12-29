@@ -1,4 +1,4 @@
-// A run that did not finish, in the BloodLoss look. What is said, and every button, is as in
+// A run that did not finish, in the BLOODLOSS look. What is said, and every button, is as in
 // ../pages.cpp.
 #include "../pages.h"
 

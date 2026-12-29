@@ -1,4 +1,4 @@
-// The page before something starts, in the BloodLoss look: the question, the places as
+// The page before something starts, in the BLOODLOSS look: the question, the places as
 // boxes to choose, what will happen, and the one button.
 #include "../../before.h"
 #include "../../parts.h"

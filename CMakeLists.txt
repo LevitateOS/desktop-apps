@@ -8,8 +8,8 @@ project(levitate-desktop-apps VERSION 0.1 LANGUAGES CXX)
 # Each app's folder declares the same option, so it also works configured alone.
 option(LEVITATE_STORIES "Compile the screenshot/story mode (--shots)" ON)
 
-# The BloodLoss look, OFF everywhere but on BloodLoss: see kit/README.md.
-option(LEVITATE_BLOODLOSS "Compile the BloodLoss look, taken on BloodLoss and with --look blood" OFF)
+# The BLOODLOSS look, OFF everywhere but on BLOODLOSS: see kit/README.md.
+option(LEVITATE_BLOODLOSS "Compile the BLOODLOSS look, taken on BLOODLOSS and with --look blood" OFF)
 
 add_subdirectory(recipe)
 add_subdirectory(recab)

@@ -1,4 +1,4 @@
-// Browse in the BloodLoss look: a question, the search field, and every program as a cell
+// Browse in the BLOODLOSS look: a question, the search field, and every program as a cell
 // with its picture. What is listed, and every button, is as in ../pages.cpp.
 #include "../pages.h"
 

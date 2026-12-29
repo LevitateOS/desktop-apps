@@ -16,7 +16,7 @@ private:
     // "Add a source…" and "Add my recipe folder…": asks which, then `add`.
     void askAddress();
     void askFolder();
-    // The BloodLoss look (blood/sources.cpp).
+    // The BLOODLOSS look (blood/sources.cpp).
     void drawBlood(QVBoxLayout *column, const Catalog &catalog);
 public:
     // The words of the teaching panel, for a check.

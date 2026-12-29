@@ -1,4 +1,4 @@
-// The two roots in the BloodLoss look: what differs from the usual page before
+// The two roots in the BLOODLOSS look: what differs from the usual page before
 // the maps: the hearts before anything was compared, the pulse while both are
 // read, and the page of a status that could not be read.
 #include "../systems.h"

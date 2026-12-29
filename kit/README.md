@@ -24,7 +24,7 @@ only: no stylesheet.
 | `firewallstory.*` | its checks and pictures, the same in both apps; only the picture modes use it |
 | `fixtures/` | the stand-ins of the Firewall page: `recfirewall`, and `root-helper` in place of `pkexec` |
 | `before.*` | `BeforePage`: what will happen, shown before anything starts (below) |
-| `blood/` | the look of BloodLoss: style, building blocks, art, letters, and how the shared pages are drawn in it (below); only with `-DLEVITATE_BLOODLOSS=ON` |
+| `blood/` | the look of BLOODLOSS: style, building blocks, art, letters, and how the shared pages are drawn in it (below); only with `-DLEVITATE_BLOODLOSS=ON` |
 
 ## The frame
 
@@ -233,10 +233,10 @@ nothing. It has: "Welcome to APP", what the app is for and never does (Help's),
 - Help has "Show the first page again" (`Frame::showFirstRun`). It does not change
   what was remembered.
 
-## The BloodLoss look
+## The BLOODLOSS look
 
-`blood/` holds the look of BloodLoss: black, bone and one red, square, with one tall headline on a page. It is
-compiled in with `-DLEVITATE_BLOODLOSS=ON` (default OFF), and worn on BloodLoss (`ID=bloodloss` in
+`blood/` holds the look of BLOODLOSS: black, bone and one red, square, with one tall headline on a page. It is
+compiled in with `-DLEVITATE_BLOODLOSS=ON` (default OFF), and worn on BLOODLOSS (`ID=bloodloss` in
 `/etc/os-release`) or with `--look blood`. A build without the option has none of its sources or art:
 `bloodLook()` is then false at compile time, and what stands behind it is left out.
 
@@ -251,7 +251,7 @@ Leave the page's model, signals and slots alone, and give it a second way to bui
 
 ```cpp
 // src/pages.h, in the class
-void drawBlood(QVBoxLayout *column);   // the BloodLoss look (blood/storage.cpp)
+void drawBlood(QVBoxLayout *column);   // the BLOODLOSS look (blood/storage.cpp)
 
 // src/pages.cpp, where the page is built
 QVBoxLayout *column = fresh();
@@ -325,7 +325,7 @@ void StoragePage::drawBlood(QVBoxLayout *column)
 | `Roots(a, b, height, dim, art)` | the hearts between A and B with the lines under each; `Roots::beats(width, height)` are the places for the pulse under it |
 | `Failure(headline, words, drop)` | the drop beside the headline; `column()`, `facts()`, `buttons()`, `setNote()` |
 
-`blood/fonts` is made by `blood/make_assets.py` from the fonts of the BloodLoss sources; the OFL texts are beside
+`blood/fonts` is made by `blood/make_assets.py` from the fonts of the BLOODLOSS sources; the OFL texts are beside
 them and installed with the apps.
 
 ### Building and looking
