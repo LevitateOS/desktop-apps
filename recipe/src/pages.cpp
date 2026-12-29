@@ -1492,10 +1492,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
             for (const InstalledItem *item : held) {
                 if (item->place == Place::Other)
                     continue;
-                if (item->partOfSystem)
-                    heldWords << tr("Part of the system.");
-                else
-                    heldWords << (catalog.twoPlaces ? tr("Installed %1, version %2.").arg(item->place == Place::Me ? tr("for me") : tr("for everyone"), item->version)
+                heldWords << (catalog.twoPlaces ? tr("Installed %1, version %2.").arg(item->place == Place::Me ? tr("for me") : tr("for everyone"), item->version)
                                                 : tr("Installed, version %1.").arg(item->version));
             }
             if (!heldWords.isEmpty())
@@ -1515,8 +1512,7 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         for (const InstalledItem *item : held) {
             const UpdateItem *update = catalog.update(name, item->place);
             if (update)
-                statePanel->addWidget(strong(item->partOfSystem ? tr("Update: the recipe installs %1.").arg(update->to)
-                                                       : update->sameVersion
+                statePanel->addWidget(strong(update->sameVersion
                                                            ? tr("Update: the recipe has changed for the installed version %1.").arg(item->version)
                                                            : tr("Update: the recipe installs %1, the installed version is %2.").arg(update->to, item->version)));
             if (!item->hidden.isEmpty())
@@ -1775,7 +1771,7 @@ void RecipePage::whereItIs(QVBoxLayout *body, const Catalog &catalog, const QStr
         if (!item) {
             state = tr("Not installed");
         } else {
-            QStringList parts{item->partOfSystem ? tr("Part of %1").arg(item->version) : tr("Version %1").arg(item->version)};
+            QStringList parts{tr("Version %1").arg(item->version)};
             if (item->installedOn.isValid())
                 parts << tr("installed on %1").arg(QLocale().toString(item->installedOn, "d MMMM yyyy"));
             if (item->sizeBytes)
@@ -1879,7 +1875,10 @@ void RecipePage::showReceipt(const Catalog &catalog, const QString &name)
     // Another place's list may still have one; a run for this place does not look there.
     const bool elsewhere = catalog.recipe(name);
     const auto gone = std::find_if(held.cbegin(), held.cend(), [&](const InstalledItem *item) { return !catalog.recipe(name, item->place); });
-    words->addWidget(text((elsewhere && gone != held.cend() ? goneWords(catalog, **gone)
+    if (held.first()->partOfSystem)
+        words->addWidget(text(tr("It is part of this system: an update replaces it, and it is not removed."), true));
+    else
+        words->addWidget(text((elsewhere && gone != held.cend() ? goneWords(catalog, **gone)
                                      : tr("Its recipe is gone: no recipe for it is in the collection or in the sources any more."))
                               + tr(" This page says what its receipt says."),
                           true));
@@ -1974,14 +1973,13 @@ void RunPage::begin(const Catalog &catalog, const QString &name, Run *run, Place
     const Recipe *found = catalog_.recipe(name, place);
     const UpdateItem *update = catalog_.update(name, place);
     Recipe recipe = found ? *found : Recipe{};
-    if (!found) { // a system tool, or a program whose recipe is gone
+    if (!found) { // one of the system's own programs, or one whose recipe is gone
         recipe.name = name;
         recipe.version = update ? update->to : QString();
     }
-    // An update where the window runs one: what the other root does not hold is installed there, unless
-    // Recipe has an update for it.
+    // An update where the window runs one: what the other root does not hold is installed there.
     const InstalledItem *installed = catalog_.installedItem(name, place);
-    const bool updating = installed && (!installed->leavesOther || update);
+    const bool updating = installed && !installed->leavesOther;
     updatingFrom_ = updating && doing.isEmpty() ? installed->version : QString();
     place_ = place;
 
@@ -3349,7 +3347,7 @@ QStringList summary(const Catalog &catalog)
         // Sizes only where a store measured them: the system's list has none. The base is the system, not a program.
         int me = 0, computer = 0, other = 0;
         for (const InstalledItem &item : catalog.installed) {
-            if (item.base || item.partOfSystem)
+            if (item.base)
                 continue;
             (item.place == Place::Me ? me : item.place == Place::Computer ? computer : other)++;
         }
@@ -3428,7 +3426,7 @@ QString groupTitle(const Catalog &catalog, Place place, const QList<const Instal
                                                : QObject::tr("%1 · active when %2 is started").arg(placeTitle(Place::Other, catalog.otherRoot), start);
     int programs = 0;
     for (const InstalledItem *each : here)
-        programs += !each->base && !each->partOfSystem;
+        programs += !each->base;
     title += QObject::tr(" · %1").arg(counted(programs, QObject::tr("%1 program"), QObject::tr("%1 programs")));
     if (catalog.stores[int(place)].has && place != Place::Other)
         title += QObject::tr(", %1").arg(bytesText(catalog.stores[int(place)].installedBytes()));
@@ -3452,7 +3450,7 @@ QString about(const Catalog &catalog, const InstalledItem &item)
 {
     const Recipe *recipe = catalog.recipe(item.name, item.place);
     QString about = recipe ? recipe->description + QObject::tr(".") : QString();
-    if (!recipe) {
+    if (!recipe && !item.partOfSystem) {
         // The recipe is gone from the collection and the sources of its place: only the receipt speaks.
         about = goneWords(catalog, item);
         if (!item.source.isEmpty())
@@ -3460,7 +3458,7 @@ QString about(const Catalog &catalog, const InstalledItem &item)
                          .arg(item.source, catalog.origin(item.source, item.place) ? QString() : QObject::tr(", which is not among the sources any more"));
     }
     if (item.partOfSystem)
-        about = QObject::tr("It is part of the system (%1). A signed update changes it on its own; it is not removed.").arg(item.version);
+        about += (about.isEmpty() ? QString() : QObject::tr(" ")) + QObject::tr("It is part of this system: an update replaces it, and it is not removed.");
     else if (catalog.twoPlaces)
         about += (about.isEmpty() ? QString() : QObject::tr(" ")) + whereSentence(item, catalog);
     // System software: what else installed in its root needs it, and so keeps it.
@@ -3665,8 +3663,6 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             QString shownName = catalog.shownName(item->name, item->place);
             if (item->base) {
                 shownName = catalog.baseWords(*item);
-            } else if (item->partOfSystem) {
-                shownName = tr("%1 · part of the system").arg(shownName);
             } else if (const QStringList with = installed::comesWith(catalog, *item); !with.isEmpty()) {
                 shownName = tr("%1 · comes with %2").arg(shownName, catalog.shownNames(with).join(tr(", ")));
             }
@@ -3677,7 +3673,7 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             marks.removeAll(QString());
             const QString marked = marks.join(tr(" \u00b7 "));
             auto *line = new QTreeWidgetItem(tree, {marked.isEmpty() ? shownName : tr("%1 \u00b7 %2").arg(shownName, marked),
-                                                    item->base || item->partOfSystem ? QString() : item->version, sizeCell,
+                                                    item->base ? QString() : item->version, sizeCell,
                                                     QLocale().toString(item->installedOn, "d MMM yyyy")});
             line->setData(0, Qt::UserRole, item->name);
             line->setData(1, Qt::UserRole, int(item->place));
@@ -3733,7 +3729,7 @@ void InstalledPage::show(const Catalog &catalog, const QString &selectedName, in
             return;
         }
         const QString title = shared->shownName(name, place);
-        words->addWidget(strong(item->partOfSystem ? title : tr("%1 %2").arg(title, item->version)));
+        words->addWidget(strong(tr("%1 %2").arg(title, item->version)));
         QString about = installed::about(*shared, *item);
         // Removing is held back while something needs it, in the root the change would go into.
         const QStringList blockers = installed::blockers(*shared, *item);

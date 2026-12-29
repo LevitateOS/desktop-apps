@@ -401,9 +401,8 @@ void Window::startInstall(const QString &name, Place place)
         return;
     }
     const InstalledItem *item = catalog_.installedItem(name, place);
-    // A program the other root does not hold is not installed where the change goes, unless Recipe has
-    // an update for it there: a system tool that root still has as files of the base.
-    const bool installed = item && (!item->leavesOther || catalog_.update(name, place));
+    // A program the other root does not hold is not installed where the change goes.
+    const bool installed = item && !item->leavesOther;
     // A recipe this system cannot run is neither installed nor updated: nothing starts, and one line says why.
     if (!catalog_.unavailable(name, place).isEmpty()) {
         frame_->flash(tr("%1 is not available on this system. %2").arg(shownName(name, place), catalog_.unavailableLine(name, place)));

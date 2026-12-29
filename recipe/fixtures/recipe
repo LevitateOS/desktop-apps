@@ -98,6 +98,7 @@ Environment:
   RECIPE_STANDIN_SPEED    time factor for an install; 0 runs it at once (default 1)
   RECIPE_STANDIN_NEWER    "name:version,...": those recipes name that version now (more updates to run)
   RECIPE_STANDIN_NOT_IN_RELEASE  "name:reason": the person's update of it is kept as it is, `not_in_release`
+  RECIPE_STANDIN_OWN      "name:version:newer": one of the system's own programs, with an update
   RECIPE_STANDIN_RECAB_REFUSES   every system change of the other root is refused: exit 21
   RECIPE_STANDIN_STOP_AT  "name:step": stay in the middle of that step (build) forever
   --stop-on-stdin-close  a change watches standard input: closing it stops the
@@ -1310,6 +1311,9 @@ def system_updates():
     else:
         answer = update_list(installed())
         root, root_name = "/", None
+    if OWN:
+        answer["updates"].append({"name": OWN[0], "source": "release", "from": OWN[1], "to": OWN[2],
+                                  "reason": "version", "changes": [], "changes_known": True})
     answer.update(root=root, root_name=root_name,
                   unknown_changes=[{"name": each["name"], "reason": UNKNOWN_CHANGES}
                                    for each in answer["updates"] if not each["changes_known"]])
@@ -1321,6 +1325,7 @@ def system_updates():
 # unlocked and is the only one written. State: what each root holds, by name and version.
 
 OTHER_MOUNT = "/run/recab/other"
+OWN = [each for each in os.environ.get("RECIPE_STANDIN_OWN", "").split(":") if each]
 
 
 def system_state():
@@ -1342,7 +1347,10 @@ def summary(packages):
         item = next((each for each in CATALOG["recipes"] if each["name"] == name), None)
         found.append({"name": name, "version": version, "recipe": "/usr/share/recipe/recipes/%s.rhai" % name,
                       "recipe_digest": "sha256:" + "0" * 64, "dependencies": list(item["deps"]) if item else [],
-                      "sessions": SESSIONS.get(name, 0)})
+                      "sessions": SESSIONS.get(name, 0), "part_of_system": False})
+    if OWN:
+        found.append({"name": OWN[0], "version": OWN[1], "recipe": "/usr/share/recipe/system-recipes/%s.rhai" % OWN[0],
+                      "recipe_digest": "sha256:" + "0" * 64, "dependencies": [], "sessions": 0, "part_of_system": True})
     return found
 
 

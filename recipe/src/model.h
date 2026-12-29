@@ -163,8 +163,7 @@ struct InstalledItem {
     // release it runs. It is one row for the system itself, and is not changed like a package.
     bool base = false;
     qint64 serial = 0;
-    // A tool that is still files of the base and has a signed update: no package yet, so it is not
-    // removed. `version` is the release it came with.
+    // One of the system's own programs (`part_of_system`): updated like any other, never removed.
     bool partOfSystem = false;
     bool operator==(const InstalledItem &) const = default;
 };

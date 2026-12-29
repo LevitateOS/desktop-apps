@@ -304,7 +304,7 @@ void InstalledPage::drawBlood(QVBoxLayout *column, const Catalog &catalog, const
         named->setWordWrap(true);
         words->addWidget(named);
         QStringList facts;
-        if (!item.base && !item.partOfSystem)
+        if (!item.base)
             facts << item.version;
         const QString updateMark = item.base ? QString() : installed::updateMark(update);
         if (!updateMark.isEmpty())
@@ -323,9 +323,7 @@ void InstalledPage::drawBlood(QVBoxLayout *column, const Catalog &catalog, const
             words->addWidget(mark(up));
         // What a person should know without opening it.
         QStringList known;
-        if (item.partOfSystem)
-            known << tr("part of the system");
-        else if (!with.isEmpty())
+        if (!with.isEmpty())
             known << tr("comes with %1").arg(shared->shownNames(with).join(tr(", ")));
         if (!recipe && !item.partOfSystem && !item.base)
             known << tr("its recipe is gone");
@@ -409,7 +407,7 @@ void InstalledPage::drawBlood(QVBoxLayout *column, const Catalog &catalog, const
             }
         }
 
-        QStringList read{item.base || item.partOfSystem ? title : tr("%1 %2").arg(title, item.version)};
+        QStringList read{item.base ? title : tr("%1 %2").arg(title, item.version)};
         if (!updateMark.isEmpty())
             read << updateMark;
         entry->setAccessibleName(read.join(tr(", ")));

@@ -668,7 +668,7 @@ int Catalog::softwareCount() const
 {
     int count = 0;
     for (const InstalledItem &item : installed)
-        count += !item.base && !item.partOfSystem;
+        count += !item.base;
     return count;
 }
 

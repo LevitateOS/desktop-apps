@@ -98,13 +98,13 @@ window says "NAME was written into the other root (B). It becomes active when
 root B is started."; on one root, "NAME was written into the system. It is
 active at once; programs that are already running may need a restart."
 
-Each system package has `name`, `version`, `recipe`, `dependencies` and `sessions`.
+Each system package has `name`, `version`, `recipe`, `dependencies`, `sessions` and `part_of_system`.
 For software in the system the window shows only that: no size, no date,
 no programs and so no Open. It offers Update when Recipe says the root a system
 change goes to has another version (`recipe --system updates --json`; a Recipe without it says so on Installed), and Remove. A
-program only the other root holds has Update on its row there. A tool that is still
-part of the base and has a signed update gets a row of its own, "part of the system",
-with Update and without Remove. A program taken out of the other root but still in the
+program only the other root holds has Update on its row there. One of the system's own
+programs (`part_of_system`: recab, Recipe itself) is a row like the others, with Update when
+there is one and without Remove. A program taken out of the other root but still in the
 running one offers Install again, not Remove; one with an update there offers Update.
 Every Update names the program alone, so Recipe takes the source it was installed from.
 

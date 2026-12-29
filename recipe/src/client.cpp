@@ -241,7 +241,7 @@ static QString osName()
 }
 
 // A package of `recipe --system installed --json`: `{name, version, recipe, recipe_digest,
-// dependencies, sessions}`, and for the base `{name: "base", version, serial, release: true, ...}`
+// dependencies, sessions, part_of_system}`, and for the base `{name: "base", version, serial, release: true, ...}`
 // (tools/recipe system_route.rs `summary`). Recipe's own reserved entries are not software.
 static bool readRootPackage(const QJsonObject &o, InstalledItem &item)
 {
@@ -255,6 +255,7 @@ static bool readRootPackage(const QJsonObject &o, InstalledItem &item)
     item.serial = o["serial"].toInteger();
     item.sessions = o["sessions"].toInt();
     item.receiptRecipe = o["recipe"].toString();
+    item.partOfSystem = o["part_of_system"].toBool();
     for (const QJsonValue &dependency : o["dependencies"].toArray())
         item.dependencies << dependency.toString();
     return true;
@@ -291,7 +292,8 @@ static void readSystem(const QJsonObject &answer, Catalog &fresh)
     readAll(answer["other"]["packages"].toArray(), other);
     for (InstalledItem item : booted) {
         item.place = Place::Computer;
-        item.leavesOther = !other.contains(item.name);
+        // An other root of an older release has the system's own programs in its base.
+        item.leavesOther = !item.partOfSystem && !other.contains(item.name);
         fresh.installed << item;
     }
     // What only the other root holds: new, or at another version.
@@ -370,8 +372,7 @@ static void readHistory(const QJsonObject &answer, Catalog &fresh, Place place)
 // `recipe --system updates --json`: what the newer recipes may use that the installed ones may not,
 // for the root system changes go to. Its answer has the shape of `updates --json`. Each mark is put
 // on a row that offers Update: the booted root's (`Place::Computer`), else that of the program only
-// the other root holds. A name neither list holds is a tool that is still files of the base: it gets
-// a row of its own.
+// the other root holds. A name neither list holds gets no mark.
 static void readSystemUpdates(const QJsonObject &answer, Catalog &fresh)
 {
     readUpdates(answer, fresh, Place::Computer);
@@ -381,16 +382,8 @@ static void readSystemUpdates(const QJsonObject &answer, Catalog &fresh)
             continue;
         if (fresh.installedItem(update.name, Place::Other)) {
             update.place = Place::Other;
-        } else if (!fresh.computerProblem.isEmpty()) {
-            fresh.updates.removeAt(index); // what the system holds is not known
         } else {
-            InstalledItem item;
-            item.name = update.name;
-            item.version = update.from;
-            item.place = Place::Computer;
-            item.inStore = false;
-            item.partOfSystem = true;
-            fresh.installed << item;
+            fresh.updates.removeAt(index);
         }
     }
 }

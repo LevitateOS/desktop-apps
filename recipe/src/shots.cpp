@@ -1291,6 +1291,28 @@ void placesShots(const QString &folder, const Save &save, const Expect &expect)
         save(window, "p23-update-kept");
     }
     {
+        // One of the system's own programs is a program like any other, with its update, and is not removed.
+        Environment env;
+        allEnv(env, "allown", "helper-log");
+        env.set("RECIPE_STANDIN_OWN", "recab:0.6.0:0.7.0");
+        Window window;
+        window.resize(1100, 700);
+        window.show();
+        waitUntilIdle(window, 30);
+        window.showInstalled("recab", int(Place::Computer));
+        settle(150);
+        const InstalledItem *own = window.catalog().installedItem("recab", Place::Computer);
+        const QStringList buttons = own ? buttonTexts(*onInstalled(window, "recab")) : QStringList();
+        expect(QStringLiteral("a program of the system itself has its version and its update, and no Remove (%1)").arg(buttons.join("|")),
+               own && own->version == "0.6.0" && window.catalog().update("recab", Place::Computer) && buttons.contains("Update")
+                   && !buttons.contains("Remove…") && !buttons.contains("Its receipt")
+                   && wordsOn(window).contains("It is part of this system: an update replaces it, and it is not removed."));
+        window.askRemove("recab", Place::Computer);
+        settle(100);
+        expect(QStringLiteral("asking to remove it starts nothing"), !window.removeQuestion());
+        save(window, "p26-own-program");
+    }
+    {
         // The password is turned down: Recipe never runs, so nothing started, and nothing else starts.
         Environment env;
         allEnv(env, "allrefuse", "refuse-helper");
