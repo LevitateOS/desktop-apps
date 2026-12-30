@@ -253,7 +253,7 @@ StatePage otherLeads(OtherState state, const RootFacts &f)
         p.headline = QObject::tr("A and B each have changes the other does not");
         p.line = f.release ? QObject::tr("%1 holds another release, waiting to be started. Copying %2 to %1 removes that release.")
                                  .arg(b, a)
-                           : QObject::tr("Copying %1 to %2 keeps what only %2 has.").arg(a, b);
+                           : QObject::tr("Copying %1 to %2 erases what only %2 has.").arg(a, b);
         p.main = Do::Copy;
         p.also = {Do::StartOlder, Do::Files};
         p.listed = true;

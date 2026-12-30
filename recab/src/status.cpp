@@ -204,6 +204,15 @@ CopyPlan CopyPlan::fromJson(const QJsonObject &object, QString *error)
     return plan;
 }
 
+CopyLoss CopyLoss::fromJson(const QJsonObject &object)
+{
+    CopyLoss loss;
+    loss.unknown = object["unknown"].toString();
+    for (const QJsonValue &value : object["changes"].toArray())
+        loss.changes << Change::fromJson(value.toObject());
+    return loss;
+}
+
 QList<HiddenSetting> hiddenSettings(const QJsonValue &array)
 {
     QList<HiddenSetting> all;

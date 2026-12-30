@@ -98,9 +98,9 @@ static QStringList takeArguments(const RecabClient::Takes &takes)
     return arguments;
 }
 
-Run *RecabClient::copy(const Takes &takes)
+Run *RecabClient::copy(bool yes)
 {
-    return stoppable(QStringList{"copy"} + takeArguments(takes) + QStringList{"--json", "--machine-events"});
+    return stoppable(QStringList{"copy"} + (yes ? QStringList{"--yes"} : QStringList()) + QStringList{"--json", "--machine-events"});
 }
 
 Run *RecabClient::bootOther(bool older, bool unchecked)

@@ -627,7 +627,7 @@ void Window::drawHome()
         lane.word = lane.booted ? tr("Locked") : f.mounted ? tr("Open") : tr("Not mounted");
         lane.note = under.words;
         lane.heart = under.heart;
-        if (choosing && !lane.booted && !plan_.cannotTell()) {
+        if (choosing && !lane.booted && !loss_ && !plan_.cannotTell()) {
             // What it will have.
             for (const CopyItem &item : std::as_const(plan_.items)) {
                 if (item.fate == QLatin1String("put_back"))
@@ -646,7 +646,10 @@ void Window::drawHome()
         }
     }
     if (choosing) {
-        chooseModel(m);
+        if (loss_)
+            lossModel(m);
+        else
+            chooseModel(m);
         home_->show(m);
         return;
     }
@@ -836,6 +839,29 @@ QString Window::whyUnknown() const
     return why.isEmpty() ? way : why + QLatin1Char(' ') + way;
 }
 
+// What a copy erases, before it does.
+void Window::lossModel(HomeModel &m)
+{
+    m.choosing = true;
+    m.title = tr("Overwrite %1?").arg(other());
+    if (loss_->unknown.isEmpty()) {
+        m.body = tr("%1 becomes exactly %2. This is only in %1, and it will be gone:").arg(other(), booted());
+        for (const Change &change : std::as_const(loss_->changes))
+            m.rows << row(change);
+    } else {
+        m.body = tr("recab cannot tell what %1 has of its own. Copying %2 to %1 overwrites what is in %1.")
+                     .arg(other(), booted());
+        m.panel = HomeModel::Empty;
+        m.emptyTitle = tr("What only %1 has cannot be listed").arg(other());
+        m.emptyWords = tr("If something in %1 matters, look at its files first.").arg(other());
+    }
+    m.actions = {{tr("Cancel"), [this] {
+                      view_ = View::Auto;
+                      draw();
+                  }, false, true, {}, Act::Quiet},
+                 Act{tr("Overwrite %1").arg(other()), [this] { runCopy(true); }, true, true, {}, Act::Main}};
+}
+
 void Window::chooseModel(HomeModel &m)
 {
     m.choosing = true;
@@ -910,14 +936,10 @@ void Window::chooseModel(HomeModel &m)
         RecabClient::Takes takes;
         for (const QString &id : plan_.clashes())
             takes << qMakePair(picks_.value(id, booted()), id);
-        if (planForUpdate_)
-            runUpdate(planReinstall_, takes);
-        else
-            runCopy(takes);
+        runUpdate(planReinstall_, takes);
     };
     m.actions << Act{cannotTell ? tr("Overwrite %1").arg(other())
-                     : planForUpdate_ ? tr("Put the release in %1").arg(other())
-                                      : tr("Copy %1 to %2").arg(booted(), other()),
+                                 : tr("Put the release in %1").arg(other()),
                      go, true, true, {}, cannotTell ? Act::Main : Act::Auto};
 }
 
@@ -1244,7 +1266,28 @@ void Window::openFiles()
 
 void Window::startCopy()
 {
-    runCopy({});
+    if (run_ || !read_)
+        return;
+    showPage(home_);
+    // With everything known the question needs no password. Else recab looks, and says what goes.
+    afterLooking([this] {
+        const QList<Change> its = status_.changesOf(other());
+        const bool told = status_.byHandChecked && status_.relation != QLatin1String("unknown");
+        if (told && !its.isEmpty())
+            askLoss({its, {}});
+        else
+            runCopy(false);
+    });
+}
+
+void Window::askLoss(const CopyLoss &loss)
+{
+    closeDialog();
+    loss_ = loss;
+    open_.clear();
+    view_ = View::Choose;
+    showPage(home_);
+    draw();
 }
 
 void Window::startUpdate(bool reinstall)
@@ -1260,7 +1303,7 @@ void Window::startUpdate(bool reinstall)
         connect(reading_, &Run::finished, this, [this, reinstall] { runUpdate(reinstall, {}); });
 }
 
-void Window::runCopy(const RecabClient::Takes &takes)
+void Window::runCopy(bool yes)
 {
     if (run_ || !read_)
         return;
@@ -1271,7 +1314,7 @@ void Window::runCopy(const RecabClient::Takes &takes)
     releaseWaiting_ = hasRelease(status_.changesOf(other()));
     releaseRemoved_ = false;
     showPage(home_);
-    afterLooking([this, job, takes] { startJob(client_.copy(takes), job); });
+    afterLooking([this, job, yes] { startJob(client_.copy(yes), job); });
 }
 
 void Window::runUpdate(bool reinstall, const RecabClient::Takes &takes)
@@ -1432,13 +1475,19 @@ void Window::jobDone(Run *run, bool ok)
     }
     QStringList output = job_.output;
     const int code = run->exitCode();
-    // Clashes stopped it before anything was written: the error carries the plan.
+    // It would erase something, and nothing was written: the error says what.
+    if (code == 21 && run->failure()["loss"].isObject()) {
+        askLoss(CopyLoss::fromJson(run->failure()["loss"].toObject()));
+        reload();
+        return;
+    }
+    // Clashes stopped an update before anything was written: the error carries the plan.
     if (code == 21 && run->failure()["plan"].isObject()) {
         QString problem;
         const CopyPlan plan = CopyPlan::fromJson(run->failure()["plan"].toObject(), &problem);
         if (!plan.clashes().isEmpty()) {
             plan_ = plan;
-            planForUpdate_ = job_.kind == QLatin1String("update");
+            loss_.reset();
             planReinstall_ = job_.reinstall;
             picks_.clear();
             open_.clear();
@@ -1451,16 +1500,6 @@ void Window::jobDone(Run *run, bool ok)
     }
     const bool copying = job_.kind == QLatin1String("copy");
     const QString title = run->stopped() ? tr("It was stopped") : copying ? tr("The copy stopped") : tr("The update stopped");
-    // The programs a copy could not put back, as recab names them; the booted root's answer
-    // leaves one out.
-    QStringList left;
-    if (copying && code == 22) {
-        static const QRegularExpression named(QStringLiteral("^(\\S+) was not carried over: "),
-                                              QRegularExpression::MultilineOption);
-        for (auto it = named.globalMatch(reason); it.hasNext();)
-            left << it.next().captured(1);
-        left.removeDuplicates();
-    }
     const QString untouched = tr("%1, which you are using, was not changed.").arg(booted());
     if (run->stopped()) {
         // How far it got is not known here: the reload says whether the other root is unfinished.
@@ -1469,26 +1508,10 @@ void Window::jobDone(Run *run, bool ok)
         return;
     }
     if (copying && code == 22) {
-        // No program named: something else stopped it, and recab says what.
-        QString words = left.isEmpty()
-            ? reason
-            : tr("%1 could not be put back into %2, so %2 cannot be started yet. Its changes are saved, and %3, which "
-                 "you are using, was not changed.")
-                  .arg(left.join(tr(" and ")), other(), booted());
-        QStringList offers;
-        for (const QString &name : std::as_const(left))
-            offers << tr("\u201cLeave out %1\u201d finishes without it.").arg(name);
-        offers << tr("\u201cFinish copying\u201d tries again.");
-        words += QStringLiteral("\n\n") + offers.join(QLatin1Char(' '));
         output << reason.split(QLatin1Char('\n'));
-        showOutput(title, words, output, true);
-        for (const QString &name : std::as_const(left)) {
-            const QString id = QStringLiteral("package:") + name;
-            if (QPushButton *b = output_->offer(tr("Leave out %1").arg(name)))
-                connect(b, &QPushButton::clicked, this, [this, id] { runCopy({qMakePair(booted(), id)}); }, Qt::QueuedConnection);
-        }
+        showOutput(title, reason + QStringLiteral("\n\n") + tr("\u201cFinish copying\u201d tries again."), output, true);
         if (QPushButton *b = output_->offer(tr("Finish copying")))
-            connect(b, &QPushButton::clicked, this, [this] { runCopy({}); }, Qt::QueuedConnection);
+            connect(b, &QPushButton::clicked, this, [this] { runCopy(false); }, Qt::QueuedConnection);
         reload();
         return;
     }

@@ -8,7 +8,7 @@
        (flags written without their two leading dashes, which an XML comment
        may not hold; X is a name recab itself gave):
        recab changes (json, machine-events, stop-on-stdin-close);
-       recab copy [take A|B X...] (json, machine-events, stop-on-stdin-close);
+       recab copy [yes] (json, machine-events, stop-on-stdin-close);
        recab boot-other [older] [unchecked] (json), and boot-other (cancel, json);
        recab keep, which makes the booted root the boot default;
        recab update [take A|B X...] [reinstall] (json, stop-on-stdin-close);

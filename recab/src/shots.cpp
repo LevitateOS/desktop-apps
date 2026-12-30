@@ -204,12 +204,22 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("changed", "B has 3 changes to try");
     says("changed", "Only in B");
     save("changed");
-    // Changes of its own in B, none that clash: one press, and they are kept.
+    // Changes of its own in B: what a copy erases is shown first.
     home("Copy A to B");
     idle();
-    expect("the copy keeps B's changes: " + standIn()["relation"].toString(), standIn()["changes"].toArray().size() == 3);
-    says("copied, kept", "B has 3 changes to try");
-    save("copied-kept");
+    says("what a copy erases", "Overwrite B?");
+    says("what a copy erases", "it will be gone");
+    says("what a copy erases", "Podman");
+    save("copy-erases");
+    home("Cancel");
+    idle();
+    expect("Cancel writes nothing", standIn()["changes"].toArray().size() == 3);
+    home("Copy A to B");
+    idle();
+    home("Overwrite B");
+    idle();
+    expect("B is an exact copy: " + standIn()["relation"].toString(), standIn()["relation"].toString() == "same");
+    says("copied over", "A and B are the same");
 
     // As after a change: `status` does not have the files compared.
     auto uncompared = [&] {
@@ -299,6 +309,14 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     save("fork");
     home("Copy B to A");
     idle();
+    says("both changed, what a copy erases", "Overwrite A?");
+    home("Overwrite A");
+    idle();
+    expect("A is an exact copy", standIn()["relation"].toString() == "same");
+    // An update keeps them, and asks about the two.
+    scene("fork");
+    window.startUpdate(false);
+    idle();
     says("clashes", "B and A changed the same thing");
     says("clashes", "Keep one:");
     save("copy-clash");
@@ -308,19 +326,15 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     home("Cancel");
     idle();
     expect("Cancel writes nothing", standIn()["changes"].toArray().size() == 6);
-    home("Copy B to A");
+    window.startUpdate(false);
     idle();
-    qputenv("RECAB_STANDIN_HOLD", "copy");
-    home("Copy B to A");
-    settle(800);
-    says("copying around them", "Copying B to A");
-    save("copying-merge");
-    release();
-    says("merged", "A has");
+    home("Put the release in A");
+    idle();
+    says("updated around them", "A has");
 
     // ---- A program clashes with files changed by hand: long words for each side.
     scene("copy-hand");
-    home("Copy B to A");
+    window.startUpdate(false);
     idle();
     says("files by hand in a program", "0.1, with /");
     save("copy-hand");
@@ -329,7 +343,7 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("files by hand in a program, compared", "my_very_own_dark_theme");
     save("copy-hand-compare");
 
-    // ---- A release waits in A: copying removes it, and says so.
+    // ---- A release waits in A: copying removes it, and says so before and after.
     scene("fork-release");
     says("another release", "removes that release");
     save("fork-release");
@@ -339,21 +353,13 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     dialog("Cancel");
     home("Copy B to A");
     idle();
+    says("a release goes too", "Overwrite A?");
+    home("Overwrite A");
+    idle();
     says("release removed", "The release that was waiting in A was removed");
     save("release-removed");
 
-    // ---- A program that cannot be put back, and a copy that was cut off.
-    scene("copy-program");
-    home("Copy B to A");
-    idle();
-    home("Copy B to A");
-    idle();
-    says("a program that cannot be put back", "Podman could not be put back into A");
-    save("copy-program");
-    click(window.outputPage()->button("Leave out Podman"), "Leave out Podman");
-    idle();
-    expect("leaving the program out finishes the copy: " + standIn()["relation"].toString(),
-           standIn()["other_bootable"].toBool() && standIn()["relation"].toString() != "unknown");
+    // ---- A copy that was cut off.
     scene("copy-unfinished");
     says("unfinished", "B is not finished");
     save("copy-unfinished");
@@ -376,6 +382,8 @@ int takeShots(Window &window, const QString &folder, const QString &look)
 
     scene("copy-failing");
     home("Copy A to B");
+    idle();
+    home("Overwrite B");
     idle();
     says("a failing copy", "No space left on device");
     QApplication::clipboard()->clear();
@@ -665,6 +673,8 @@ int takeShots(Window &window, const QString &folder, const QString &look)
     says("after the look", "A and B are the same");
     scene("kept+cannot_start");
     home("Copy A to B");
+    idle();
+    home("Overwrite B");
     idle();
     expect("the copy writes the boot files", standIn()["other_bootable"].toBool());
 

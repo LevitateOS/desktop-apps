@@ -25,9 +25,9 @@ public:
     Run *changes();
     // Which root's version of each clash in the plan is kept: (letter, id).
     using Takes = QList<QPair<QString, QString>>;
-    // `recab copy [--take A|B ID]...`: copies the booted root to the other, which keeps what it
-    // has of its own.
-    Run *copy(const Takes &takes);
+    // `recab copy [--yes]`: the other root becomes an exact copy of the booted one. Without `yes`
+    // recab refuses when that erases something, and says what.
+    Run *copy(bool yes);
     // `recab boot-other --json`: picks the other root for the next start, once.
     // `older`: although it lacks what the booted root has; `unchecked`: although
     // its checks found a problem. `cancel` takes the pick back.

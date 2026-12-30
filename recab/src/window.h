@@ -15,6 +15,7 @@
 #include <QSet>
 
 #include <functional>
+#include <optional>
 
 class FirewallPage;
 class QCloseEvent;
@@ -29,6 +30,8 @@ public:
 
     // Reads A and B again, as F5 does.
     void refresh();
+    // A release into the other root, which keeps its own changes; asks first about what both changed.
+    void startUpdate(bool reinstall);
 
     // For the checks.
     const Status &status() const { return status_; }
@@ -102,6 +105,7 @@ private:
     // Why the two roots cannot be compared, without commands.
     QString whyUnknown() const;
     void chooseModel(HomeModel &m);
+    void lossModel(HomeModel &m);
     void jobModel(HomeModel &m);
     void notices(HomeModel &m, const StatePage &page);
     RowModel row(const Change &change);
@@ -112,11 +116,11 @@ private:
     // ---- doing
     void warn(Warn kind);
     void closeDialog();
-    // The Copy button: asks recab what would happen, then copies, or asks what to keep first.
+    // The Copy button: copies, or first shows what that erases.
     void startCopy();
-    // A release into the other root; the same question first where the other root may have something of its own.
-    void startUpdate(bool reinstall);
-    void runCopy(const RecabClient::Takes &takes);
+    void askLoss(const CopyLoss &loss);
+    // `yes`: what it erases was shown.
+    void runCopy(bool yes);
     void runUpdate(bool reinstall, const RecabClient::Takes &takes);
     void startJob(Run *run, const Job &job);
     void jobEvent(const QJsonObject &event);
@@ -159,8 +163,9 @@ private:
 
     View view_ = View::Auto;
     Job job_;
-    CopyPlan plan_;
-    bool planForUpdate_ = false, planReinstall_ = false;
+    CopyPlan plan_; // of an update that has clashes
+    std::optional<CopyLoss> loss_; // of a copy; set while its question is shown
+    bool planReinstall_ = false;
     bool releaseWaiting_ = false; // the running copy removes a release that waits in the other root
     bool releaseRemoved_ = false; // it did: said until the next one
     QMap<QString, QString> picks_; // clash id to letter

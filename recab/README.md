@@ -56,20 +56,23 @@ complete, **Cancel** is the suggested button, and the choice stays possible. Whe
 something, the dialog says that instead, with **Start B anyway**. It
 offers **Copy A to B first** and **Start the older B**.
 
-**Copy A to B** copies at once. What B has of its own is kept. When both changed
-the same thing, recab writes nothing and the page lists what the copy does, with a
-choice for each such thing, the one in use picked first, and **Compare** for the
-lines that differ. Where what recab says of a side is long ("0.1, with
-/usr/bin/kitty changed by hand"), the two choices are below the name and the text
-wraps. When recab cannot tell what B has of its own, the page asks "Overwrite
-B?". An update that has to copy over changes asks the same way.
+**Copy A to B** makes B exactly A. When nothing is lost it copies at once.
+Otherwise the page asks "Overwrite B?" and lists what is only in B and will be
+gone, a release that waits there included; **Overwrite B** copies. When recab
+cannot tell what B has of its own, the page says that. `recab merge`, in a
+terminal, keeps what B has.
+
+**An update** keeps what B has of its own. When both changed the same thing,
+recab writes nothing and the page lists what goes into B, with a choice for each
+such thing, the one in use picked first, and **Compare** for the lines that
+differ. Where what recab says of a side is long ("0.1, with /usr/bin/kitty
+changed by hand"), the two choices are below the name and the text wraps.
 
 **A copy or an update** shows a bar, what recab says ("Step 2 of 3: Copy the
 booted root"), and **Stop** (after the current step). recab gives no figure for
 how far a copy is, so its bar only moves; an update's fills, each download within its step's share. Closing the window
 asks first. A failure has a page with the reason, the output, **Copy for agent**,
-and where it helps **Finish copying** or **Leave out Podman** (a program a copy
-cannot put back).
+and where it helps **Finish copying**.
 
 **No commands for the person.** Where recab's words name a command, the page says
 it in the window's own words and recab's text is under Output, which **Copy for
@@ -102,7 +105,7 @@ the start-up set aside, and other requests that wait.
 
 "Check for updates" runs `recupdate check --json` and offers **Put release 1.2
 into B**, or **Reinstall** when the system is up to date (kit `release.*`). If B
-has changed the same things, the copy question comes first. The page opens and
+has changed the same things, that question comes first. The page opens and
 answers also before A and B were read: it then says "the other root", and putting
 a release in reads both first, with the password.
 
@@ -131,10 +134,10 @@ it opens at 1100 x 700 the first time.
 |---|---|
 | `recab status --json` | to read (schema 13 with the two states: recab 0.5.0 or newer), as the person |
 | `recab changes --json --machine-events --stop-on-stdin-close` | "Look", "Read both roots" and before every warning; by itself only while the password is kept. Its `status` field is the whole status |
-| `recab copy [--take A\|B ID...] --json --machine-events --stop-on-stdin-close` | copy; when clashes stop it, the error on stderr carries the plan (`plan`), and it is run again with `--take` |
+| `recab copy [--yes] --json --machine-events --stop-on-stdin-close` | copy; when it would erase something, the error on stderr carries the list (`loss`), and it is run again with `--yes` once the person agrees (recab 0.6.0 or newer) |
 | `recab boot-other [--older] [--unchecked] --json`, `boot-other --cancel --json` | Restart into B, Start the older B; take a pick back |
 | `recab keep` | Keep |
-| `recab update [--take A\|B ID...] [--reinstall] --json --stop-on-stdin-close` | a release |
+| `recab update [--take A\|B ID...] [--reinstall] --json --stop-on-stdin-close` | a release; when clashes stop it, the error on stderr carries the plan (`plan`), and it is run again with `--take` |
 | `recab compare --json --machine-events --stop-on-stdin-close` | the changed settings files (`hidden_settings`) |
 | `recab settings save --json`, `reset /etc/PATH`, `restore NAME --yes` | Settings of both |
 | `recupdate check --json` | Check for updates, as the person |

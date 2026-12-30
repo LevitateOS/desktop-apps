@@ -4,7 +4,7 @@ CLI the window uses and nothing else:
 
   recab status --json
   recab changes --json --machine-events --stop-on-stdin-close
-  recab copy [--take A|B ID ...] --json --machine-events --stop-on-stdin-close
+  recab copy [--yes] --json --machine-events --stop-on-stdin-close
   recab boot-other [--older] [--unchecked] --json | boot-other --cancel --json
   recab keep
   recab update [--take A|B ID ...] [--reinstall] --json --stop-on-stdin-close
@@ -31,8 +31,7 @@ RECAB_STANDIN_SCENARIO:
   damaged       B is mounted but reading it fails: `changes` ends in an error
   copy-unfinished  a copy was cut off: `copy` finishes it
   fork-release     B holds another release, which a copy removes
-  copy-program     B's Podman cannot be put back until it is left out
-  copy-hand        A updated programs of which B changed files by hand
+  copy-hand        A updated programs of which B changed files by hand (an update asks)
   not-bootable  B's boot files are missing
   not-default   A booted but B is the boot default
   unhealthy     B's checks found a problem: `boot-other` refuses unless --unchecked
@@ -93,8 +92,7 @@ NO_MOUNT = ("Root B could not be mounted, so what it holds is not known (mountin
             "'recab copy --fresh' overwrites it.")
 
 CHANGE_HALF = ("A Recipe change into root %s did not finish. Run the same 'recipe' command again to finish it.")
-COPY_HALF = ("The last copy did not finish: root %s does not have all of its changes back yet, and recab keeps "
-             "them. Run 'recab copy' again to finish it.")
+COPY_HALF = "A copy into root %s did not finish. Run 'recab copy' again."
 
 
 def change(root, name, action, to=None, kind="package", by_hand=False, **more):
@@ -219,7 +217,7 @@ def relation(state):
 
 
 def fresh():
-    booted_b = SCENARIO in ("waiting", "warn", "fork", "held", "fork-release", "copy-program", "copy-hand")
+    booted_b = SCENARIO in ("waiting", "warn", "fork", "held", "fork-release", "copy-hand")
     booted, other = ("B", "A") if booted_b else ("A", "B")
     state = {
         "schema_version": 13,
@@ -265,8 +263,6 @@ def fresh():
         state["changes"] = [mesa("B"), podman("B"), rules("B")]
     if SCENARIO == "fork":
         state["changes"] = [mesa("B"), podman("B"), rules("B"), mesa("A", "26.3.2"), rules("A"), files("A")]
-    if SCENARIO == "copy-program":
-        state["changes"] = [mesa("B"), podman("A"), mesa("A", "26.3.2")]
     if SCENARIO == "copy-hand":
         state["changes"] = [change("A", "kitty", "updated", "0.2"), change("A", "Helix", "removed"),
                             change("B", "/usr/bin/kitty", "changed", kind="file", by_hand=True),
@@ -487,9 +483,6 @@ def made_same(state):
 
 COPY_STEPS = [["check", "Look at both roots"], ["copy", "Copy the booted root"],
               ["boot", "Make the copy ready to start"]]
-MERGE_STEPS = [["check", "Look at both roots"], ["save", "Save the changes of the other root"],
-               ["copy", "Copy the booted root"], ["files", "Put changed files back"],
-               ["programs", "Put programs back"], ["boot", "Make it ready to start"]]
 
 
 def progress(command, steps, stop_at=None):
@@ -583,8 +576,8 @@ def kept_changes(state, takes):
 
 
 def refusal_of_clashes(clashes):
-    return ("Both roots changed these, and only one of each can stay: %s\nPick a root for each with 'recab copy "
-            "--take A|B ID'." % ", ".join(clashes))
+    return ("Both roots changed these, and only one of each can stay: %s\nPick a root for each with "
+            "'--take A|B ID'." % ", ".join(clashes))
 
 
 def unreadable(state):
@@ -602,18 +595,15 @@ def cut_off(state):
 def copy():
     state = load()
     booted, other = state["booted"], state["other"]
-    takes = takes_given()
     watch_stdin()
     unreadable(state)
-    unfinished = half_copied(state)
-    clashes = open_clashes(state, takes)
-    if clashes:
-        fail(21, refusal_of_clashes(clashes), plan=copy_plan(state))
-    if unfinished:
-        takes = dict(state.get("_takes", {}), **takes)
-    kept = kept_changes(state, takes)
-    release = any(c["root"] == other and c["kind"] == "release" for c in state["changes"])
-    state["_takes"] = takes
+    its = [c for c in state["changes"] if c["root"] == other]
+    unknown = "recab has no record of the last copy" if cannot_tell(state) or SCENARIO == "damaged" else None
+    if "--yes" not in sys.argv and not half_copied(state) and (its or unknown):
+        fail(21, "Copying root %s to root %s erases what only root %s has. Nothing was copied. 'recab copy --yes' copies "
+             "without asking, and 'recab merge' keeps what root %s has." % (booted, other, other, other),
+             loss={"schema_version": 1, "from": booted, "into": other, "changes": [] if unknown else its,
+                   "unknown": unknown})
     state["other_bootable"] = False
     state["other_write"] = write("copy", True)
     state["next_boot_once"] = None
@@ -625,23 +615,13 @@ def copy():
         tell({"event": "step", "step": "copy", "status": "running"})
         fail(1, "copying into %s stopped at /usr/lib64/libLLVM.so.19: No space left on device (os error 28)" % other,
              "unclassified")
-    steps = MERGE_STEPS if kept else COPY_STEPS
-    if SCENARIO == "copy-program" and any(c["name"] == "Podman" for c in kept):
-        progress("copy", steps, stop_at="programs")
-        cut_off(state)
-        fail(22, "Not every program of root %s could be put back:\nPodman was not carried over: recipe could not install it\nRoot %s "
-             "cannot be started yet; its changes are saved. Run 'recab copy' again to finish, or leave a program "
-             "out with 'recab copy --take %s package:NAME'." % (other, other, booted), "partial_update")
     _on_stop.append(lambda: cut_off(state))
-    progress("copy", steps)
+    progress("copy", COPY_STEPS)
     made_same(state)
-    state["changes"] = kept
+    state["changes"] = []
     save(state)
-    notes = []
-    if release:
-        notes.append("The release waiting in root %s was removed; 'recab update' puts it in again." % other)
-    print(json.dumps({"schema_version": 1, "from": booted, "into": other, "changed": True,
-                      "put_back": [ident(c) for c in kept], "given_up": [], "notes": notes}))
+    print(json.dumps({"schema_version": 1, "from": booted, "into": other, "changed": True, "put_back": [],
+                      "given_up": [ident(c) for c in its], "notes": []}))
 
 
 def boot_other():

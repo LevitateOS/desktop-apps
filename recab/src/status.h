@@ -128,6 +128,13 @@ struct CopyPlan {
     static CopyPlan fromJson(const QJsonObject &object, QString *error);
 };
 
+// What a copy erases: only the other root has it.
+struct CopyLoss {
+    QList<Change> changes;
+    QString unknown; // why it cannot be told; else empty
+    static CopyLoss fromJson(const QJsonObject &object);
+};
+
 // A setting of this computer that hides a file a release ships (`compare
 // --json`, `update --json`). `kind`: "file", "whiteout", "opaque".
 struct HiddenSetting {
