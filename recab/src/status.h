@@ -68,6 +68,10 @@ struct Status {
     QList<SavePoint> savePoints; // newest first
     // Waiting for the next boot: "reset fstab", "restore before-3".
     QStringList requests;
+    // Number of settings in /var/lib/recab/etc/upper hiding what the booted
+    // root ships, when `recab started` recorded it on made_default/held_back.
+    // -1 when absent.
+    int hiddenSettingsCount = -1;
     // The write into the other root that is not recorded as finished.
     struct Write {
         WriteKind what = WriteKind::Copy;

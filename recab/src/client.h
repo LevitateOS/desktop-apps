@@ -39,6 +39,8 @@ public:
     Run *update(bool reinstall, const Takes &takes);
     // `recab compare --json`: here for the settings that hide what the root ships.
     Run *compare();
+    // `recab settings hidden --json`: fast check of settings hiding shipped files.
+    Run *settingsHidden();
     Run *settingsSave();
     Run *settingsReset(const QString &path);
     Run *settingsRestore(const QString &name);

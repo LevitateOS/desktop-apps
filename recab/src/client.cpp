@@ -138,6 +138,11 @@ Run *RecabClient::compare()
     return stoppable({"compare", "--json", "--machine-events"});
 }
 
+Run *RecabClient::settingsHidden()
+{
+    return bounded({"settings", "hidden", "--json"});
+}
+
 Run *RecabClient::settingsSave()
 {
     return bounded({"settings", "save", "--json"});

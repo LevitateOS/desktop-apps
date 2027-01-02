@@ -441,14 +441,15 @@ void Window::startCompare()
         };
         return;
     }
-    compareRun_ = client_.compare();
+    compareRun_ = client_.settingsHidden();
     Run *run = compareRun_;
     connect(run, &Run::finished, this, [this, run](bool ok) {
         compareRun_ = nullptr;
         run->deleteLater();
         const QJsonObject answer = QJsonDocument::fromJson(run->answer()).object();
-        if (ok && answer["hidden_settings"].isArray()) {
-            hidden_ = hiddenSettings(answer["hidden_settings"]);
+        const QJsonValue entries = answer["entries"].isArray() ? answer["entries"] : answer["hidden_settings"];
+        if (ok && entries.isArray()) {
+            hidden_ = hiddenSettings(entries);
             hiddenKnown_ = true;
         } else if (!(run->stopping() && !ok)) {
             compare_ = declined(run) ? Look::Declined : Look::Failed;
@@ -793,6 +794,21 @@ void Window::notices(HomeModel &m, const StatePage &page)
                                 : tr("%1 of your settings hide files release %2 ships").arg(hidden_.size()).arg(installed_),
             {tr("You can use the original under Settings of both.")},
             true,
+            {{tr("Settings of both"), [this] { frame_->choose("settings"); }}}};
+    else if ((s.startup == QLatin1String("made_default") || s.startup == QLatin1String("held_back"))
+             && s.hiddenSettingsCount > 0)
+        m.notices << NoticeModel{
+            s.hiddenSettingsCount == 1 ? tr("1 of your settings hides a file this system ships")
+                                       : tr("%1 of your settings hide files this system ships").arg(s.hiddenSettingsCount),
+            {tr("You can use the original under Settings of both.")},
+            true,
+            {{tr("Settings of both"), [this] { frame_->choose("settings"); }}}};
+    if ((s.bootedState == BootedState::HeldBack || s.otherState == OtherState::DidNotStart)
+        && !s.saved.isEmpty())
+        m.notices << NoticeModel{
+            tr("Settings from before the last release are saved"),
+            {tr("If a setting change caused the problem or clashes after going back, you can bring them back under Settings of both.")},
+            false,
             {{tr("Settings of both"), [this] { frame_->choose("settings"); }}}};
     if (s.byHandChecked || !canLook(s.otherState) || lookRun_)
         return;

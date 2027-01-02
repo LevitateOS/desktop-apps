@@ -138,7 +138,7 @@ it opens at 1100 x 700 the first time.
 | `recab boot-other [--older] [--unchecked] --json`, `boot-other --cancel --json` | Restart into B, Start the older B; take a pick back |
 | `recab keep` | Keep |
 | `recab update [--take A\|B ID...] [--reinstall] --json --stop-on-stdin-close` | a release; when clashes stop it, the error on stderr carries the plan (`plan`), and it is run again with `--take` |
-| `recab compare --json --machine-events --stop-on-stdin-close` | the changed settings files (`hidden_settings`) |
+| `recab settings hidden [--root booted\|other] --json` | the changed settings files (fast, no full two-root scan) |
 | `recab settings save --json`, `reset /etc/PATH`, `restore NAME --yes` | Settings of both |
 | `recupdate check --json` | Check for updates, as the person |
 | `systemctl --no-ask-password reboot` or `loginctl --no-ask-password reboot` | the restart, as the person |

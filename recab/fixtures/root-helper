@@ -18,6 +18,7 @@ ALLOWED = [
     r"keep",
     r"update" + KEEP + r"( --reinstall)? --json" + STOP,
     r"compare --json --machine-events" + STOP,
+    r"settings hidden( --root (booted|other))? --json",
     r"settings save --json",
     r"settings reset /etc/\S+",
     r"settings restore (before-\d+|saved-\w+) --yes",

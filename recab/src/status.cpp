@@ -151,6 +151,8 @@ Status Status::fromJson(const QJsonObject &object, QString *error)
             s.savePoints << one;
     }
     s.requests = strings(object["settings_requests"]);
+    if (object["hidden_settings_count"].isDouble())
+        s.hiddenSettingsCount = object["hidden_settings_count"].toInt();
     if (!object["startup"].toString().isEmpty())
         s.startup = object["startup"].toString();
     s.newFailures = strings(object["new_failures"]);

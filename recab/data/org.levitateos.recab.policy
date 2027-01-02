@@ -13,6 +13,7 @@
        recab keep, which makes the booted root the boot default;
        recab update [take A|B X...] [reinstall] (json, stop-on-stdin-close);
        recab compare (json, machine-events, stop-on-stdin-close);
+       recab settings hidden [root booted|other] (json),
        recab settings save (json), recab settings reset X, and
        recab settings restore X (yes).
        polkit can match the program and its first word, no more: "changes",
