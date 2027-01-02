@@ -5,24 +5,13 @@
 
 #include <QFileInfo>
 
-// `systemctl` where systemd runs, else elogind's `loginctl` (matches RecabClient).
-static QString loginRebootProgram()
-{
-    if (!qEnvironmentVariableIsSet("UPDATER_GUI_LOGIN_REBOOT")
-        && (qEnvironmentVariableIsSet("UPDATER_GUI_ROOT_HELPER")
-            || qEnvironmentVariableIsSet("UPDATER_GUI_REBOOT")))
-        return QString();
-    if (QFileInfo::exists("/run/systemd/system"))
-        return toolPath("UPDATER_GUI_LOGIN_REBOOT", {"/usr/bin/systemctl", "/bin/systemctl"});
-    return toolPath("UPDATER_GUI_LOGIN_REBOOT", {"/usr/bin/loginctl", "/bin/loginctl"});
-}
-
 UpdaterClient::UpdaterClient(QObject *parent)
     : QObject(parent)
     , program_(ReleaseCheck::program()) // RECUPDATE_BIN
     , rootHelper_(toolPath("UPDATER_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , reboot_(toolPath("UPDATER_GUI_REBOOT", {"/sbin/reboot", "/usr/sbin/reboot"}))
-    , loginReboot_(loginRebootProgram())
+    , loginReboot_(loginRebootProgram("UPDATER_GUI_LOGIN_REBOOT",
+                                      {"UPDATER_GUI_ROOT_HELPER", "UPDATER_GUI_REBOOT"}))
 {
 }
 

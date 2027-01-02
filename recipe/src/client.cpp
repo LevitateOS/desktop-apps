@@ -268,6 +268,8 @@ static bool readRootPackage(const QJsonObject &o, InstalledItem &item)
 static void readSystem(const QJsonObject &answer, Catalog &fresh)
 {
     fresh.systemName = osName();
+    if (answer["system_change"].isObject())
+        fresh.systemChange = answer["system_change"]["message"].toString();
     QMap<QString, InstalledItem> booted, other;
     auto readAll = [](const QJsonArray &packages, QMap<QString, InstalledItem> &into) {
         for (const QJsonValue &value : packages) {

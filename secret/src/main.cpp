@@ -15,6 +15,7 @@
 #include <QString>
 #include <QVBoxLayout>
 
+#include <cerrno>
 #include <cstring>
 #include <unistd.h>
 #include <sys/prctl.h>
@@ -34,9 +35,23 @@ void wipeString(QString &s) {
 
 void wipeBytes(QByteArray &b) {
     if (!b.isEmpty()) {
-        std::memset(b.data(), 0, static_cast<size_t>(b.size()));
+        explicit_bzero(b.data(), static_cast<size_t>(b.size()));
         b.clear();
     }
+}
+
+QString sanitizeLabel(const QString &raw, const QString &fallback) {
+    QString out;
+    out.reserve(qMin(raw.size(), static_cast<qsizetype>(64)));
+    for (const QChar ch : raw) {
+        if (ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+            continue;
+        out.append(ch);
+        if (out.size() >= 64)
+            break;
+    }
+    out = out.trimmed();
+    return out.isEmpty() ? fallback : out;
 }
 
 void hardenProcess() {
@@ -140,6 +155,8 @@ private:
         ssize_t left = utf8.size();
         while (left > 0) {
             ssize_t n = ::write(STDOUT_FILENO, data, static_cast<size_t>(left));
+            if (n < 0 && errno == EINTR)
+                continue;
             if (n <= 0) {
                 wipeBytes(utf8);
                 wipeInput();
@@ -162,7 +179,7 @@ private:
         }
         buf[n] = '\0';
         replyBuf_.append(buf, static_cast<int>(n));
-        std::memset(buf, 0, sizeof(buf));
+        explicit_bzero(buf, sizeof(buf));
 
         int nl = replyBuf_.indexOf('\n');
         if (nl < 0) return;
@@ -220,8 +237,8 @@ int main(int argc, char *argv[]) {
 
     takeLook(parser.value(lookOpt));
 
-    const QString caller = parser.value(callerOpt).left(64);
-    const QString store = parser.value(storeOpt).left(64);
+    const QString caller = sanitizeLabel(parser.value(callerOpt), QStringLiteral("A program"));
+    const QString store = sanitizeLabel(parser.value(storeOpt), QStringLiteral("Login"));
     const bool otherPassword = (parser.value(modeOpt) == QStringLiteral("other-password"));
 
     AskDialog dlg(caller, store, otherPassword);

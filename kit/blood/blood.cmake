@@ -9,6 +9,10 @@ set(LEVITATE_BLOOD_DIR ${CMAKE_CURRENT_LIST_DIR})
 
 function(levitate_blood target)
     if(NOT LEVITATE_BLOODLOSS)
+        # `bloodLook()` is `consteval false` without LEVITATE_BLOODLOSS, so dead
+        # branches drop out at -O1+; ensure unoptimized default/Debug builds link too.
+        target_compile_options(${target} PRIVATE
+            $<$<OR:$<CONFIG:>,$<CONFIG:Debug>>:-O1>)
         return()
     endif()
     set(blood ${LEVITATE_BLOOD_DIR})

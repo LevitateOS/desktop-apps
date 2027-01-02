@@ -317,6 +317,9 @@ struct Catalog {
     bool twoPlaces = false;
     // The computer's own software could not be read; why. Empty otherwise.
     QString computerProblem;
+    // Warning from `recipe --system installed --json` (`system_change.message`)
+    // when an earlier system change or cache rebuild was interrupted.
+    QString systemChange;
     // `recipe --system updates --json` and `recipe --system history --json` could not be read (an older
     // Recipe knows neither); why. Empty otherwise. The rest of the page
     // is shown and says what is missing.

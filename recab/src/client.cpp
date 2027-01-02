@@ -5,25 +5,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-// `systemctl` where systemd runs, else elogind's `loginctl`.
-static QString loginRebootProgram()
-{
-    // A stand-in named for something else and none for this: never the real one.
-    if (!qEnvironmentVariableIsSet("RECAB_GUI_LOGIN_REBOOT")
-        && (qEnvironmentVariableIsSet("RECAB_GUI_RECAB") || qEnvironmentVariableIsSet("RECAB_GUI_ROOT_HELPER")
-            || qEnvironmentVariableIsSet("RECAB_GUI_REBOOT")))
-        return QString();
-    if (QFileInfo::exists("/run/systemd/system"))
-        return toolPath("RECAB_GUI_LOGIN_REBOOT", {"/usr/bin/systemctl", "/bin/systemctl"});
-    return toolPath("RECAB_GUI_LOGIN_REBOOT", {"/usr/bin/loginctl", "/bin/loginctl"});
-}
-
 RecabClient::RecabClient(QObject *parent)
     : QObject(parent)
     , program_(toolPath("RECAB_GUI_RECAB", {"/usr/bin/recab", "/usr/local/bin/recab"}))
     , rootHelper_(toolPath("RECAB_GUI_ROOT_HELPER", {"/usr/bin/pkexec"}))
     , reboot_(toolPath("RECAB_GUI_REBOOT", {"/sbin/reboot", "/usr/sbin/reboot"}))
-    , loginReboot_(loginRebootProgram())
+    , loginReboot_(loginRebootProgram("RECAB_GUI_LOGIN_REBOOT",
+                                      {"RECAB_GUI_RECAB", "RECAB_GUI_ROOT_HELPER", "RECAB_GUI_REBOOT"}))
 {
 }
 

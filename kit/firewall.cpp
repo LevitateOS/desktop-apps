@@ -276,12 +276,11 @@ void FirewallPage::read(bool stale)
             bool same = open.size() == before.size();
             for (qsizetype i = 0; same && i < open.size(); ++i)
                 same = openingWords(open[i].toObject()) == openingWords(before[i].toObject());
-            // The word on the rules holds only while the file says the same.
-            if (same && now["active"].toString() == QLatin1String("unknown") && !now.contains("file_mistake")) {
-                rulesLooked_ = true;
-                for (const char *key : {"active", "reason", "next", "locked", "message"})
-                    now[QLatin1String(key)] = state_.value(QLatin1String(key));
-            }
+            // Do not carry forward a previous "matches" verdict on an unprivileged
+            // refresh: live rules may have changed outside the file.
+            (void)open;
+            (void)before;
+            (void)same;
         }
         state_ = now;
         compare();

@@ -6,6 +6,7 @@
 #include "blood/views.h"
 #include "client.h"
 #include "parts.h"
+#include "progpath.h"
 #include "words.h"
 
 #include <QApplication>
@@ -832,6 +833,8 @@ QWidget *BrowsePage::action(const Recipe &recipe, bool turned)
     }
     if (held.isEmpty() && !inOther && (!catalog.unavailable(name, place).isEmpty() || !places.contains(place)))
         return dim(text(tr("Not available")));
+    if (held.isEmpty() && !inOther && place == Place::Computer && !catalog.computerProblem.isEmpty())
+        return dim(text(tr("Not read")));
     if (held.isEmpty() && !inOther) {
         // The row is about the place it goes to: "for me" when it is offered.
         auto *button = new QPushButton(tr("Install"));
@@ -1503,8 +1506,18 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
                 heldWords << (catalog.twoPlaces ? tr("Installed %1, version %2.").arg(item->place == Place::Me ? tr("for me") : tr("for everyone"), item->version)
                                                 : tr("Installed, version %1.").arg(item->version));
             }
-            if (!heldWords.isEmpty())
+            if (!heldWords.isEmpty()) {
                 now = heldWords.join(QLatin1Char(' '));
+            } else if (ofStep.state == State::None && disk.total() == 0) {
+                for (const InstalledItem *item : held) {
+                    if (item->place == Place::Other) {
+                        now = catalog.otherRoot.isEmpty()
+                                  ? tr("Not in the running root. Present in the other root.")
+                                  : tr("Not in the running root. Present in root %1.").arg(catalog.otherRoot);
+                        break;
+                    }
+                }
+            }
         }
         statePanel->addWidget(text(now, true));
         if (disk.total() > 0) {
@@ -2299,7 +2312,7 @@ void RunPage::endAllPhase(Run *run, bool ok)
     if (started) {
         recordPhase(names, stopped, problem);
     } else {
-        const bool refused = place_ != Place::Me && (exitCode == 126 || exitCode == 127);
+        const bool refused = place_ != Place::Me && pkexecRefused(exitCode);
         if (refused) {
             results_ << tr("The administrator password was not given; nothing was updated.");
         } else {
@@ -2425,6 +2438,10 @@ void RunPage::recordPhase(const QStringList &names, bool stopped, const QString 
         else
             results_ << tr("Written into the system. It is active at once; programs that are already running may need a restart.");
         anyUpdated_ = true;
+    }
+    if (system_ && answer_.value(QLatin1String("effects")).toObject().value(QLatin1String("status")).toString() == QLatin1String("failed")) {
+        results_ << cachesFailedWords();
+        anyFailed_ = true;
     }
 }
 
@@ -2777,6 +2794,9 @@ void RunPage::onFinished(bool ok)
         }
     }
     const QJsonObject failure = run_->failure();
+    // Dismissed or refused administrator prompt before Recipe started is not a
+    // Recipe failure: never show "Copy for agent".
+    const bool passwordRefused = place_ != Place::Me && !phaseStarted_ && pkexecRefused(run_->exitCode());
     // "Stopped" only once the run has exited carrying the stopped class. When
     // the run finished anyway, the page shows that real result instead.
     const bool stoppedByUser = run_->stopped();
@@ -2788,14 +2808,16 @@ void RunPage::onFinished(bool ok)
     bar_->hide();
     stop_->hide();
     stopNote_->hide();
-    state_->setText(stoppedByUser ? tr("Stopped") : tr("Stopped at this step"));
+    state_->setText(passwordRefused ? tr("Not started") : stoppedByUser ? tr("Stopped") : tr("Stopped at this step"));
     title_->setText(shown);
 
     const QString reason = failure["reason"].toString();
 
     // What happened, and what it left.
     QString what;
-    if (stoppedByUser)
+    if (passwordRefused)
+        what = tr("The administrator password was not given");
+    else if (stoppedByUser)
         what = tr("You stopped it");
     else if (!doingWords_.isEmpty())
         what = tr("%1 was stopped").arg(doingWords_);
@@ -2814,8 +2836,8 @@ void RunPage::onFinished(bool ok)
                                   : tr("%1 %2 is still installed and works as before.").arg(shown, updatingFrom_);
     QVBoxLayout *said = nullptr;
     if (bloodLook()) {
-        if (stoppedByUser) {
-            drawStopped(what, tr("What was already fetched and built is kept."), name);
+        if (passwordRefused || stoppedByUser) {
+            drawStopped(what, passwordRefused ? tr("Nothing was changed.") : tr("What was already fetched and built is kept."), name);
             emit failed(name_);
             return;
         }
@@ -2824,7 +2846,9 @@ void RunPage::onFinished(bool ok)
         verdict->setFrameShape(QFrame::NoFrame);
         verdict->column()->addWidget(strong(what));
         verdict->column()->addWidget(
-            text(stoppedByUser ? tr("What was already fetched and built is kept.") : unchanged, true));
+            text(passwordRefused ? tr("Nothing was changed.")
+                 : stoppedByUser ? tr("What was already fetched and built is kept.")
+                                 : unchanged, true));
         column_->insertWidget(1, verdict);
         said = verdict->column();
     }
@@ -2834,7 +2858,7 @@ void RunPage::onFinished(bool ok)
     auto *leave = new QPushButton(tr("Back"));
     connect(again, &QPushButton::clicked, this, [this, name] { emit retry(name); });
     connect(leave, &QPushButton::clicked, this, &RunPage::back);
-    if (stoppedByUser) {
+    if (passwordRefused || stoppedByUser) {
         buttons->addWidget(again);
         buttons->addWidget(leave);
         buttons->addStretch();
@@ -3368,6 +3392,8 @@ QStringList summary(const Catalog &catalog)
     QStringList lines{summary};
     if (!catalog.computerProblem.isEmpty())
         lines << QObject::tr("This computer's own software could not be read: %1").arg(catalog.computerProblem);
+    if (!catalog.systemChange.isEmpty())
+        lines << catalog.systemChange;
     if (!catalog.systemUpdatesProblem.isEmpty())
         lines << QObject::tr("What can be updated for everyone could not be read: %1. No mark for the system's software is shown, and Update all leaves it out.")
                                     .arg(catalog.systemUpdatesProblem);

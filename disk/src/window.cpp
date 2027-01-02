@@ -534,10 +534,11 @@ void Window::readState()
     reading_->start();
 }
 
-// The comparison is out of date when another root is booted than then, or the other root was written to since.
+// The comparison is out of date when another root is booted than then, the
+// other root was written to since, or recab could not be read.
 bool Window::stale() const
 {
-    return compared_ && state_.known && !comparedKey_.isEmpty() && state_.key != comparedKey_;
+    return compared_ && (!state_.known || (!comparedKey_.isEmpty() && state_.key != comparedKey_));
 }
 
 // The systems page as things stand: the kept comparison when there is one,
