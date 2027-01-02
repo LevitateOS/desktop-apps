@@ -92,7 +92,7 @@ void BrowsePage::showCells(const Catalog &catalog, const QString &category, cons
     static_cast<Cells *>(cells_)->arrange();
     cells_->setVisible(!lines.isEmpty());
     if (lines.isEmpty()) {
-        message_ = search.isEmpty() ? sentence(tr("Nothing here.")) : noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty());
+        message_ = noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty());
         static_cast<QVBoxLayout *>(list_->widget()->layout())->insertWidget(0, message_);
     }
     notHere_->setVisible(!lines.isEmpty());

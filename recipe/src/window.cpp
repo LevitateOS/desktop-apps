@@ -212,7 +212,7 @@ void Window::reload(std::function<void()> then)
     }
     if (!read_) {
         browse_->showLoading(tr("Reading the recipes"),
-                             tr("Asking recipe what there is to install and what is installed already."));
+                             tr("Asking recipe for the recipes in the added sources and what is installed already."));
         stack_->setCurrentWidget(browse_);
     }
     readWords_ = tr("Reading the recipes…");

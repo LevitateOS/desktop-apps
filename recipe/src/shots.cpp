@@ -1675,7 +1675,7 @@ void gapShots(Window &window, const Save &save, const Expect &expect)
     settle(100);
     words = wordsOn(window);
     expect(QStringLiteral("its page says there is no recipe by that name, why it might be so, and leads back"),
-           words.contains("No recipe named no-such-recipe") && words.contains("No source offers a recipe by that name, and nothing installed carries it.")
+           words.contains("No recipe named no-such-recipe") && words.contains("No recipe in the added sources has this name, and nothing installed carries it.")
                && words.contains("‹ All software"));
     save(window, "18c-no-recipe-named");
 

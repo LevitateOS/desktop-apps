@@ -778,8 +778,8 @@ void BrowsePage::show(const Catalog &catalog, const QString &category, const QSt
         message_ = nullptr;
     }
     if (listed_.isEmpty()) {
-        message_ = search.isEmpty() ? dim(text(tr("Nothing here."))) : noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty());
-        grid->addWidget(message_, 2 * int(rows_.size()), 0, 1, 5, search.isEmpty() ? Qt::AlignCenter : Qt::Alignment());
+        message_ = noMatch(catalog, search, !category.isEmpty() || !origin.isEmpty());
+        grid->addWidget(message_, 2 * int(rows_.size()), 0, 1, 5, search.isEmpty() && category.isEmpty() && origin.isEmpty() ? Qt::AlignCenter : Qt::Alignment());
     }
     bool first = true, hidden = false;
     for (Row &row : rows_) {
@@ -985,8 +985,12 @@ QWidget *BrowsePage::noMatch(const Catalog &catalog, const QString &search, bool
     });
     auto *buttons = new QHBoxLayout;
     buttons->setSpacing(8);
-    QLabel *title = heading(filtered && elsewhere ? tr("No recipe matches “%1” here").arg(search)
-                                                  : tr("No recipe matches “%1”").arg(search));
+    const QString titleText = filtered && elsewhere
+                                  ? (search.isEmpty() ? tr("Nothing matches the chosen source or kind.")
+                                                      : tr("No recipe matches “%1” here").arg(search))
+                                  : (search.isEmpty() ? tr("No recipes in the added sources yet")
+                                                      : tr("No recipe matches “%1”").arg(search));
+    QLabel *title = heading(titleText);
     title->setWordWrap(true);
     column->addWidget(title);
     if (filtered && elsewhere) {
@@ -998,7 +1002,10 @@ QWidget *BrowsePage::noMatch(const Catalog &catalog, const QString &search, bool
         column->addWidget(dim(text(tr("Your own agent can write one. Copy this request and paste it to your agent. The program "
                                       "shows up here once its recipe is in a folder Recipe reads and the recipes are read again."),
                                    true)));
-        const QString copied = request(catalog, search, tr("No recipe matches “%1”. Write one.").arg(search));
+        const QString issue = search.isEmpty()
+                                  ? tr("No recipes in the added sources yet. Write one.")
+                                  : tr("No recipe matches “%1”. Write one.").arg(search);
+        const QString copied = request(catalog, search, issue);
         auto *panel = new Panel;
         QLabel *words = text(copied.trimmed(), true);
         words->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -1128,8 +1135,9 @@ void RecipePage::show(const Catalog &catalog, const Places &places, const QStrin
         connect(backLink, &ClickLabel::clicked, this, &RecipePage::back);
         column->addWidget(backLink, 0, Qt::AlignLeft);
         column->addWidget(heading(tr("No recipe named %1").arg(name)));
-        column->addWidget(dim(text(tr("No source offers a recipe by that name, and nothing installed carries it. It may have "
-                                      "been removed from its source, or the source may have gone."),
+        column->addWidget(dim(text(tr("No recipe in the added sources has this name, and nothing installed carries it. It may have "
+                                      "been removed from its source, or never had one: your own agent can write it (see Sources), "
+                                      "and it will show up here."),
                                    true)));
         column->addStretch();
         return;
