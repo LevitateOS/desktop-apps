@@ -38,7 +38,7 @@ struct ReleaseState {
     // UnknownChannel is a word this app does not know; Failed: the command gave no report.
     enum Kind { NotChecked, Checking, UpToDate, Available, NotReached, Refused, UnknownChannel, Failed };
     // From `computer_state`.
-    enum Computer { Settled, Installing, CutOffFiles, CutOffBoot, PartlyInstalled, RestartDue, UnknownComputer };
+    enum Computer { Settled, Installing, CutOffFiles, CutOffBoot, PartlyInstalled, FallbackKernel, RestartDue, UnknownComputer };
     Kind kind = NotChecked;
     Computer computer = Settled;
     QString channelWord, computerWord; // as answered
@@ -58,6 +58,11 @@ struct ReleaseState {
     bool automatic = true;
     // The release an unfinished `recupdate apply` is of (`interrupted` in the answer).
     QString interruptedVersion;
+    // Boot entry name when a mutable install booted an older kernel than installed.
+    QString fallbackKernel;
+    // A/B staged release in the other root (`staged_in_other`), if any.
+    QString stagedSlot;
+    qint64 stagedSerial = 0;
     QDateTime attemptedAt;      // the last look that got no answer
     QString error;              // Failed and Refused: the reason
     // The update channel looks out of date (`channel.stale.message` in the

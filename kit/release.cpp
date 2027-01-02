@@ -133,9 +133,13 @@ ReleaseState ReleaseCheck::parse(const QByteArray &json, QString *error)
     s.supportEnd = o["support_end"].toString();
     s.supportState = o["support_state"].toString();
     s.interruptedVersion = o["interrupted"].toObject()["version"].toString();
+    s.fallbackKernel = o["fallback_kernel"].toString();
+    const QJsonObject staged = o["staged_in_other"].toObject();
+    s.stagedSlot = staged["slot"].toString();
+    s.stagedSerial = qint64(staged["serial"].toDouble());
     s.attemptedAt = QDateTime::fromString(o["attempted_at"].toString(), Qt::ISODate);
 
-    static const QStringList computers{"settled", "installing", "cut_off_files", "cut_off_boot", "partly_installed", "restart_due"};
+    static const QStringList computers{"settled", "installing", "cut_off_files", "cut_off_boot", "partly_installed", "fallback_kernel", "restart_due"};
     s.computerWord = o["computer_state"].toString();
     const int computer = int(computers.indexOf(s.computerWord));
     s.computer = computer < 0 ? ReleaseState::UnknownComputer : ReleaseState::Computer(computer);
@@ -357,7 +361,9 @@ void ReleaseCard::draw()
     inside->setSpacing(8);
 
     const ReleaseState &s = model_->state();
-    const bool installedHere = s.newerFound() && !s.toFinish() && !doneVersion_.isEmpty() && s.version == doneVersion_;
+    const bool installedHere = s.newerFound() && !s.toFinish()
+        && ((!doneVersion_.isEmpty() && s.version == doneVersion_)
+            || (s.stagedSerial > 0 && s.stagedSerial >= s.serial));
     const QString installed = s.installedVersion.isEmpty() ? model_->installed().installedWords() : s.installedWords();
     const auto say = [this, inside](const QString &title, const QString &words) {
         inside->addWidget(strong(title));
@@ -386,6 +392,11 @@ void ReleaseCard::draw()
                 + (s.unfinished.isEmpty() ? QString() : QLatin1Char(' ') + s.unfinishedWords()));
         break;
     }
+    case ReleaseState::FallbackKernel:
+        say(tr("Running the previous kernel"),
+            tr("This computer started with an older kernel entry (%1) instead of the installed release's kernel. Restart to try the updated kernel, or run recupdate apply --reinstall to repair it.")
+                .arg(s.fallbackKernel.isEmpty() ? tr("an older entry") : s.fallbackKernel));
+        break;
     case ReleaseState::RestartDue:
         say(tr("Restart to finish"), tr("The update is installed. Restart the computer, so that the updated kernel and services run."));
         break;

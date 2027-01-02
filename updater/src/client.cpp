@@ -35,7 +35,9 @@ Run *UpdaterClient::asRoot(const QString &program, const QStringList &arguments)
 
 Run *UpdaterClient::apply()
 {
-    return asRoot(program_, {"apply", "--json"});
+    Run *run = asRoot(program_, {"apply", "--json", "--stop-on-stdin-close"});
+    run->setStopByInput(true);
+    return run;
 }
 
 Run *UpdaterClient::reboot()

@@ -185,7 +185,10 @@ def apply(args):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--skip-") and not a.startswith("--trust-")]
+    args = [
+        a for a in sys.argv[1:]
+        if not a.startswith("--skip-") and not a.startswith("--trust-") and a != "--stop-on-stdin-close"
+    ]
     if not args:
         print("usage: recupdate check|apply|notice [--json]", file=sys.stderr)
         return 2
